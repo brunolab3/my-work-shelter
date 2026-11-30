@@ -70,6 +70,7 @@ interface Session {
   partialText: string;
   // whether the main agent has written text to the user this turn, and whether a question without it was already held back
   textInTurn?: boolean; askHeld?: boolean;
+  reviewGranted?: boolean;   // the Overseer allowed posting on PRs from this conversation (reviewGate)
   // an API error in this turn (a usage limit, overloaded...): the SDK may still end the turn as a success
   apiErrorInTurn?: { error: string; text: string };
   shipments: Promise<void>;   // los mensajes con imágenes tardan un poco en prepararse: salen en orden
@@ -386,7 +387,9 @@ export class Sessions extends EventEmitter {
   private async reviewGate(x: Session, cmd: string): Promise<Record<string, unknown>> {
     const post = reviewPostOf(cmd);
     if (!post) return {};
-    if (await this.confirm(x, t('server.reviewPostTitle'), [{ type: 'code', text: cmd, language: 'bash' }])) return {};
+    // one yes covers the rest of this conversation's posts (comments, replies, resolves): not kept across restarts
+    if (x.reviewGranted) return {};
+    if (await this.confirm(x, t('server.reviewPostTitle'), [{ type: 'text', text: t('server.reviewPostGrant') }, { type: 'code', text: cmd, language: 'bash' }])) { x.reviewGranted = true; return {}; }
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.reviewPostDenied') } };
   }
 

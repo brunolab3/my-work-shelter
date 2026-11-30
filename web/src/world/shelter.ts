@@ -1151,7 +1151,11 @@ export class Shelter {
     const aimH = aim?.type === 'dweller' ? aim.h : null, aimC = aim?.type === 'copy' ? aim.f : null;
     // etiquetas (solo las de salas a la vista)
     const farSide = this.camera.distance > this.distRoom * 1.45;
-    const visible = this.dwellers.filter(h => Math.abs(h.pos.x - this.camera.goal.x) < this.camera.distance * 0.45 && Math.abs(h.pos.y - this.camera.goal.y) < this.camera.distance * 0.3);
+    // what's on screen is around where the camera looks: its goal plus what was dragged or zoomed toward (the displacement),
+    // not the goal alone, or zoomed in on a spot the tags of what is in view would be left out
+    const look = this.camera.goal.clone().add(this.camera.displacement);
+    const inView = (p: THREE.Vector3) => Math.abs(p.x - look.x) < this.camera.distance * 0.45 && Math.abs(p.y - look.y) < this.camera.distance * 0.3;
+    const visible = this.dwellers.filter(h => inView(h.pos));
     // menos chips sobre las piezas: solo se rotula a quien pide atención, trabaja o está junto al Supervisor
     // y a quien tiene un mensaje programado pendiente (su ⏰, scheduledMark)
     const relevant = (h: Dweller) => h === this.nearest || h === aimH || !['idle', 'sleeping'].includes(h.state) || Math.abs(h.pos.x - sp.x) < 2.2 || !!scheduledMark(h.room.id) || this.queued.has(h.id.id) || this.flagged.has(h.id.id);
@@ -1159,7 +1163,7 @@ export class Shelter {
     // los visitantes son aparatos que se rotulan en su propio letrero (nunca un segundo encima ni sobre el Supervisor)
     const visitor = (it?: Interactive | null) => !!it?.id.startsWith('vis:');
     const nearDevice = visitor(this.nearDevice?.it) ? null : this.nearDevice;
-    items.push(...this.visitors.labels(farSide, this.nearDevice?.it.id, aim?.type === 'device' ? aim.it.id : undefined).filter(x => Math.abs(x.pos.x - this.camera.goal.x) < this.camera.distance * 0.45 && Math.abs(x.pos.y - this.camera.goal.y) < this.camera.distance * 0.3));
+    items.push(...this.visitors.labels(farSide, this.nearDevice?.it.id, aim?.type === 'device' ? aim.it.id : undefined).filter(x => inView(x.pos)));
     // what the pointer is over for the holograms' and helpers' tags: the figure, or its tag as drawn last frame
     const pointer = this.mouse && !juego.get().panel && !this.cameraDragging() ? this.mouse : null;
     const canvas = pointer && this.motor.renderer.domElement.getBoundingClientRect();
@@ -1169,8 +1173,8 @@ export class Shelter {
     // in a chat no hologram is picked (the one talked to would always show its full tag): only hovering one expands it;
     // zoomed in on the room (closer than its framing, as the camera's `near`) every hologram shows its compact tag
     const chatting = !!(this.focused || this.copyFocused);
-    items.push(...this.holograms.labels(farSide, this.camera.distance < this.distRoom * 0.8, chatting ? null : this.nearby, aimC, chatting ? overTag ?? this.overCopy ?? undefined : overTag).filter(x => Math.abs(x.pos.x - this.camera.goal.x) < this.camera.distance * 0.45 && Math.abs(x.pos.y - this.camera.goal.y) < this.camera.distance * 0.3));
-    items.push(...this.helpers.labels(overHelper).filter(x => Math.abs(x.pos.x - this.camera.goal.x) < this.camera.distance * 0.45 && Math.abs(x.pos.y - this.camera.goal.y) < this.camera.distance * 0.3));
+    items.push(...this.holograms.labels(farSide, this.camera.distance < this.distRoom * 0.8, chatting ? null : this.nearby, aimC, chatting ? overTag ?? this.overCopy ?? undefined : overTag).filter(x => inView(x.pos)));
+    items.push(...this.helpers.labels(overHelper).filter(x => inView(x.pos)));
     items.push({ k: this.supervisor, pos: this.supervisor.headPoint(), height: 0.2, name: nearDevice ? nearDevice.it.text : tx('world.you'), state: 'idle', detail: '', near: !!nearDevice, farSide, prompt: nearDevice ? tx('world.use') : '', supervisor: true });
     // el aparato apuntado con el ratón (si no es el que ya está a mano), encima de su sitio
     if (aim?.type === 'device' && aim.it !== this.nearDevice?.it && !visitor(aim.it)) items.push({ k: aim.it, pos: this.deviceOver(aim.room, aim.it), height: 0, name: aim.it.text, state: 'idle', detail: '', near: true, farSide, prompt: tx('world.use'), key: tx('world.click'), device: true, aimed: true });
