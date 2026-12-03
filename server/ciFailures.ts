@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { SessionSummary } from '../shared/protocol.ts';
-import type { PRBoard } from '../shared/board.ts';
+import { reviewOf, unresolvedThreads, type PRBoard } from '../shared/board.ts';
 import { dependenciesInText, pRKey, refPR, type Blocker } from '../shared/deploy.ts';
 import { t } from '../shared/language.ts';
 import type { CICheck } from '../shared/preflight.ts';
@@ -22,7 +22,7 @@ export interface PRWithCI extends PRBoard { failures: FailedCheck[]; all: CIChec
 
 export const CI_QUERY = `query {
   prs: search(query: "is:pr is:open author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ... on PullRequest {
-    number title body url isDraft state updatedAt reviewDecision headRefName headRefOid baseRefName repository { nameWithOwner }
+    number title body url isDraft state updatedAt reviewDecision reviewThreads(first: 100) { nodes { isResolved } } headRefName headRefOid baseRefName repository { nameWithOwner }
     commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 60) { nodes {
       __typename
       ... on CheckRun { name conclusion detailsUrl checkSuite { workflowRun { databaseId } } }
@@ -62,7 +62,7 @@ export function ciOfGitHub(j: any): PRWithCI[] {
     const repo = n.repository?.nameWithOwner ?? '';
     return {
       number: n.number, title: n.title ?? '', url: n.url ?? '', repo, branch: n.headRefName ?? '',
-      state: n.isDraft ? 'draft' : 'open', review: n.reviewDecision ?? undefined,
+      state: n.isDraft ? 'draft' : 'open', review: reviewOf(n.reviewDecision, unresolvedThreads(n)),
       checks: commit?.statusCheckRollup?.state ?? undefined, updated: Date.parse(n.updatedAt ?? '') || 0,
       base: n.baseRefName ?? undefined, head: n.headRefOid ?? commit?.oid ?? undefined,
       dependencies: dependenciesInText(`${n.title ?? ''}\n${n.body ?? ''}`, repo), failures, all,

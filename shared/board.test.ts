@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byEpic, jiraKeys, crossBoard, columnOf, prodCheckOf, jiraTransitions, transitionsTo, isColumn, prText, textOfADF, planPrompt, type PRBoard, type TaskJira } from './board';
+import { byEpic, jiraKeys, crossBoard, columnOf, prodCheckOf, jiraTransitions, transitionsTo, isColumn, prText, textOfADF, planPrompt, reviewOf, unresolvedThreads, type PRBoard, type TaskJira } from './board';
 
 const task = (key: string, category: TaskJira['category'], state = 'En curso'): TaskJira => ({ key, title: 't ' + key, url: 'https://jira.example/browse/' + key, state, category, updated: Date.now() });
 const pr = (number: number, branch: string, title = 'PR', state: PRBoard['state'] = 'open', extra: Partial<PRBoard> = {}): PRBoard =>
@@ -170,5 +170,23 @@ describe('transitionsTo', () => {
   it('only board columns are valid targets', () => {
     expect(isColumn('done')).toBe(true);
     expect(isColumn('Done')).toBe(false);
+  });
+});
+
+describe('reviewOf: a PR with open review threads', () => {
+  it('counts as changes requested, even when GitHub has no decision', () => {
+    expect(reviewOf(null, 5)).toBe('CHANGES_REQUESTED');
+    expect(reviewOf('', 1)).toBe('CHANGES_REQUESTED');
+    expect(reviewOf('REVIEW_REQUIRED', 2)).toBe('CHANGES_REQUESTED');
+  });
+  it('is approved while GitHub says approved, and otherwise GitHub\'s decision', () => {
+    expect(reviewOf('APPROVED', 3)).toBe('APPROVED');
+    expect(reviewOf('CHANGES_REQUESTED', 0)).toBe('CHANGES_REQUESTED');
+    expect(reviewOf('REVIEW_REQUIRED', 0)).toBe('REVIEW_REQUIRED');
+    expect(reviewOf(null, 0)).toBeUndefined();
+  });
+  it('counts only the threads still open', () => {
+    expect(unresolvedThreads({ reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }, null] } })).toBe(1);
+    expect(unresolvedThreads({})).toBe(0);
   });
 });

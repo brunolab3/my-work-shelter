@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { openInEditor } from './open.ts';
 import { gitEnvironment } from './gitEnv.ts';
-import type { PRBoard } from '../shared/board.ts';
+import { reviewOf, unresolvedThreads, type PRBoard } from '../shared/board.ts';
 import type { ReviewLedger } from '../shared/reviewCount.ts';
 import { dependenciesInText } from '../shared/deploy.ts';
 import { t } from '../shared/language.ts';
@@ -251,7 +251,7 @@ export const QUERY = `query {
   mine: search(query: "is:open is:pr author:@me archived:false sort:updated-desc", type: ISSUE, first: 12) { issueCount nodes { ...pr } }
   toReview: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 12) { issueCount nodes { ...pr } }
 }
-fragment pr on PullRequest { number title url isDraft updatedAt reviewDecision repository { nameWithOwner } }`;
+fragment pr on PullRequest { number title url isDraft updatedAt reviewDecision reviewThreads(first: 100) { nodes { isResolved } } repository { nameWithOwner } }`;
 
 export function gh(args: string[], token?: string, timeout = 20_000, cwd?: string): Promise<string> {
   const bin = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
@@ -286,7 +286,7 @@ export function githubDemo(): DataGitHub {
 // Parses QUERY's response: its aliases `mine` and `toReview` are the keys read here
 export function githubOfGraphQL(j: any): DataGitHub {
   const v = j.data.viewer, cal = v.contributionsCollection.contributionCalendar;
-  const pr = (n: any): PR => ({ number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', draft: !!n.isDraft, updated: Date.parse(n.updatedAt), review: n.reviewDecision ?? undefined });
+  const pr = (n: any): PR => ({ number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', draft: !!n.isDraft, updated: Date.parse(n.updatedAt), review: reviewOf(n.reviewDecision, unresolvedThreads(n)) });
   return {
     source: 'github', user: v.login, name: v.name ?? undefined, total: cal.totalContributions, ts: Date.now(),
     days: cal.weeks.flatMap((w: any) => w.contributionDays.map((d: any) => ({ date: d.date, n: d.contributionCount, level: LEVEL[d.contributionLevel] ?? 0 }))),
@@ -319,7 +319,7 @@ export function github(paths: string[], force = false, connection: { real: boole
 // tareas de demoPanelJira().
 const SEARCH_PRS = (q: string, n: number) => `query {
   prs: search(query: "${q}", type: ISSUE, first: ${n}) { nodes { ... on PullRequest {
-    number title body url isDraft state updatedAt mergedAt reviewDecision mergeable additions deletions changedFiles headRefName headRefOid baseRefName repository { nameWithOwner }
+    number title body url isDraft state updatedAt mergedAt reviewDecision reviewThreads(first: 100) { nodes { isResolved } } mergeable additions deletions changedFiles headRefName headRefOid baseRefName repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }
 }`;
 const QUERY_PRS = (since: string) => SEARCH_PRS(`is:pr author:@me archived:false updated:>=${since} sort:updated-desc`, 60);
@@ -327,7 +327,7 @@ export function prsOfGitHub(j: any): PRBoard[] {
   return (j?.data?.prs?.nodes ?? []).filter((n: any) => n?.number).map((n: any): PRBoard => ({
     number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', branch: n.headRefName ?? '',
     state: n.state === 'MERGED' ? 'merged' : n.state === 'CLOSED' ? 'closed' : n.isDraft ? 'draft' : 'open',
-    review: n.reviewDecision ?? undefined, checks: n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? undefined, updated: Date.parse(n.updatedAt),
+    review: reviewOf(n.reviewDecision, unresolvedThreads(n)), checks: n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? undefined, updated: Date.parse(n.updatedAt),
     ...(n.mergedAt ? { mergedAt: Date.parse(n.mergedAt) } : {}),
     conflicts: n.mergeable === 'CONFLICTING' ? true : n.mergeable === 'MERGEABLE' ? false : undefined,
     ...(typeof n.additions === 'number' && typeof n.deletions === 'number' ? { additions: n.additions, deletions: n.deletions, changedFiles: n.changedFiles ?? undefined } : {}),

@@ -160,9 +160,11 @@ describe('PR del tablero de Logística', () => {
     const prs = G.prsOfGitHub({ data: { prs: { nodes: [
       node(1, 'OPEN', false, { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', additions: 10, deletions: 2, changedFiles: 1, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } }),
       node(2, 'OPEN', true, { mergeable: 'CONFLICTING' }), node(3, 'MERGED', false, { mergeable: 'UNKNOWN' }), node(4, 'CLOSED', false), {},
+      node(5, 'OPEN', false, { reviewDecision: '', reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }] } }),
     ] } } });
     expect(prs.map(p => [p.number, p.state, p.review, p.checks, p.branch, p.conflicts])).toEqual([
       [1, 'open', 'APPROVED', 'SUCCESS', 'ABC-1', false], [2, 'draft', undefined, undefined, 'ABC-2', true], [3, 'merged', undefined, undefined, 'ABC-3', undefined], [4, 'closed', undefined, undefined, 'ABC-4', undefined],
+      [5, 'open', 'CHANGES_REQUESTED', undefined, 'ABC-5', undefined],
     ]);
     expect([prs[0].additions, prs[0].deletions, prs[0].changedFiles, prs[1].additions]).toEqual([10, 2, 1, undefined]);
     const demo = await G.prsBoard({ real: false });

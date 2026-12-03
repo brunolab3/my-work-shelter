@@ -29,6 +29,15 @@ export interface PRBoard {
   additions?: number; deletions?: number; changedFiles?: number;   // its diff against its base, from GitHub (size: shared/deploy.ts)
   ledger?: ReviewLedger;       // lo que queda por contestar en sus revisiones (shared/reviewCount.ts; solo los abiertos)     // los PR («org/repo#N», o «rama:<rama>» si los nombra por su rama) de los que dice depender su descripción
 }
+/** How many of a PR's review threads are still open (GraphQL `reviewThreads`; none asked: 0) */
+export const unresolvedThreads = (n: { reviewThreads?: { nodes?: ({ isResolved?: boolean } | null)[] } | null }) =>
+  (n?.reviewThreads?.nodes ?? []).filter(x => x && !x.isResolved).length;
+/** The review a PR shows: GitHub's decision, but a PR with open review threads counts as changes requested, unless it is approved */
+export function reviewOf(decision: string | null | undefined, open: number): PRBoard['review'] {
+  if (decision === 'APPROVED') return 'APPROVED';
+  if (open > 0 || decision === 'CHANGES_REQUESTED') return 'CHANGES_REQUESTED';
+  return (decision || undefined) as PRBoard['review'];
+}
 export interface TaskWithPR extends TaskJira { prs: PRBoard[] }
 export interface PRWithTask extends PRBoard { keys: string[]; tareas: TaskJira[] }
 
