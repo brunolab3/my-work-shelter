@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@shared/protocol';
-import { dropLeft, syncIntercoms, type TabCom, type WindowCom } from './intercomSync';
+import { dropLeft, lastUsed, syncIntercoms, type TabCom, type WindowCom } from './intercomSync';
 
 const ses = (id: string, dwellerId: string, created = 1, extra: Partial<SessionSummary> = {}) =>
   ({ id, dwellerId, created, updated: created, state: 'working', ...extra }) as unknown as SessionSummary;
@@ -132,5 +132,23 @@ describe('syncIntercoms: a handoff', () => {
     const first = run([ana], byId(ses('s0', 'ana'), ses('s1', 'ana'), ses('s2', 'ana', 2, { handoffFrom: 's1' })), 'ana').next;
     const { next } = run(first, byId(ses('s0', 'ana'), ses('s1', 'ana', 1, { state: 'closed' }), ses('s2', 'ana', 2, { handoffFrom: 's1' })), 'ana');
     expect(next[0].tabs.map(p => p.view)).toEqual([{ type: 'session', sessionId: 's0' }, { type: 'session', sessionId: 's2' }]);
+  });
+});
+
+describe('lastUsed: when a talker\'s conversations were last used', () => {
+  const closedAt = Date.parse('2026-12-01T10:00:00');
+  const closed: TabCom = { id: 'p2', view: { type: 'new', resume: { claudeId: 'c1', title: 'Closed one', modified: closedAt } } };
+
+  it('a talker whose only conversation is closed counts its resume time', () => {
+    expect(lastUsed([], [closed])).toBe(closedAt);
+  });
+
+  it('the latest of an open and a closed conversation counts', () => {
+    expect(lastUsed([{ updated: closedAt - 60_000 }], [tab('p1', 's1'), closed])).toBe(closedAt);
+    expect(lastUsed([{ updated: closedAt + 60_000 }], [closed])).toBe(closedAt + 60_000);
+  });
+
+  it('no conversation, no time', () => {
+    expect(lastUsed([], [tab('p1', 's1', 'typed')])).toBe(0);
   });
 });

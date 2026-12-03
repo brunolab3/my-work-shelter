@@ -21,7 +21,7 @@ beforeEach(() => {
   writeFileSync(path.join(root, 'node_modules/x/i.js'), '');
   sh(root, 'add', '.'); sh(root, 'commit', '-q', '-m', 'primero');
   writeFileSync(path.join(root, '.env'), 'CLAVE=1\n');
-});
+}, 60_000);   // several git commands: under a full parallel run they can pass vitest's 10 s hook limit
 
 describe('archivos del refugio', () => {
   it('lista con carpetas primero, marca lo ignorado y los cambios de git', async () => {

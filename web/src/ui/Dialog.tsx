@@ -55,7 +55,7 @@ import { byRoomOrder, moveRoom, roomOrderOf } from '@shared/roomOrder';
 import { jiraBoard, knowTasks, myPRs, useColorsTasks } from './tasks';
 import { type AttachmentLocal, uploadFiles, chooseFiles, uploading, listsPaths, AttachmentsTray, SentAttachments, useDictation, InputButtons, DictationStrip, attachShortcut } from './inputLine';
 
-import { syncIntercoms, dropLeft, savedIntercoms, restoredIntercoms, readyAttachments, withText, unused, type InView, type View, type TabCom, type WindowCom } from './intercomSync';
+import { syncIntercoms, dropLeft, savedIntercoms, restoredIntercoms, readyAttachments, withText, unused, lastUsed, type InView, type View, type TabCom, type WindowCom } from './intercomSync';
 export { withText, type WindowCom };
 export const intercoms = new Store<{ list: WindowCom[] }>({ list: [] });
 
@@ -342,14 +342,16 @@ function TalkerBust({ x }: { x: DwellerSummary }) {
 // (⚑, flags: shared/flagged.ts); the conversations themselves are the tabs
 /** A talker as the lists name them: a dweller by name, a hologram by its task (or branch) and its author */
 const talkerName = (x: DwellerSummary) => x.copy ? `◇ ${copyCaption(x.copy, copyTask(x.copy) ?? branchCaption(x.copy.branch))} · ${x.copy.nameAuthor}` : x.name;
-export type Talker = { x: DwellerSummary; sess: SessionSummary[]; first?: SessionSummary; state?: TabState; name: string; draft: boolean; flagged: number };
+/** `last`: when the talker's latest conversation was used, open or closed (a closed tab keeps it as its resume's `modified`) */
+export type Talker = { x: DwellerSummary; sess: SessionSummary[]; first?: SessionSummary; state?: TabState; name: string; draft: boolean; flagged: number; last?: number };
 export function roomTalkers(room: string, dwellers: DwellerSummary[], copies: DwellerSummary[], list: WindowCom[], sessions: Record<string, SessionSummary>, flags: Set<string>): Talker[] {
   return [...dwellers.filter(x => x.room === room), ...copies.filter(c => c.room === room)].map(x => {
     const tabs = list.find(w => w.dwellerId === x.id)?.tabs ?? [];
     const sess = tabs.map(p => p.view.type === 'session' ? sessions[p.view.sessionId] : undefined).filter(Boolean) as SessionSummary[];
     const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
     const name = talkerName(x);
-    return { x, sess, first, state: tabState(first), name, draft: tabs.some(withText), flagged: flaggedInIntercom(tabs, sessions, flags) };
+    const last = lastUsed(sess, tabs);
+    return { x, sess, first, state: tabState(first), name, draft: tabs.some(withText), flagged: flaggedInIntercom(tabs, sessions, flags), last: last || undefined };
   }).map(q => ({ q, r: { state: q.state, when: Math.max(0, ...q.sess.map(s => s.updated)), name: q.name, id: q.x.id } }))
     .sort((a, b) => talkerFirst(a.r, b.r))
     .map(y => y.q);
@@ -370,7 +372,7 @@ export function TalkerRow({ q, current, sel, option, onClick, onMouseEnter }: { 
         {detail && <small className="peek-bar-detail">{parts.map((x, i) => <span key={i}>{x}</span>)}</small>}
       </span>
       <span className="peek-bar-state">{q.state ? stateLabel(q.state) : t('windows.noSession')}</span>
-      <small className="peek-bar-when">{q.sess.length ? ago(Math.max(...q.sess.map(s => s.updated))) : ''}</small>
+      <small className="peek-bar-when">{q.last ? ago(q.last) : ''}</small>
     </button>
   );
 }

@@ -20,6 +20,8 @@ export const readyAttachments = (l?: AttachmentLocal[]) => (l ?? []).filter(a =>
 export const withText = (p: TabCom) => !!p.draft?.trim() || readyAttachments(p.attachments).length > 0;
 /** The tab of a conversation that closed by itself, to resume it (one picked from the archive has no memory) */
 const closedHere = (p: TabCom) => p.view.type === 'new' && !!p.view.resume && p.memory?.claudeId === p.view.resume.claudeId;
+/** When a talker's conversations were last used, open or closed: the latest of their sessions and of the closed tabs' resume time (0: none) */
+export const lastUsed = (sess: { updated: number }[], tabs: TabCom[]) => Math.max(0, ...sess.map(s => s.updated), ...tabs.flatMap(p => p.view.type === 'new' && p.view.resume ? [p.view.resume.modified] : []));
 /** No conversation, nothing typed and no attachment (ready or still uploading): leaving it loses nothing */
 export const unused = (p: TabCom) => p.view.type !== 'session' && !closedHere(p) && !p.sessionWait && !p.draft?.trim() && !(p.attachments ?? []).some(a => !a.error);
 
