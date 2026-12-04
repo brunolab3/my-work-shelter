@@ -55,7 +55,8 @@ export function Notices() {
     : <div key={a.id} className={'teletype interactive ' + a.level} title={a.text} onClick={() => remove(a.id)}>{a.text}</div>;
   const level = SEVERITY.find(n => stale.some(a => a.level === n)) ?? 'info';
   // mousedown is cancelled so that dismissing or answering one leaves the focus in what you were typing
-  return <div className="teletypes" onMouseDown={e => e.preventDefault()}>
+  // a question waiting for an answer keeps the strip in its column (the top row is for one-line notices only)
+  return <div className={'teletypes' + (notices.some(a => a.question) ? ' has-question' : '')} onMouseDown={e => e.preventDefault()}>
     {stale.length > 0 && <div className={'teletypes-group' + (open ? ' open' : '')}>
       <div className={'teletype interactive group ' + level} title={t(open ? 'panels.noticesFold' : 'panels.noticesUnfold')} onClick={() => { SFX.click(); setOpen(!open); }}>
         {(open ? '▾ ' : '▸ ') + t('panels.earlierNotices', { n: stale.length })}

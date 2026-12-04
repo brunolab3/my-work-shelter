@@ -54,8 +54,9 @@ check(await pg.evaluate(() => !window.__live.get().notices.some(a => /Slack/.tes
 // maximized row layout: open a terminal-like maximized window by class and check the slot unfolds below
 await pg.evaluate(() => { const d = document.createElement('div'); d.className = 'maximized qa-falsa'; d.style.display = 'none'; document.getElementById('ui').appendChild(d); });
 await wait(200);
-const box = await pg.evaluate(() => { const r = document.querySelector('.teletypes').getBoundingClientRect(), l = document.querySelector('.teletypes-group .list').getBoundingClientRect(), q = document.querySelector('.teletypes > .teletype.question').getBoundingClientRect(); return { row: r.left > 300, listBelow: l.top > 10, questionBeside: q.left > l.left && q.top < l.top }; });
-check(box.row && box.listBelow && box.questionBeside, 'maximized: one row, the unfolded list drops below the slot, the question beside it ' + JSON.stringify(box));
+// a question waits: the strip stays in its column (a row put the answer's buttons mid-page and squeezed the rest), the list drops below the slot
+const box = await pg.evaluate(() => { const r = document.querySelector('.teletypes').getBoundingClientRect(), l = document.querySelector('.teletypes-group .list').getBoundingClientRect(), q = document.querySelector('.teletypes > .teletype.question').getBoundingClientRect(); return { column: r.left < 300 && q.left <= r.left + 2, listBelow: l.top > 10 }; });
+check(box.column && box.listBelow, 'maximized with a question: the strip stays a column at the left, the unfolded list drops below the slot ' + JSON.stringify(box));
 await pg.screenshot({ path: `${dir}/3-ampliada.png`, clip: { x: 300, y: 0, width: 1300, height: 360 } });
 await pg.evaluate(() => document.querySelector('.qa-falsa').remove());
 await pg.click('.teletype.group .read-all'); await wait(300);
