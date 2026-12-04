@@ -28,7 +28,8 @@ import { finalCheckpoint, prRef, summaryOf, type BoardStatuses } from '../shared
 import { BlockersPR } from './prBlocks.ts';
 import { TasksColors } from './taskColors.ts';
 import { groupByTask, roomPlan, applyPlan } from './organize.ts';
-import { ReviewsPR, REVIEWS_QUERY, remoteRepo } from './prReviews.ts';
+import { ReviewsPR, remoteRepo } from './prReviews.ts';
+import { reviewsRead } from './reviewReads.ts';
 import { CIFailures, CI_QUERY } from './ciFailures.ts';
 import { cachedPRs, cachedTaskPRs, preflightOf, PageReviews, gatePush, preflightTools, type CtxPreflight } from './preflight.ts';
 import { checklistFromClaudeMd } from '../shared/preflight.ts';
@@ -631,7 +632,7 @@ const repoRooms = () => Promise.all(store.state.rooms.filter(s => s.type === 're
 })));
 const prReviews = new ReviewsPR(DATA, {
   connection: connectionGitHub,
-  query: async token => JSON.parse(await (await import('./git.ts')).gh(['api', 'graphql', '-f', 'query=' + REVIEWS_QUERY], token)),
+  query: async token => reviewsRead(q => import('./git.ts').then(g => g.graphQL(q, token))),
   rooms: repoRooms,
   sessions: () => sessions.list(),
   notify: notifyPR,
