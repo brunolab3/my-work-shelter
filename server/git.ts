@@ -14,6 +14,7 @@ import { openInEditor } from './open.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { reviewOf, type PRBoard } from '../shared/board.ts';
 import { awaitingOf, refreshThreads } from './prThreads.ts';
+import { GitHubSnapshot, searchView } from './githubSnapshot.ts';
 import type { ReviewLedger } from '../shared/reviewCount.ts';
 import { dependenciesInText } from '../shared/deploy.ts';
 import { t } from '../shared/language.ts';
@@ -323,7 +324,6 @@ const SEARCH_PRS = (q: string, n: number) => `query {
     number title body url isDraft state updatedAt mergedAt reviewDecision id mergeable additions deletions changedFiles headRefName headRefOid baseRefName repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }
 }`;
-const QUERY_PRS = (since: string) => SEARCH_PRS(`is:pr author:@me archived:false updated:>=${since} sort:updated-desc`, 60);
 export function prsOfGitHub(j: any): PRBoard[] {
   return (j?.data?.prs?.nodes ?? []).filter((n: any) => n?.number).map((n: any): PRBoard => ({
     number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', branch: n.headRefName ?? '',
@@ -362,20 +362,21 @@ export async function graphQLPRs(query: string, token?: string): Promise<any> {
   await refreshThreads(json, q => graphQL(q, token));
   return json;
 }
+/** The shared read of your PRs and those asking for your review (server/githubSnapshot.ts): every poller reads it */
+export const snapshot = new GitHubSnapshot(graphQL);
 export async function prsBoard(connection: { real: boolean; off?: boolean; token?: string }): Promise<{ prs: PRBoard[]; demo?: boolean; error?: string }> {
   if (connection.off) return { prs: [], error: t('server.git.connectGitHub') };
   if (!connection.real) return { prs: demoPRsBoard(), demo: true, error: t('server.git.demoPRs') };
-  const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
-  try { return { prs: prsOfGitHub(await graphQLPRs(QUERY_PRS(since), connection.token)) }; }
+  try { const s = await snapshot.get(connection); return { prs: prsOfGitHub(searchView(s, s.recent)) }; }
   catch (err) { return { prs: [], error: t('server.git.couldNotReadPRs', { error: String((err as Error).message).split('\n')[0].slice(0, 160) }) }; }
 }
 
-// todos tus PR sin fusionar (para organizar las salas por tareas: server/organize.ts), con su base y descripción
-const OPEN_QUERY = SEARCH_PRS('is:pr is:open author:@me archived:false sort:updated-desc', 100);
+// all your unmerged PRs (to organise the rooms by task: server/organize.ts), with their base and description
 export async function prsOpen(connection: { real: boolean; off?: boolean; token?: string }): Promise<{ prs: PRBoard[]; demo?: boolean }> {
   if (connection.off) return { prs: [] };
   if (!connection.real) return { prs: demoPRsBoard().filter(p => p.state === 'open' || p.state === 'draft'), demo: true };
-  return { prs: prsOfGitHub(await graphQLPRs(OPEN_QUERY, connection.token)) };
+  const s = await snapshot.get(connection);
+  return { prs: prsOfGitHub(searchView(s, s.open)) };
 }
 
 /** Your PRs that name a task (title or description), merged or not and of any age: the pre-flight of a task that

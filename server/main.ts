@@ -29,8 +29,8 @@ import { BlockersPR } from './prBlocks.ts';
 import { TasksColors } from './taskColors.ts';
 import { groupByTask, roomPlan, applyPlan } from './organize.ts';
 import { ReviewsPR, remoteRepo } from './prReviews.ts';
-import { reviewsRead } from './reviewReads.ts';
-import { CIFailures, CI_QUERY } from './ciFailures.ts';
+import { searchView, reviewRoomView, CYCLE } from './githubSnapshot.ts';
+import { CIFailures } from './ciFailures.ts';
 import { cachedPRs, cachedTaskPRs, preflightOf, PageReviews, gatePush, preflightTools, type CtxPreflight } from './preflight.ts';
 import { checklistFromClaudeMd } from '../shared/preflight.ts';
 import { autoCompactWindow, handoffThreshold } from '../shared/compact.ts';
@@ -40,7 +40,7 @@ import { roomOrderOf } from '../shared/roomOrder.ts';
 import type { JiraTransition, PRBoard } from '../shared/board.ts';
 import { blockersBetween, pRKey } from '../shared/deploy.ts';
 import { TasksCleanup, orphanedConversations } from './taskCleanup.ts';
-import { ReviewRoom, REVIEW_ROOM, REVIEW_ROOM_QUERY } from './reviewRoom.ts';
+import { ReviewRoom, REVIEW_ROOM } from './reviewRoom.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
 import type { ReviewBoard } from '../shared/reviews.ts';
 import { Scheduled, deliveryTo, summary } from './scheduled.ts';
@@ -469,6 +469,9 @@ async function connectionGitHub() {
   const token = r.secrets?.includes('token') ? await readSecret('github.token').catch(() => null) : null;
   return { real: true, token: token ?? undefined };
 }
+// the shared read of GitHub (githubSnapshot.ts): one round a cycle on this timer; every poller below reads it
+const snapshotOf = async (token?: string) => (await import('./git.ts')).snapshot.get({ token });
+setInterval(() => { connectionGitHub().then(c => c.real ? snapshotOf(c.token) : undefined).catch(err => console.error('GitHub:', String((err as Error).message).split('\n')[0])); }, CYCLE).unref();
 // un repo de ejemplo que ya no usa ninguna sala (se ha retirado o vinculado a otra carpeta): su copia, a la papelera
 // (se recupera desde el Finder). Las carpetas tuyas nunca se tocan
 async function throwCloneOfExample(filePath?: string) {
@@ -632,7 +635,7 @@ const repoRooms = () => Promise.all(store.state.rooms.filter(s => s.type === 're
 })));
 const prReviews = new ReviewsPR(DATA, {
   connection: connectionGitHub,
-  query: async token => reviewsRead(q => import('./git.ts').then(g => g.graphQL(q, token))),
+  query: async token => { const s = await snapshotOf(token); return searchView(s, s.open); },
   rooms: repoRooms,
   sessions: () => sessions.list(),
   notify: notifyPR,
@@ -653,7 +656,7 @@ setInterval(() => { prReviews.poll().catch(err => console.error('Revisiones de P
 const roomRepoById = (id: string) => { const s = store.state.rooms.find(x => x.id === id); return s?.path ? roomRepo(s.path) : Promise.resolve(undefined); };
 const ciFailures = new CIFailures(DATA, {
   connection: connectionGitHub,
-  query: async token => (await import('./git.ts')).graphQLPRs(CI_QUERY, token),
+  query: async token => { const s = await snapshotOf(token); return searchView(s, s.open); },
   log: async (repo, run, token) => (await import('./git.ts')).gh(['run', 'view', String(run), '-R', repo, '--log-failed'], token, 30_000),
   blockers: async prs => blockersBetween(prs, prBlockers.all(), await tasksOrder(plans.all(), roomRepoById)),
   rooms: repoRooms,
@@ -775,8 +778,9 @@ function checklistItems(): string[] {
 const pageReviews = new PageReviews(DATA, COMPARES_FOLDER);
 const ctxPreflight: CtxPreflight = {
   prs: prsPreflight,
-  // and the ones naming the task at any age: a task merged weeks ago is out of the board's two weeks
-  taskPrs: cachedTaskPRs(async key => (await import('./git.ts')).prsOfTask(await connectionGitHub(), key)),
+  // and the ones naming the task at any age: a task merged weeks ago is out of the board's two weeks (searched only when
+  // the shared read has none of the task's)
+  taskPrs: cachedTaskPRs(async key => (await import('./git.ts')).prsOfTask(await connectionGitHub(), key), async () => (await prsPreflight(false)).prs),
   // worktrees read live: repos[] refreshes every 20 s, and one made and pushed in between would escape the push gate
   rooms: async () => Promise.all((await repoRooms()).map(async s => {
     const live = await worktreeList(s.path).catch(() => []);
@@ -878,7 +882,7 @@ function reviewCopies() {
 }
 const reviewRoom = new ReviewRoom(DATA, {
   connection: connectionGitHub,
-  query: async token => JSON.parse(await (await import('./git.ts')).gh(['api', 'graphql', '-f', 'query=' + REVIEW_ROOM_QUERY], token)),
+  query: async token => reviewRoomView(await snapshotOf(token)),
   rooms: async () => (await repoRooms()).map(r => ({ id: r.id, path: r.path, repo: r.repo })),
   root: reviewsRoot,
   git: (cwd, args) => new Promise((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 120_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o)))),

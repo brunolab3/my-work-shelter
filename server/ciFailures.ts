@@ -21,16 +21,12 @@ import { sessionOfPR, worktreeOfPR, type RoomPR } from './prReviews.ts';
 export interface FailedCheck { name: string; url: string; run?: number }
 export interface PRWithCI extends PRBoard { failures: FailedCheck[]; all: CICheck[] }
 
-export const CI_QUERY = `query {
-  prs: search(query: "is:pr is:open author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ... on PullRequest {
-    number title body url isDraft state updatedAt reviewDecision id headRefName headRefOid baseRefName repository { nameWithOwner }
-    commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 60) { nodes {
+// What the CI poll reads of each open PR of yours: the checks of its last commit (the shared read, githubSnapshot.ts)
+export const CI_FIELDS = `commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 60) { nodes {
       __typename
       ... on CheckRun { name conclusion detailsUrl checkSuite { workflowRun { databaseId } } }
       ... on StatusContext { context state targetUrl }
-    } } } } } }
-  } } }
-}`;
+    } } } } } }`;
 
 const FAILING = new Set(['FAILURE', 'ERROR']);
 const RUN_FAILED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
@@ -122,7 +118,7 @@ export function ciMessage(pr: PRWithCI, blocks: string[], log?: string): string 
 
 export interface CtxCI {
   connection(): Promise<{ real: boolean; token?: string }>;
-  query(token?: string): Promise<any>;                         // el JSON de CI_QUERY
+  query(token?: string): Promise<any>;                         // your open PRs with CI_FIELDS, as a search answer (`prs`)
   log(repo: string, run: number, token?: string): Promise<string>;  // `gh run view <run> --log-failed`
   blockers(prs: PRBoard[]): Promise<Blocker[]>;                     // los del tablero de despliegue (manuales y del plan incluidos)
   rooms(): Promise<RoomPR[]>;

@@ -1,5 +1,5 @@
 // The Review room: others' PRs that ask for the Overseer's review (shared/reviews.ts), read every minute with GitHub
-// connected (one GraphQL query: those that request their review by name and those they have reviewed). Each review (a
+// connected (from the shared read, githubSnapshot.ts: those that request their review by name and those they have reviewed). Each review (a
 // task key, across repos, or a lone PR) starts when the Overseer opens it: a folder of its own in the room's folder with
 // one worktree per PR, detached at its head (fetched from `pull/<n>/head`, so forks work too; no local branch, nothing
 // to push), and one conversation there, which drafts the review and posts nothing without the Overseer's yes
@@ -18,15 +18,11 @@ import { t } from '../shared/language.ts';
 
 export const REVIEW_ROOM = 'review';
 
-const FIELDS = `number title url isDraft updatedAt headRefName headRefOid baseRefName author { login } repository { nameWithOwner }
+// What the room reads of each PR (the shared read, githubSnapshot.ts: `user-review-requested:@me` and `reviewed-by:@me`)
+export const REVIEW_ROOM_FIELDS = `number title url isDraft updatedAt headRefName headRefOid baseRefName author { login } repository { nameWithOwner }
     reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
     latestOpinionatedReviews(first: 30) { nodes { state author { login } } }
     latestReviews(first: 30) { nodes { state author { login } } }`;
-export const REVIEW_ROOM_QUERY = `query {
-  viewer { login }
-  requested: search(query: "is:pr is:open archived:false -author:@me user-review-requested:@me sort:updated-desc", type: ISSUE, first: 50) { nodes { ... on PullRequest { ${FIELDS} } } }
-  reviewed: search(query: "is:pr is:open archived:false -author:@me reviewed-by:@me sort:updated-desc", type: ISSUE, first: 50) { nodes { ... on PullRequest { ${FIELDS} } } }
-}`;
 
 export interface RepoRoom { id: string; path: string; repo?: string }
 export interface TaskContext { title?: string; status?: string; epic?: string; description?: string }

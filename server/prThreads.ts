@@ -26,3 +26,8 @@ export async function refreshThreads(json: any, run: (query: string) => Promise<
     } catch { /* keeps the last read */ }
   }
 }
+
+/** Records the threads of a PR read elsewhere (the shared read, server/githubSnapshot.ts), so the searches don't read them again */
+export function noteThreads(n: any, updatedAt: string, now = Date.now()) {
+  if (n?.id) reads.set(n.id, { updatedAt, at: now, open: awaitingAuthor(n) });
+}

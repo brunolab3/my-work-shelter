@@ -117,10 +117,14 @@ export async function repoChecks(worktree: string): Promise<string[]> {
   return repoChecklist(f);
 }
 
-/** The PRs naming one task, read at most once a minute per task (the last 30 tasks) */
-export function cachedTaskPRs(read: (key: string) => Promise<PRBoard[]>, ttl = 60_000) {
+/** The PRs naming one task: those of `known` (the shared read, already in hand) when it has any, else searched at most
+ *  once per `ttl` per task (the last 30 tasks) */
+export function cachedTaskPRs(read: (key: string) => Promise<PRBoard[]>, known?: () => Promise<PRBoard[]>, ttl = 10 * 60_000) {
   const byTask = new Map<string, ReturnType<typeof cachedPRs>>();
   return async (key: string, force = false) => {
+    const K = key.toUpperCase();
+    const mine = (await known?.().catch(() => [] as PRBoard[]) ?? []).filter(p => pRTask(p) === K);
+    if (mine.length) return mine;
     let f = byTask.get(key);
     if (!f) { f = cachedPRs(async () => ({ prs: await read(key) }), ttl); byTask.set(key, f); if (byTask.size > 30) byTask.delete(byTask.keys().next().value!); }
     return (await f(force)).prs;

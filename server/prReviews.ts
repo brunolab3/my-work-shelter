@@ -22,21 +22,12 @@ export interface PRWithReview { number: number; title: string; url: string; repo
 // `visited`: the branches each worktree has had checked out and when (repos.ts: branchesVisited)
 export interface RoomPR { id: string; name: string; path: string; branch?: string; worktrees: { path: string; branch: string; visited?: Record<string, number> }[]; repo?: string }
 
-// What the sweep reads of each open PR (the heavy part: reviews, threads, comments). reviewReads.ts asks for it in batches,
-// only for the PRs that changed
+// What the sweep reads of each open PR (the heavy part: reviews, threads, comments). The shared read (githubSnapshot.ts)
+// asks for it in batches, only for the PRs that changed
 export const PR_FIELDS = `number title url headRefName repository { nameWithOwner }
     reviews(last: 50) { nodes { id state body url submittedAt author { __typename login } } }
     reviewThreads(last: 100) { nodes { isResolved isOutdated path line primero: comments(first: 1) { nodes { body url author { login } } } comments(last: 10) { nodes { id body url createdAt author { __typename login } } } } }
     comments(last: 50) { nodes { id body url createdAt author { __typename login } } }`;
-const OPEN_PRS = 'is:pr is:open author:@me archived:false sort:updated-desc';
-export const REVIEWS_SEARCH = `query {
-  viewer { login }
-  prs: search(query: "${OPEN_PRS}", type: ISSUE, first: 30) { nodes { ... on PullRequest { id number state updatedAt } } }
-}`;
-export const REVIEWS_QUERY = `query {
-  viewer { login }
-  prs: search(query: "${OPEN_PRS}", type: ISSUE, first: 30) { nodes { ... on PullRequest { ${PR_FIELDS} } } }
-}`;
 
 export { nothingToDo as withoutNothingThatMake };
 
@@ -166,7 +157,7 @@ export function ledgerLines(l?: ReviewLedger): string[] {
 
 export interface CtxReviews {
   connection(): Promise<{ real: boolean; token?: string }>;
-  query(token?: string): Promise<any>;                // el JSON de CONSULTA_REVISIONES
+  query(token?: string): Promise<any>;                // the viewer and your open PRs with PR_FIELDS (`prs`), from githubSnapshot.ts
   rooms(): Promise<RoomPR[]>;
   sessions(): SessionSummary[];
   notify(sessionId: string, text: string, pr: PackPart & { url: string; label: string }): boolean;   // packed per PR (scheduled.ts: pack)

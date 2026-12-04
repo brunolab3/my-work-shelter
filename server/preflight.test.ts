@@ -148,9 +148,18 @@ describe('cachedPRs', () => {
 describe('cachedTaskPRs', () => {
   it('one read a minute per task; another task reads its own', async () => {
     const read: string[] = [];
-    const readPage = cachedTaskPRs(async k => { read.push(k); return []; }, 60_000);
+    const readPage = cachedTaskPRs(async k => { read.push(k); return []; }, undefined, 60_000);
     await readPage('ABC-1'); await readPage('ABC-1'); await readPage('ABC-2'); await readPage('ABC-1', true);
     expect(read).toEqual(['ABC-1', 'ABC-2', 'ABC-1']);
+  });
+
+  it('answers from the PRs already read when they name the task; an unknown task is searched once per ten minutes', async () => {
+    const read: string[] = [];
+    const board = [pr('acme/api', 4, 'ABC-4-algo', 'h4'), pr('acme/api', 5, 'ABC-40-otro', 'h5')];
+    const readPage = cachedTaskPRs(async k => { read.push(k); return []; }, async () => board);
+    expect((await readPage('ABC-4')).map(p => p.number)).toEqual([4]);
+    await readPage('ABC-9'); await readPage('ABC-9');
+    expect(read).toEqual(['ABC-9']);
   });
 });
 
