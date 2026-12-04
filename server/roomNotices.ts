@@ -27,6 +27,7 @@ import { describeWhen, MAX_PER_CONVERSATION, MAX_DAYS, type ScheduledMessage } f
 import { MCP } from './mcpServers.ts';
 import { REPORT_EVENTS, SIGNAL_KINDS, type PlanConversation } from '../shared/verification.ts';
 import { errorText, planText, type Verifications } from './verifications.ts';
+import type { WorktreeCleanup } from './worktreeCleanup.ts';
 
 export interface RoomInfo { id: string; name: string; dweller?: { id: string; name: string } }
 export interface CtxRooms {
@@ -73,7 +74,9 @@ export interface CtxRooms {
   // id, or none if there is no such conversation
   resume?(roomId: string, cwd: string, prompt: string): Promise<string | undefined>;
   // the worktree a conversation runs in (its cwd inside one), its branch, and whether the repo has a `local` branch
-  worktreeOfSession?(roomId: string, sessionId: string): Promise<{ path: string; branch: string; local: boolean } | undefined>;
+  worktreeOfSession?(roomId: string, sessionId: string): Promise<{ path: string; branch: string; local: boolean; main: string } | undefined>;
+  // the game's own cleanup of a worktree, with no session (worktreeCleanup.ts); without it, the cleanup thread
+  cleanup?: Pick<WorktreeCleanup, 'request'>;
 }
 
 // sin bucles: como mucho LIMITE mensajes por minuto de una sala a otra
@@ -200,12 +203,19 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
   return { ok: true, text: tr('tool.rooms.sent', { dweller: target.dweller.name, room: target.name, as: how }) + (inherited ? ' ' + tr('tool.rooms.inheritedKey', { key: inherited }) : '') };
 }
 
-// a worktree's cleanup, written by the game from the sender's cwd and sent through its own room's `cleanup` thread
-// (important: a busy cleanup conversation finishes the one it is on first)
+// a worktree's cleanup: the game's own (worktreeCleanup.ts), which checks the worktree now and acts once this turn ends
 export async function requestCleanup(ctx: CtxRooms, since: string, fromSession: string | undefined, note?: string): Promise<{ ok: boolean; text: string }> {
   const wt = fromSession ? await ctx.worktreeOfSession?.(since, fromSession) : undefined;
   if (!wt) return { ok: false, text: tr('tool.cleanup.notInWorktree') };
-  const message = [tr('prompt.cleanup.request', { path: wt.path, branch: wt.branch, merge: wt.local ? tr('prompt.cleanup.mergeLocal', { branch: wt.branch }) : '' }), note?.trim() ?? ''].filter(Boolean).join('\n\n');
+  if (ctx.cleanup) return ctx.cleanup.request({ roomId: since, room: ctx.rooms().find(s => s.id === since)?.name ?? since, main: wt.main, path: wt.path, branch: wt.branch, local: wt.local, note: note?.trim() || undefined });
+  return cleanupThread(ctx, since, wt, note, undefined, false, fromSession);
+}
+
+// a worktree's cleanup written by the game and sent through its own room's `cleanup` thread, when the game couldn't do
+// it itself (`reason`; `merged`: already merged into local). Important: a busy cleanup conversation finishes the one it is on first
+export function cleanupThread(ctx: CtxRooms, since: string, wt: { path: string; branch: string; local: boolean }, note?: string, reason?: string, merged = false, fromSession?: string) {
+  const message = [tr('prompt.cleanup.request', { path: wt.path, branch: wt.branch, merge: wt.local && !merged ? tr('prompt.cleanup.mergeLocal', { branch: wt.branch }) : '' }),
+    reason ? tr(merged ? 'prompt.cleanup.reasonMerged' : 'prompt.cleanup.reason', { reason }) : '', note?.trim() ?? ''].filter(Boolean).join('\n\n');
   return sendToRoom(ctx, since, { room: since, message, thread: 'cleanup', important: true }, fromSession);
 }
 

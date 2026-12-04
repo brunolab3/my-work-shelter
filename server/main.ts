@@ -22,7 +22,7 @@ import { cleanCompares, COMPARES_FOLDER } from './compare.ts';
 import { isCloneOfExample } from './examples.ts';
 import { mcpDecor, adaptPrompt, type CtxDecor } from './roomDecor.ts';
 import { mcpAssignment, mcpPlan, type CtxAssignment } from './dispatch.ts';
-import { mcpRooms, sendToRoom, taskWorktree, type CtxRooms } from './roomNotices.ts';
+import { mcpRooms, sendToRoom, taskWorktree, cleanupThread, type CtxRooms } from './roomNotices.ts';
 import { Plans, tasksOrder } from './plans.ts';
 import { Verifications } from './verifications.ts';
 import { boardsSetup, doneTransition, saveBoard, startupNotices, taskTracker, type CtxTrackers, type Tracker } from './verificationBoards.ts';
@@ -41,7 +41,8 @@ import { setFlag } from '../shared/flagged.ts';
 import { roomOrderOf } from '../shared/roomOrder.ts';
 import type { JiraTransition, PRBoard } from '../shared/board.ts';
 import { blockersBetween, pRKey } from '../shared/deploy.ts';
-import { TasksCleanup, orphanedConversations } from './taskCleanup.ts';
+import { TasksCleanup, orphanedConversations, scheduledIn } from './taskCleanup.ts';
+import { WorktreeCleanup } from './worktreeCleanup.ts';
 import { ReviewRoom, REVIEW_ROOM } from './reviewRoom.ts';
 import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
@@ -260,9 +261,10 @@ const ctxRooms: CtxRooms = {
   worktreeOfSession: async (roomId, sid) => {
     const s = store.state.rooms.find(x => x.id === roomId), sess = sessions.list().find(x => x.id === sid), cwd = sess && (sess.worktree ?? sess.cwd);
     if (!s || !cwd) return undefined;
-    const w = (await worktreeList(folderOf(s))).find(w => !w.main && (cwd === w.path || cwd.startsWith(w.path + path.sep)));
-    return w && { path: w.path, branch: w.branch, local: await hasBranch(w.path, 'local') };
+    const list = await worktreeList(folderOf(s)), w = list.find(w => !w.main && (cwd === w.path || cwd.startsWith(w.path + path.sep)));
+    return w && { path: w.path, branch: w.branch, local: await hasBranch(w.path, 'local'), main: list.find(x => x.main)?.path ?? folderOf(s) };
   },
+  cleanup: { request: p => worktreeCleanup.request(p) },
 };
 // failed tools' full outputs, on disk while their session lives (server/toolOutputs.ts)
 const toolOutputs = new ToolOutputs(path.join(DATA, 'outputs'));
@@ -846,6 +848,26 @@ setTimeout(() => {
 }, 90_000).unref();
 const preflightToolset = preflightTools(ctxPreflight, (key, worktree, head, item, a) => pageReviews.answer(key, worktree, head, item, a));
 
+// a worktree's cleanup requested by its own conversation (worktreeCleanup.ts): the game does it without a session once
+// its conversations are idle and read, on every conversation change and in the minute sweep
+const worktreeCleanup = new WorktreeCleanup(DATA, {
+  git: (cwd, args) => new Promise((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 60_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o)))),
+  sessions: () => sessions.list(),
+  used: () => new Set([...inUse.values()].flatMap(x => [...x])),
+  close: async id => {
+    sessions.close(id);
+    for (let i = 0; i < 100 && sessions.list().some(x => x.id === id && x.state !== 'closed'); i++) await new Promise(r => setTimeout(r, 100));
+  },
+  scheduledIn: (roomId, w) => scheduledIn(scheduled.list(), { id: roomId, name: '', path: '', worktrees: repos[roomId]?.worktrees ?? [] }, { path: w, branch: '', main: false, changes: 0, advanced: 0 }).length,
+  trash: async paths => (await import('./files.ts')).toTrash(paths),
+  notice: (text, level = 'info') => broadcast({ t: 'notice', level, group: 'cleanup', text }),
+  fallback: async (p, reason, merged) => { await cleanupThread(ctxRooms, p.roomId, p, p.note, reason, merged); },
+  changed: () => { refreshRepos().catch(() => {}); },
+  gameRoot: path.resolve(import.meta.dirname, '..'),
+});
+sessions.on('session', () => worktreeCleanup.kick());
+setInterval(() => worktreeCleanup.kick(), 60_000).unref();
+
 // las tareas con todos sus PR fusionados o cerrados (taskCleanup.ts), cada cinco minutos con GitHub conectado: el juego
 // quita solo sus worktrees si no queda otro trabajo en ellos (si queda, avisa de qué), once a merged one is verified in production
 const tasksCleanup = new TasksCleanup(DATA, {
@@ -894,6 +916,7 @@ const tasksCleanup = new TasksCleanup(DATA, {
     });
   },
   changed: () => { refreshRepos().catch(() => {}); },
+  pending: w => worktreeCleanup.has(w),
 });
 setInterval(() => { tasksCleanup.poll().catch(err => console.error('Limpieza de tareas:', String((err as Error).message).split('\n')[0])); }, 5 * 60_000).unref();
 

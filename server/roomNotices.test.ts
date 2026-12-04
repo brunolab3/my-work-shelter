@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sendToRoom, requestCleanup, taskWorktree, forgetLimits, forgetThreads, type CtxRooms } from './roomNotices.ts';
+import { sendToRoom, requestCleanup, cleanupThread, taskWorktree, forgetLimits, forgetThreads, type CtxRooms } from './roomNotices.ts';
 import { infoRepo, worktreeList } from './repos.ts';
 import { Scheduled } from './scheduled.ts';
 
@@ -182,7 +182,7 @@ describe('mensajes entre salas', () => {
 
   it('without key, from a conversation in a task worktree to another room: that room\'s conversation or worktree for the task', async () => {
     const x = ctx({ openSessions: { 'pagos/ABC-7': 'pagos-abc7' }, worktrees: { 'tareas/ABC-7': '/repos/tareas/.claude/worktrees/shelter-abc-7-x-1a2b' } });
-    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-abc7' ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false } : undefined;
+    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-abc7' ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false, main: '/repos/app-web' } : undefined;
     // its open conversation there, framed as the task's, and the answer says where the key came from
     const r1 = await sendToRoom(x.c, 'express', { room: 'pagos', message: 'a' }, 'holo-abc7');
     expect(x.notified).toEqual([expect.objectContaining({ sessionId: 'pagos-abc7' })]);
@@ -202,7 +202,7 @@ describe('mensajes entre salas', () => {
 
   it('without key, a reply still goes to the conversation that wrote; the same room and a main-copy sender are unchanged', async () => {
     const x = ctx({ openSessions: { 'pagos/ABC-7': 'pagos-abc7', 'express/ABC-7': 'holo-abc7' } });
-    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-abc7' ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false } : undefined;
+    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-abc7' ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false, main: '/repos/app-web' } : undefined;
     // pagos' main copy asks the task worktree, which answers without key: back to the asker, not to pagos' ABC-7
     await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'question', key: 'ABC-7' }, 'pagos-main');
     const r = await sendToRoom(x.c, 'express', { room: 'pagos', message: 'answer' }, 'holo-abc7');
@@ -251,7 +251,7 @@ describe('mensajes entre salas', () => {
 
   it('without key, from a task worktree to its own room: the task\'s open conversation when it is another one', async () => {
     const x = ctx({ openSessions: { 'express/ABC-7': 'holo-abc7' } });
-    x.c.worktreeOfSession = async (_room, sess) => ['holo-abc7', 'holo-otra'].includes(sess) ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false } : undefined;
+    x.c.worktreeOfSession = async (_room, sess) => ['holo-abc7', 'holo-otra'].includes(sess) ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false, main: '/repos/app-web' } : undefined;
     const r = await sendToRoom(x.c, 'express', { room: 'express', message: 'a' }, 'holo-otra');
     expect(r.ok).toBe(true);
     expect(x.notified).toEqual([expect.objectContaining({ sessionId: 'holo-abc7' })]);
@@ -262,8 +262,8 @@ describe('mensajes entre salas', () => {
 
   it('request_worktree_cleanup: the game writes the request from the sender\'s worktree and sends it through its room\'s cleanup thread', async () => {
     const x = ctx();
-    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-a' ? { path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true }
-      : sess === 'holo-b' ? { path: '/repos/app-web/.claude/worktrees/b', branch: 'worktree-b', local: false } : undefined;
+    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-a' ? { path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true, main: '/repos/app-web' }
+      : sess === 'holo-b' ? { path: '/repos/app-web/.claude/worktrees/b', branch: 'worktree-b', local: false, main: '/repos/app-web' } : undefined;
     expect((await requestCleanup(x.c, 'express', 'ses-principal')).ok).toBe(false);
     const r = await requestCleanup(x.c, 'express', 'holo-a', 'PR #12 merged');
     expect(r.ok).toBe(true);
@@ -276,6 +276,18 @@ describe('mensajes entre salas', () => {
     expect(x.notified[0]).toMatchObject({ sessionId: 'nueva' });
     expect(x.notified[0].text).toContain('worktree-b');
     expect(x.notified[0].text).not.toContain('`local`');
+  });
+
+  it('request_worktree_cleanup with the game\'s own cleanup: no conversation; its fallback tells the thread why', async () => {
+    const x = ctx(), asked: any[] = [];
+    x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-a' ? { path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true, main: '/repos/app-web' } : undefined;
+    x.c.cleanup = { request: async p => { asked.push(p); return { ok: true, text: 'queued' }; } };
+    expect(await requestCleanup(x.c, 'express', 'holo-a', ' note ')).toEqual({ ok: true, text: 'queued' });
+    expect(asked).toEqual([{ roomId: 'express', room: expect.any(String), main: '/repos/app-web', path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true, note: 'note' }]);
+    expect(x.fresh).toEqual([]); expect(x.notified).toEqual([]);
+    await cleanupThread(x.c, 'express', { path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true }, undefined, 'the main copy is dirty', true);
+    expect(x.fresh[0].prompt).toContain('the main copy is dirty');
+    expect(x.fresh[0].prompt).not.toContain('First merge');
   });
 
   it('nunca a la propia conversación: la que envía ya es la de esa tarea', async () => {

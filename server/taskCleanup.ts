@@ -108,10 +108,13 @@ export const scheduledIn = (list: ScheduledMessage[], room: RoomCleanup, w: Info
 /** Open conversations whose worktree (.claude/worktrees/<name>, or a review's folder under `reviewsRoot`) no longer exists, merged and removed by hand or by a
  *  session: they close like any other, so their hologram goes with them. Only idle and read ones, and none in use in the
  *  intercom (`used`: on screen, or with something typed or attached); the rest keep their hologram until then */
+/** Idle and read, and not in use in the intercom (`used`): a conversation the game may close */
+export const quiet = (s: SessionSummary, used: Set<string>) => ['finished', 'idle', 'error'].includes(s.state) && !s.unread && !used.has(s.id);
+
 export function orphanedConversations(sessions: SessionSummary[], used: Set<string>, exists: (filePath: string) => boolean, reviewsRoot?: string): string[] {
   const review = reviewsRoot && new RegExp('^(' + path.resolve(reviewsRoot).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/[^/]+)');
   return sessions.filter(s => {
-    if (!['finished', 'idle', 'error'].includes(s.state) || s.unread || used.has(s.id)) return false;
+    if (!quiet(s, used)) return false;
     // a retired review's folder (server/reviewRoom.ts) goes the same way
     const root = /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(s.worktree ?? s.cwd)?.[1] ?? (review ? review.exec(s.worktree ?? s.cwd)?.[1] : undefined);
     return !!root && !exists(root);
@@ -143,6 +146,7 @@ export interface CtxCleanup {
    *  conversación abierta en él, se quitará al cerrarla) */
   ask(roomId: string, task: FinishedTask, w: InfoWorktree, what: Leftover[], remove: () => Promise<'removed' | 'waiting' | undefined>): void;
   changed(): void;                                               // los worktrees de las salas han cambiado
+  pending?(worktree: string): boolean;                           // its own cleanup is already on its way (worktreeCleanup.ts)
 }
 
 export class TasksCleanup {
@@ -164,6 +168,7 @@ export class TasksCleanup {
     let notices = false, removed = false;
     const seen = new Set<string>();
     for (const room of await this.ctx.rooms()) for (const task of finishedTasks(room, prs)) for (const w of task.worktrees) {
+      if (this.ctx.pending?.(w.path)) continue;
       const approved = `${room.id}|${path.resolve(w.path)}`;
       seen.add(approved);
       try {
