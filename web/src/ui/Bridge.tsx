@@ -40,6 +40,8 @@ export function Notices() {
   const notices = live.use(e => e.notices);
   const [now, setNow] = useState(Date.now());
   const [open, setOpen] = useState(false);
+  // the finished notices' groups (one sender's, see NoticeGroup) that are unfolded
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const heard = useRef(0);
   // the sound, only for a notice that just arrived (not when dismissing one leaves an older one last)
   useEffect(() => { const last = notices[notices.length - 1]; if (!last || last.id <= heard.current) return; heard.current = last.id; last.level === 'error' ? SFX.error() : SFX.lowNotice(); }, [notices]);
@@ -53,6 +55,27 @@ export function Notices() {
   const one = (a: Notice) => a.question
     ? <div key={a.id} className={'teletype interactive question ' + a.level}>{a.text}<div className="button-bar"><button className="button-workshop" onClick={() => respond(a, false)}>{a.question.no}</button><button className="button-workshop danger" onClick={() => respond(a, true)}>{a.question.si}</button></div></div>
     : <div key={a.id} className={'teletype interactive ' + a.level} title={a.text} onClick={() => remove(a.id)}>{a.text}</div>;
+  // the finished ones of one sender fold into a line with their count (a single one stays as it is)
+  const packed = (list: Notice[]) => {
+    const parts: (Notice | { group: string; items: Notice[] })[] = [], byGroup = new Map<string, Notice[]>();
+    for (const a of list) {
+      if (!a.group) { parts.push(a); continue; }
+      let items = byGroup.get(a.group);
+      if (!items) { items = []; byGroup.set(a.group, items); parts.push({ group: a.group, items }); }
+      items.push(a);
+    }
+    return parts.map(p => {
+      if (!('items' in p)) return one(p);
+      if (p.items.length === 1) return one(p.items[0]);
+      const folded = unfolded.has(p.group), lvl = SEVERITY.find(n => p.items.some(a => a.level === n)) ?? 'info';
+      return <div key={'pack-' + p.group} className={'pack ' + (folded ? 'open ' : '') + lvl}>
+        <div className={'teletype interactive pack-line ' + lvl} onClick={() => { SFX.click(); setUnfolded(u => { const n = new Set(u); n.has(p.group) ? n.delete(p.group) : n.add(p.group); return n; }); }}>
+          {(folded ? '▾ ' : '▸ ') + t(`panels.noticeGroup.${p.group}`) + ' · ' + p.items.length}
+        </div>
+        {folded && <div className="pack-items">{p.items.map(one)}</div>}
+      </div>;
+    });
+  };
   const level = SEVERITY.find(n => stale.some(a => a.level === n)) ?? 'info';
   // mousedown is cancelled so that dismissing or answering one leaves the focus in what you were typing
   // a question waiting for an answer keeps the strip in its column (the top row is for one-line notices only)
@@ -62,7 +85,7 @@ export function Notices() {
         {(open ? '▾ ' : '▸ ') + t('panels.earlierNotices', { n: stale.length })}
         {open && <button className="read-all" onClick={e => { e.stopPropagation(); SFX.click(); remove(...stale.map(a => a.id)); }}>{t('panels.readAllNotices')}</button>}
       </div>
-      {open && <div className="list">{stale.map(one)}</div>}
+      {open && <div className="list">{packed(stale)}</div>}
     </div>}
     {notices.filter(a => a.question || fresh(a)).map(one)}
   </div>;

@@ -34,16 +34,16 @@ export interface LiveData {
 }
 
 // a notice (teletype): its id is its arrival time in ms (plus a fraction, so two never collide)
-export type Notice = { id: number; level: string; text: string; question?: NoticeQuestion };
+export type Notice = { id: number; level: string; text: string; question?: NoticeQuestion; group?: string };
 
 export const live = new Store<LiveData>({ connected: false, attempts: 0, restarting: false, claudeOk: false, state: null, sessions: {}, entries: {}, older: {}, partial: {}, repos: {}, visitors: [], notifications: [], events: [], integrations: {}, notices: [], music: null, scheduled: [], verifications: {}, planLimits: {}, reviews: { state: 'reading', reviews: [] } });
 
 // Notices stay until read (the older ones folded into one group: Avisos in web/src/ui/Bridge.tsx), up to the latest
 // MAX_NOTICES; questions don't count and stay until answered
 const MAX_NOTICES = 30;
-export function addNotice(level: string, text: string, question?: NoticeQuestion) {
+export function addNotice(level: string, text: string, question?: NoticeQuestion, group?: string) {
   live.set(e => {
-    const l = [...e.notices, { id: Date.now() + Math.random(), level, text, question }];
+    const l = [...e.notices, { id: Date.now() + Math.random(), level, text, question, group }];
     let excess = l.filter(a => !a.question).length - MAX_NOTICES;
     return { notices: l.filter(a => a.question || excess-- <= 0) };
   });
@@ -136,7 +136,7 @@ class Client {
       case 'integration': live.set(e => ({ integrations: { ...e.integrations, [m.id]: m.state } })); break;
       case 'state': live.set({ state: shownState(m.state) }); break;
       // los que preguntan no se pierden entre los demás: se quedan hasta contestarlos
-      case 'notice': addNotice(m.level, m.text, m.question); break;
+      case 'notice': addNotice(m.level, m.text, m.question, m.group); break;
       case 'reload': location.reload(); break;
       case 'restarting': live.set({ restarting: true }); break;
     }

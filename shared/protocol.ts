@@ -96,6 +96,8 @@ export interface SessionSummary {
   updated: number;
 }
 
+/** The sender of a notice that repeats (its finished ones pack into one line with a count in the Bridge) */
+export type NoticeGroup = 'reward' | 'review' | 'ci' | 'scheduled' | 'cleanup';
 export interface HistoryElement { claudeId: string; title: string; firstPrompt?: string; modified: number; branch?: string; cwd?: string; inProgress?: string; outside?: boolean; fork?: boolean }   // fuera: sigue abierta en una terminal de tu escritorio; fork: a read-only fork older versions made (room messages), never resumed
 export interface RecentConversation extends HistoryElement { roomId: string; dwellerId: string }   // las del buscador (⌘K), de todas las salas
 export interface Command { name: string; description?: string; hint?: string }
@@ -184,7 +186,7 @@ export type ServerMessage =
   | { t: 'events'; list: unknown[] }
   | { t: 'integration'; id: string; state: unknown }
   | { t: 'state'; state: Record<string, unknown> }
-  | { t: 'notice'; level: 'info' | 'warning' | 'error'; text: string; question?: NoticeQuestion }   // con pregunta, se queda hasta contestarla
+  | { t: 'notice'; level: 'info' | 'warning' | 'error'; text: string; question?: NoticeQuestion; group?: NoticeGroup }   // con pregunta, se queda hasta contestarla; group: the sender, to pack the finished ones
   | { t: 'voice'; id: string; state: 'descargando' | 'ready' | 'partial' | 'final' | 'error'; text?: string }   // lo transcrito de un dictado
   | { t: 'messenger'; since: string; a: string[]; reason: 'assignment' | 'change' | 'proposal' | 'review' | 'ci'; worktree?: string }   // el robot que lleva el plan de sala en sala (o una revisión o un fallo de CI de un PR desde Control de Versiones, en mano al holograma de su worktree)
   | { t: 'delivery'; room: string; worktree?: string; sessionId?: string }   // un mensaje dentro de la misma sala: el habitante se lo da en mano al holograma de la tarea (messenger.ts)

@@ -380,7 +380,7 @@ sessions.on('turn', r => {
     const p = taskReward(store, r.turnTools);
     const who = store.state.dwellers.find(x => x.id === r.dwellerId)?.name ?? t('server.someone');
     broadcast({ t: 'state', state: store.state as any });
-    broadcast({ t: 'notice', level: 'info', text: p.pieza ? t('server.taskRewardPiece', { quien: who, n: p.scrap, pieza: tIs(p.pieza.nombre), rareza: tIs(p.pieza.rarity) }) : t('server.taskReward', { who: who, n: p.scrap }) });
+    broadcast({ t: 'notice', level: 'info', group: 'reward', text: p.pieza ? t('server.taskRewardPiece', { quien: who, n: p.scrap, pieza: tIs(p.pieza.nombre), rareza: tIs(p.pieza.rarity) }) : t('server.taskReward', { who: who, n: p.scrap }) });
   }
   const h = store.state.dwellers.find(x => x.id === r.dwellerId); if (h && r.claudeId) { h.lastSession = r.claudeId; store.save(); }
 });
@@ -641,7 +641,7 @@ const prReviews = new ReviewsPR(DATA, {
     broadcast({ t: 'messenger', since: 'git', a: [roomId], reason: 'review', worktree });
     // que se vea: si no estás mirando esa conversación, la entrega pasaba desapercibida
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId, authors = [...new Set(events.map(e => e.author))].join(', ');
-    broadcast({ t: 'notice', level: 'info', text: t('server.newReviewDelivered', { authors, number: pr.number, repo: pr.repo, room: room, branch: pr.branch }) });
+    broadcast({ t: 'notice', level: 'info', group: 'review', text: t('server.newReviewDelivered', { authors, number: pr.number, repo: pr.repo, room: room, branch: pr.branch }) });
   },
   withoutConversation: text => broadcast({ t: 'notice', level: 'info', text }),
 });
@@ -662,7 +662,7 @@ const ciFailures = new CIFailures(DATA, {
   delivered: (roomId, worktree, pr, blocks) => {
     broadcast({ t: 'messenger', since: 'git', a: [roomId], reason: 'ci', worktree });
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId, key = pRKey(pr);
-    broadcast({ t: 'notice', level: 'warning', text: t('server.ciFailureDelivered', {
+    broadcast({ t: 'notice', level: 'warning', group: 'ci', text: t('server.ciFailureDelivered', {
       key: key ? `[${key}] ` : '', number: pr.number, repo: pr.repo, room: room, branch: pr.branch, checks: pr.failures.map(f => f.name).slice(0, 3).join(', ') || 'CI',
       blocks: blocks.length ? t('server.ciFailureBlocks', { prs: blocks.join(', ') }) : '',
     }) });
@@ -694,7 +694,7 @@ const scheduled: Scheduled = new Scheduled(DATA, {
     if (x.from && !fresh) return id;
     const cwd = 'open' in to ? d.cwd : to.cwd;
     broadcast({ t: 'delivery', room: d.roomId, sessionId: id, ...(room && path.resolve(cwd) !== path.resolve(folderOf(room)) ? { worktree: cwd } : {}) });
-    broadcast({ t: 'notice', level: fresh ? 'warning' : 'info', text: t(fresh ? 'server.scheduledNewConversation' : 'server.scheduledDelivered', { room: where, summary: summary(x.message), title: d.title ?? '' }) });
+    broadcast({ t: 'notice', level: fresh ? 'warning' : 'info', group: 'scheduled', text: t(fresh ? 'server.scheduledNewConversation' : 'server.scheduledDelivered', { room: where, summary: summary(x.message), title: d.title ?? '' }) });
     return id;
   },
   // a send_to_room over the limit keeps its own `important`; one scheduled with schedule_message waits for a busy turn as before
@@ -848,7 +848,7 @@ const tasksCleanup = new TasksCleanup(DATA, {
   removed: (roomId, task, w, loose) => {
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId;
     const text = t('server.cleanupRemoved', { task: task.task, room: room, name: path.basename(w.path), branch: w.branch || '—' });
-    broadcast({ t: 'notice', level: 'info', text: loose ? `${text} ${t('server.cleanupTrashed', { n: loose })}` : text });
+    broadcast({ t: 'notice', level: 'info', group: 'cleanup', text: loose ? `${text} ${t('server.cleanupTrashed', { n: loose })}` : text });
   },
   ask: (roomId, task, w, what, remove) => {
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId;
