@@ -1,10 +1,10 @@
 // Páginas HTML del Mac dentro del juego (localPages.ts): se sirven con su llave, aisladas y sin salir de su carpeta
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { openLink, linkKind, imageThumbnail, servePage, PAGE_CSP, TEXT_CAP, withNotes } from './localPages.ts';
+import { openLink, linkKind, imageThumbnail, servePage, exportMarkdown, PAGE_CSP, TEXT_CAP, withNotes } from './localPages.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'paginas-'));
 const folder = path.join(base, 'repo', 'tmp'); mkdirSync(folder, { recursive: true });
@@ -59,6 +59,19 @@ describe('páginas HTML del Mac en el juego', () => {
     expect(p.text).toContain('<pre class="mermaid">flowchart TD\n  A --&gt; B\n</pre>');
     expect(p.text).toContain('mermaid.min.js');
     expect(p.text).toContain('postMessage');
+  });
+  it('«Export HTML» writes <name>.html next to the .md, with its mermaid diagram and styles, reveals it and refuses what is not a .md', async () => {
+    writeFileSync(path.join(folder, 'flow.md'), '# Flow\n\n```mermaid\nflowchart LR\n  A --> B\n```\n');
+    const revealed: string[] = [];
+    const out = await exportMarkdown(path.join(folder, 'flow.md'), '/Users/nadie', async r => { revealed.push(r); });
+    expect(out).toBe(path.join(realpathSync(folder), 'flow.html'));
+    expect(revealed).toEqual([out]);
+    const html = readFileSync(out, 'utf8');
+    expect(html).toContain('<pre class="mermaid">flowchart LR\n  A --&gt; B\n</pre>');
+    expect(html).toContain('mermaid.min.js');
+    expect(html).toContain('<style>');
+    expect(html).not.toContain('postMessage');   // without the game's notes layer
+    await expect(exportMarkdown(path.join(folder, 'mi plan.html'), '/Users/nadie', async () => {})).rejects.toThrow();
   });
   it('la capa de notas va una vez, antes del último </body>, y sin cerrar su <script> antes de tiempo', () => {
     const html = withNotes('<html><body><p>a</p><pre>&lt;/body&gt;</pre></body></html>');

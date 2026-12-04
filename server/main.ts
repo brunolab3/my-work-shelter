@@ -15,7 +15,7 @@ import { ToolOutputs } from './toolOutputs.ts';
 import { Sessions, transcriptFile } from './sessions.ts';
 import { Attachments } from './attachments.ts';
 import { openAttachment, isPackage, revealLocal } from './open.ts';
-import { openLink, linkKind, imageThumbnail, servePage, existingPages, pagesUpdated } from './localPages.ts';
+import { openLink, linkKind, imageThumbnail, servePage, existingPages, pagesUpdated, exportMarkdown } from './localPages.ts';
 import { cleanCompares, COMPARES_FOLDER } from './compare.ts';
 import { isCloneOfExample } from './examples.ts';
 import { mcpDecor, adaptPrompt, type CtxDecor } from './roomDecor.ts';
@@ -1290,6 +1290,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'link.kind': return linkKind(String(d.path ?? ''), os.homedir());
     case 'link.thumbnail': return imageThumbnail(String(d.path ?? ''), os.homedir());
     case 'link.reveal': return revealLocal(String(d.path ?? ''), os.homedir());
+    case 'page.exportHtml': return exportMarkdown(String(d.path ?? ''), os.homedir());
     case 'attachment.open': { const r = String(d.path || ''); if (!attachments.own(r)) throw new Error(t('server.thatAttachmentIsGoneThey')); await openAttachment(attachments.dir, path.resolve(r)); return true; }
     default:
       if (name.startsWith('integration.')) {

@@ -9,7 +9,7 @@
 // Electron del juego) y aquí se ve su página y se le pasan ratón, rueda y teclado (VistaRemota).
 import React, { useEffect, useRef } from 'react';
 import { Store } from './store';
-import { client, live } from '../net/client';
+import { client, live, addNotice } from '../net/client';
 import { pagesInText, samePage, relativeLinks, carryAnswers, linksPages, IMAGE_FILE, type PageAnswer } from '@shared/sessionPages';
 import { t } from '@shared/language';
 import { SFX } from '../audio/sound';
@@ -116,6 +116,11 @@ export function validatePage(session: string, path: string) {
 /** Una página en el Finder, seleccionada (para compartirla desde allí) */
 export function revealPage(path: string) {
   client.action('link.reveal', { path }).then(() => SFX.click()).catch(() => SFX.notAllowed());
+}
+/** «Export HTML» on a Markdown page: the server writes <name>.html next to it and reveals it in Finder */
+function exportHtml(path: string) {
+  client.action<string>('page.exportHtml', { path }).then(out => { SFX.shortSuccess(); addNotice('info', t('windows.exportedTo', { path: out })); })
+    .catch(e => { SFX.error(); addNotice('error', (e as Error).message); });
 }
 /** La conversación que enlazó una página la última vez (una página abierta sin saber de qué conversación: sus notas
  *  van a esa) */
@@ -409,6 +414,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
           {isLocal(v.id) && !v.path && v.session && <button className="console-x vn-notas" onClick={() => sendNotes(v)} title={t('windows.sendNotesHint')}>✎ {t('windows.sendNotes')}</button>}
           <button className="console-x" onClick={() => { if (isLocal(v.id)) { SFX.notAllowed(); return; } if (isRemote(v.id)) { remoteOrder('navegar', 'atras').catch(() => {}); return; } const w = webviews.get(v.id); if (w?.canGoBack()) w.goBack(); else SFX.notAllowed(); }} title={t('windows.backShortcut', { shortcut: `${CMD}[` })}>◂</button>
           <button className="console-x" onClick={() => { if (isLocal(v.id)) setRound(n => n + 1); else if (isRemote(v.id)) remoteOrder('navegar', 'recargar').catch(() => {}); else webviews.get(v.id)?.reload(); }} title={t('windows.reloadShortcut', { shortcut: `${CMD}R` })}>↻</button>
+          {isLocal(v.id) && v.path && /\.(md|markdown)$/i.test(v.path) && <button className="console-x vn-notas" onClick={() => exportHtml(v.path!)} title={t('windows.exportHtmlHint')}>⤓ {t('windows.exportHtml')}</button>}
           {isLocal(v.id) && v.path && <button className="console-x" onClick={() => revealPage(v.path!)} title={t('windows.showInFinderHint')}>📁</button>}
           <button className="console-x" onClick={() => { window.open(isLocal(v.id) ? new URL(v.url, location.href).href : v.url, '_blank'); SFX.click(); }} title={t('windows.openThisPageInThe')}>↗</button>
         </span>

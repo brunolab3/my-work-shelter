@@ -16,7 +16,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type http from 'node:http';
 import { marked } from 'marked';
-import { linkPath, localKind, openLocal, realInside, realOfLink, OF_TEXT } from './open.ts';
+import { linkPath, localKind, openLocal, realInside, realOfLink, revealLocal, OF_TEXT } from './open.ts';
 import { t } from '../shared/language.ts';
 import type { LocalKind } from '../shared/linkOptions.ts';
 import { IMAGE_FILE } from '../shared/sessionPages.ts';
@@ -89,6 +89,17 @@ function register(real: string, image: boolean, text = false): LocalPage {
     while (keys.size > MAX_KEYS) keys.delete(keys.keys().next().value!);
   }
   return { url: `/pagina/${key}/${encodeURIComponent(path.basename(real))}`, title: path.basename(real), path: real };
+}
+
+/** «Export HTML» on a Markdown page: writes <name>.html next to the .md, the same page the game serves (without the notes
+ *  layer), so it opens in any browser (mermaid from the CDN), reveals it in Finder and returns its path */
+export async function exportMarkdown(link: string, home: string, reveal = revealLocal): Promise<string> {
+  const md = await linkedFile(link, home, OF_MARKDOWN);
+  if (!md) throw new Error(t('server.notAMarkdownPage'));
+  const out = md.replace(OF_MARKDOWN, '.html');
+  await fs.writeFile(out, markdownPage(await fs.readFile(md, 'utf8'), path.basename(md)));
+  await reveal(out, home);
+  return out;
 }
 
 // the real path of a link to a file of the Mac whose name matches `tipo` (null if it isn't one)
