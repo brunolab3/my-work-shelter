@@ -7,9 +7,10 @@ import { juego } from './gameState';
 import { SFX } from '../audio/sound';
 import { t } from '@shared/language';
 import { Device, Keys, closePanel, useKeys } from './device';
-import { REVIEW_COLUMNS, type Review } from '@shared/reviews';
+import { REVIEW_COLUMNS, type Review, type ReviewPRCard } from '@shared/reviews';
+import type { PRAiReview } from '@shared/compareReview';
 import { taskColor } from '@shared/tasks';
-import { openLink } from './Browsers';
+import { openLink, openPage } from './Browsers';
 import { goA } from './Panels';
 import { idCopy } from './copies';
 import { useColorsTasks } from './tasks';
@@ -28,6 +29,18 @@ export async function openReview(key: string): Promise<void> {
   goA(REVIEW_ROOM);
 }
 
+/** A PR's AI review on its card: where it stands; its page opens with a click */
+function aiText(a: PRAiReview) {
+  if (a.state === 'reviewing' || a.state === 'queued') return t('reviewer.reviewing');
+  if (a.state === 'waiting') return t('reviewer.waiting', { n: a.findings });
+  if (a.state === 'drafting') return t('reviewer.drafting');
+  if (a.state === 'sent') return t('reviewer.sent');
+  return t('reviewer.failed', { error: '' });
+}
+function openAiPage(path: string) {
+  client.action<any>('link.local', { path }).then(r => { if (r?.page) { closePanel(); openPage(r.page.url, r.page.title, undefined, r.page.path); } else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
+}
+
 export function PanelReview() {
   const board = live.use(e => e.reviews);
   useColorsTasks();
@@ -36,6 +49,14 @@ export function PanelReview() {
   const [notice, setNotice] = useState('');
   const sel: Review | undefined = columns[col]?.list[Math.min(i, (columns[col]?.list.length ?? 1) - 1)];
   const open = (r?: Review) => { if (!r) return; SFX.click(); setNotice(t('reviews.reading')); openReview(r.key).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
+  // «🔍 AI review» of a PR (server/prAiReview.ts); one already waiting or done opens its page instead
+  const aiReviewable = (r: Review, p: ReviewPRCard) => !r.missing?.includes(p.repo);
+  const aiReview = (p?: ReviewPRCard) => {
+    if (!p) return;
+    if (p.ai && p.ai.state !== 'failed' && p.ai.page) { SFX.click(); openAiPage(p.ai.page); return; }
+    SFX.click(); setNotice(t('reviewer.reviewing'));
+    client.action('review.aiReview', { url: p.url }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); });
+  };
   const done = (r?: Review) => { if (!r?.started) return; SFX.click(); client.action('review.finish', { key: r.key }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
   useKeys(e => {
     if (e.code === 'Escape') closePanel();
@@ -45,6 +66,7 @@ export function PanelReview() {
     else if (e.code === 'ArrowUp' || e.code === 'KeyW') { setI(x => Math.max(0, x - 1)); SFX.tick(); }
     else if (e.code === 'Enter' || e.code === 'KeyE') open(sel);
     else if (e.code === 'KeyX') done(sel);
+    else if (e.code === 'KeyI' && sel) aiReview(sel.prs.find(p => aiReviewable(sel, p)));
     else if (/^Digit[1-9]$/.test(e.code) && sel?.prs[+e.code.slice(5) - 1]) openLink(sel.prs[+e.code.slice(5) - 1].url);
   }, [columns, col, i, sel]);
   return (
@@ -64,6 +86,7 @@ export function PanelReview() {
                 {r.prs.map(p => (
                   <small key={p.url} className="dim row-pr-review">
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
+                    {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
                   </small>))}
                 {r.missing && <small className="dim">{t('reviews.noRoom')}: {r.missing.join(', ')}</small>}
               </div>))}
@@ -75,8 +98,9 @@ export function PanelReview() {
         <button className="button-workshop" onClick={() => open(sel)} title={t('reviews.openHint')}>{sel.started ? t('reviews.continue') : t('reviews.open')}</button>
         {sel.started && <button className="button-workshop" onClick={() => done(sel)} title={t('reviews.doneHint')}>X · {t('reviews.done')}</button>}
         {sel.prs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openLink(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}
+        {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'ai' + p.url} className="button-workshop" onClick={() => aiReview(p)} title={t('reviewer.aiReviewHint')}>🔍 {p.ai ? aiText(p.ai) : t('reviewer.aiReview')} · {p.repo.split('/').pop()}#{p.number}</button>)}
       </div>}
-      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>Enter</kbd>{t('reviews.open')} {sel?.started && <><kbd>X</kbd>{t('reviews.done')} </>}{sel && <><kbd>1–{Math.min(9, sel.prs.length)}</kbd>{t('reviews.openPR')} </>}<kbd>Esc</kbd>{t('menu.close')}</Keys>
+      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>Enter</kbd>{t('reviews.open')} {sel?.started && <><kbd>X</kbd>{t('reviews.done')} </>}{sel && <><kbd>1–{Math.min(9, sel.prs.length)}</kbd>{t('reviews.openPR')} </>}{sel?.prs.some(p => aiReviewable(sel, p)) && <><kbd>I</kbd>{t('reviewer.aiReview')} </>}<kbd>Esc</kbd>{t('menu.close')}</Keys>
     </Device>
   );
 }

@@ -38,6 +38,10 @@ It is designed as a local application for a single person on their Mac:
   Claude Code sessions on the player's own account (no API key) in a detached worktree of their own: no game tools but
   `report_findings`, which writes into the page's sidecar, nothing asked (`dontAsk`, `canUseTool` denies), no edits,
   and Bash limited to git's read commands by a hook (`reviewerBash` in `server/sessions.ts`). They write nothing outwards.
+  A PR's AI review (`server/prAiReview.ts`, the Review board's «🔍 AI review») reviews the same way, read-only, in a
+  worktree of that PR (`git fetch` of `pull/<n>/head` with the Overseer's credentials). Only after the Overseer sends it
+  their notes is its conversation resumed without those limits to draft the GitHub review, and posting it still goes
+  through `reviewGate`.
 
 - **The game server** listens on `127.0.0.1:3778`, rejects other `Host` headers (against DNS rebinding) and, on the
   WebSocket, requires the game's `Origin` and a random secret generated at every start. The secret is not passed to

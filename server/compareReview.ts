@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { COMPARES_FOLDER, readSidecar, writeSidecar, sidecarOf } from './compare.ts';
 import { MCP } from './mcpServers.ts';
-import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview } from '../shared/compareReview.ts';
+import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview, type PRRef } from '../shared/compareReview.ts';
 import { worktreeTask } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
 
@@ -69,11 +69,13 @@ export class CompareReviewer {
   }
 
   /** What the page shows: whether it can be reviewed (a worktree of a repo room), its review and its place in the queue */
-  async state(p: unknown): Promise<{ reviewable: boolean; review?: CompareReview; ahead?: number } | null> {
+  async state(p: unknown): Promise<{ reviewable: boolean; review?: CompareReview; ahead?: number; pr?: PRRef; owner?: string } | null> {
     const f = this.page(p); if (!f) return null;
     const s = await readSidecar(f); const part = s?.parts[0];
     const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
     const ahead = room ? (this.queue[room.id] ?? []).indexOf(f) : -1;
+    // a PR's page (prAiReview.ts): its notes go to the conversation that reviews it
+    if (s?.pr) return { reviewable: false, review: s.review, pr: s.pr, owner: s.review?.sessionId };
     return { reviewable: !!room, review: s?.review, ...ahead >= 0 ? { ahead: ahead + (this.active.has(room!.id) ? 1 : 0) } : {} };
   }
 
@@ -188,18 +190,7 @@ export class CompareReviewer {
   }
 
   /** The reviewer's tool, for the conversation reviewing `file` */
-  mcp(file: string, sessionId: string) {
-    return createSdkMcpServer({
-      name: MCP.compareReviewer, version: '1.0.0',
-      tools: [tool('report_findings', t('reviewer.toolDescription', { max: MAX_FINDINGS }), {
-        findings: z.array(z.object({
-          file: z.string().describe(t('reviewer.paramFile')), line: z.number().int().describe(t('reviewer.paramLine')),
-          severity: z.enum(['high', 'medium', 'low']), summary: z.string().describe(t('reviewer.paramSummary')),
-          scenario: z.string().describe(t('reviewer.paramScenario')),
-        })).max(MAX_FINDINGS),
-      }, async ({ findings }) => ({ content: [{ type: 'text' as const, text: await this.report(file, sessionId, findings) }] }))],
-    });
-  }
+  mcp(file: string, sessionId: string) { return reportServer(findings => this.report(file, sessionId, findings)); }
 
   /** Reviewers of rooms that are gone leave with their worktree */
   async prune() {
@@ -222,4 +213,18 @@ export class CompareReviewer {
     if (s) await writeSidecar(f, { ...s, review });
     return review;
   }
+}
+
+/** `report_findings`, the only game tool of a reviewer conversation (this one and prAiReview.ts) */
+export function reportServer(report: (findings: unknown) => Promise<string>) {
+  return createSdkMcpServer({
+    name: MCP.compareReviewer, version: '1.0.0',
+    tools: [tool('report_findings', t('reviewer.toolDescription', { max: MAX_FINDINGS }), {
+      findings: z.array(z.object({
+        file: z.string().describe(t('reviewer.paramFile')), line: z.number().int().describe(t('reviewer.paramLine')),
+        severity: z.enum(['high', 'medium', 'low']), summary: z.string().describe(t('reviewer.paramSummary')),
+        scenario: z.string().describe(t('reviewer.paramScenario')),
+      })).max(MAX_FINDINGS),
+    }, async ({ findings }) => ({ content: [{ type: 'text' as const, text: await report(findings) }] }))],
+  });
 }

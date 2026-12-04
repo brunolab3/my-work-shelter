@@ -191,7 +191,7 @@ export class PageReviews {
       const file = path.join(path.resolve(this.folder), n.replace(/\.json$/, '.html'));
       try {
         const j = JSON.parse(await fs.readFile(path.join(this.folder, n), 'utf8'));
-        if (!Array.isArray(j?.parts) || !existsSync(file)) return;
+        if (!Array.isArray(j?.parts) || !existsSync(file) || j.pr) return;   // a page of someone else's PR is not the Overseer's compare
         out.push({ file, ts: Number(j.ts) || 0, answer: this.answers[file], ...j.review?.state ? { review: { state: j.review.state, unhandled: unhandled(j.review) } } : {},
           parts: j.parts.filter((x: any) => x && typeof x.worktree === 'string').map((x: any) => ({ worktree: path.resolve(x.worktree), branch: String(x.branch ?? ''), head: String(x.head ?? ''), base: x.base ? String(x.base) : undefined })) });
       } catch {}

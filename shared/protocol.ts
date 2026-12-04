@@ -114,7 +114,8 @@ export interface InfoRepo {
 // autor: el habitante que lo creó (su holograma es una copia de él); sin autor conocido, el refugio elige uno de la sala
 export interface InfoWorktree { path: string; branch: string; main: boolean; changes: number; advanced: number; busy?: string; external?: boolean; author?: string; review?: ReviewCopy }
 /** A started review's hologram in the Review room (shared/reviews.ts): its folder stands in for a worktree */
-export interface ReviewCopy { key: string; title: string; repos: string[] }
+export interface ReviewCopy { key: string; title: string; repos: string[];
+  waiting?: boolean }   // a PR's AI review waiting for the Overseer (server/prAiReview.ts)
 
 // La música del refugio (la discoteca): Spotify web, que suena dentro del juego en su navegador. No pasa por el
 // servidor: el cliente la lee de la página (web/src/ui/Disco.tsx) y la deja en vivo.musica

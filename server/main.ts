@@ -18,7 +18,7 @@ import { openAttachment, isPackage, revealLocal } from './open.ts';
 import { openLink, linkKind, imageThumbnail, servePage, existingPages, pagesUpdated, exportMarkdown } from './localPages.ts';
 import { taskAnnex } from './annex.ts';
 import { taskPagesCached, taskFolders, archiveTaskPages, cleanArchive, excludeTmp } from './taskPages.ts';
-import { cleanCompares, COMPARES_FOLDER } from './compare.ts';
+import { cleanCompares, buildCompare, COMPARES_FOLDER } from './compare.ts';
 import { isCloneOfExample } from './examples.ts';
 import { mcpDecor, adaptPrompt, type CtxDecor } from './roomDecor.ts';
 import { mcpAssignment, mcpPlan, type CtxAssignment } from './dispatch.ts';
@@ -45,6 +45,7 @@ import { TasksCleanup, orphanedConversations, scheduledIn } from './taskCleanup.
 import { WorktreeCleanup } from './worktreeCleanup.ts';
 import { ReviewRoom, REVIEW_ROOM } from './reviewRoom.ts';
 import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
+import { PRAiReviews, PR_REVIEWER_MODEL, PR_REVIEWER_EFFORT } from './prAiReview.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
 import type { ReviewBoard } from '../shared/reviews.ts';
 import { Scheduled, deliveryTo, summary } from './scheduled.ts';
@@ -279,7 +280,7 @@ const sessions = new Sessions({
   }, mcpRoom: id => (ctxDecor.room(id) ? mcpDecor(id, ctxDecor) : undefined),
   mcpAssignment: (id, ask, sid) => { const s = store.state.rooms.find(x => x.id === id && x.type === 'coordination' && x.path); return s ? mcpAssignment(ctxAssignment(s.path!), { coordination: roomNameIs(s), roomId: s.id, sessionId: sid, ask }) : undefined; },
   mcpRooms: (id, sid, inWorktree) => mcpRooms(ctxRooms, id, sid, inWorktree),
-  mcpReviewer: (file, sid) => compareReviewer.mcp(file, sid),
+  mcpReviewer: (file, sid) => (prAiReviews.owns(file) ? prAiReviews.mcp(file, sid) : compareReviewer.mcp(file, sid)),
   mcpPlan: id => { const s = store.state.rooms.find(x => x.id === id && x.type === 'repo'); return s && plans.ofRoom(id).length ? mcpPlan(ctxPlan, { roomId: id, room: s.name }) : undefined; },
   preflight: { state: cwd => preflightToolset.state(cwd), respond: (cwd, item, state, note) => preflightToolset.respond(cwd, item, state, note) },
   trustedFolders: () => ((store.state.settings as any).trustedFolders ?? []) as string[],
@@ -925,7 +926,8 @@ setInterval(() => { tasksCleanup.poll().catch(err => console.error('Limpieza de 
 const reviewsRoot = () => { const s = store.state.rooms.find(x => x.id === REVIEW_ROOM); return s ? folderOf(s) : path.join(DATA, 'salas', REVIEW_ROOM); };
 hideWorktreesUnder([reviewsRoot()]);
 let reviewState: { state: ReviewBoard['state']; error?: string } = { state: 'reading' };
-const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.state === 'ok' ? reviewRoom.reviews() : [] });
+const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.state === 'ok'
+  ? reviewRoom.reviews().map(r => ({ ...r, prs: r.prs.map(p => { const ai = prAiReviews.ofPR(p.url); return ai ? { ...p, ai } : p; }) })) : [] });
 // the started reviews stand in the Review room as holograms: their folders, as that room's worktrees
 function reviewCopies() {
   const lupe = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
@@ -935,6 +937,9 @@ function reviewCopies() {
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo] } })),
+      // the AI review of each PR, while it reviews or waits for the Overseer (prAiReview.ts)
+      ...prAiReviews.holograms().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
+        review: { key: `ai:${r.pr.repo}#${r.pr.number}`, title: r.pr.title, repos: [r.pr.repo], ...r.waiting ? { waiting: true } : {} } })),
     ] };
 }
 const gitIn = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 120_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o))));
@@ -967,6 +972,38 @@ const compareReviewer = new CompareReviewer(DATA, {
 sessions.on('session', (s: SessionSummary) => { if (!busyState(s.state) && compareReviewer.isReviewer(s.id)) compareReviewer.ended(s.id, s.error).catch(() => {}); });
 setTimeout(() => { compareReviewer.resume().catch(() => {}); }, 3_000).unref();
 setInterval(() => { compareReviewer.prune().catch(() => {}); }, 10 * 60_000).unref();
+// the AI review of others' PRs, one per PR with its worktree and kept conversation (prAiReview.ts)
+const firstLineOf = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 200);
+const closed = async (id?: string) => {
+  if (!id || !sessions.get(id)) return;
+  await sessions.closeAndStop(id).catch(() => {});
+  for (let k = 0; k < 100 && sessions.get(id)?.alive; k++) await new Promise(r => setTimeout(r, 100));
+};
+const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
+  root: reviewsRoot,
+  git: gitIn,
+  room: repo => {
+    const s = store.state.rooms.find(x => x.type === 'repo' && x.path && remote.get(x.path)?.toLowerCase() === repo);
+    return s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
+  },
+  build: async (worktree, o) => (await buildCompare(worktree, { ...o, uncommitted: false })).file,
+  jira: jiraContext,
+  start: async o => {
+    await closed(o.close);
+    reviewCopies(); broadcast({ t: 'repos', repos });
+    const dwellerId = o.author ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+    if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
+    return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt: o.prompt, options: { cwd: o.folder, model: PR_REVIEWER_MODEL, effort: PR_REVIEWER_EFFORT, resume: o.resume,
+      ...o.mode === 'review' ? { permissions: 'dontAsk', reviewer: o.file } : { permissions: 'auto' } } });
+  },
+  session: id => sessions.list().find(x => x.id === id),
+  sessions: () => sessions.list(),
+  changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); broadcast({ t: 'reviews', board: reviewBoard() }); },
+  notice: text => broadcast({ t: 'notice', level: 'info', text }),
+});
+sessions.on('session', (s: SessionSummary) => { prAiReviews.sessionChanged(s).catch(() => {}); });
+sessions.on('reviewPost', (id: string, cmd: string) => { prAiReviews.posted(id, cmd).catch(() => {}); });
+setTimeout(() => { prAiReviews.restarted().catch(() => {}); }, 3_000).unref();
 const reviewRoom = new ReviewRoom(DATA, {
   connection: connectionGitHub,
   query: async token => reviewRoomView(await snapshotOf(token)),
@@ -989,6 +1026,7 @@ const reviewRoom = new ReviewRoom(DATA, {
     return !!(await resumeInFolder(REVIEW_ROOM, folder, text, 'auto'));
   },
   jira: jiraContext,
+  aiPage: url => prAiReviews.page(url),
   trash: async paths => (await import('./files.ts')).toTrash(paths),
   ask: (text, yes) => ask(text, { si: t('reviews.removeAnyway'), no: t('reviews.keep') }, async si => { if (si) await yes().catch(e => broadcast({ t: 'notice', level: 'error', text: String((e as Error).message).split('\n')[0] })); }),
   notice: text => broadcast({ t: 'notice', level: 'info', text }),
@@ -997,7 +1035,7 @@ const reviewRoom = new ReviewRoom(DATA, {
 async function pollReviews() {
   const c = await connectionGitHub();
   if (!c.real) { if (reviewState.state !== 'off') { reviewState = { state: 'off' }; broadcast({ t: 'reviews', board: reviewBoard() }); } return; }
-  try { await reviewRoom.poll(); reviewState = { state: 'ok' }; }
+  try { await reviewRoom.poll(); reviewState = { state: 'ok' }; await prAiReviews.follow(reviewRoom.reviews().flatMap(r => r.prs)).catch(e => console.error('PR AI reviews:', firstLineOf(e))); }
   catch (err) { reviewState = { state: reviewRoom.ready ? 'ok' : 'error', error: String((err as Error).message).split('\n')[0].slice(0, 200) }; console.error('Review room:', reviewState.error); }
   broadcast({ t: 'reviews', board: reviewBoard() });
 }
@@ -1320,6 +1358,11 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'review.board': return reviewBoard();
     case 'review.open': { const k = String(d.key ?? ''); if (!k) throw new Error(t('reviews.notFound', { key: '—' })); return reviewRoom.open(k); }
     case 'review.finish': return reviewRoom.finish(String(d.key ?? ''));
+    case 'review.aiReview': {
+      const p = reviewRoom.reviews().flatMap(r => r.prs).find(x => x.url === d.url);
+      if (!p) throw new Error(t('reviews.notFound', { key: String(d.url ?? '—') }));
+      return prAiReviews.start(p);
+    }
     case 'workLog.read': return workLog.read(workLogSources);
     case 'workLog.ladder': return workLog.ensureLadder();
     // the Overseer asks for the ladder's verification: one conversation with the dweller of the ladder's room
@@ -1572,7 +1615,7 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   const cwd = m.options.cwd ? path.resolve(m.options.cwd) : folder;
   if (cwd !== folder && pathRoom(cwd) !== room.id) throw new Error(t('server.thatFolderDoesNotBelong3'));
   // (a hologram of another room's dweller: the Review room's compare reviewers, compareReview.ts)
-  if (!e.dwellers.some(h => h.id === m.dwellerId && (h.roomId === room.id || (repos[room.id]?.worktrees ?? []).some(w => w.author === h.id && (cwd === w.path || cwd.startsWith(w.path + path.sep))))))
+  if (!e.dwellers.some(h => h.id === m.dwellerId && (h.roomId === room.id || (repos[room.id]?.worktrees ?? []).some(w => w.author === h.id && (cwd === w.path || cwd.startsWith(w.path + path.sep))) || (room.id === REVIEW_ROOM && prAiReviews.allows(h.id, cwd)))))
     throw new Error(t('server.thatDwellerDoesNotLive'));
   // retomar una conversación que ya está abierta no la duplica: se vuelve a ella
   const open = m.options.resume ? sessions.list().find(p => p.claudeId === m.options.resume && p.state !== 'closed') : undefined;
@@ -1600,6 +1643,7 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   if (m.options.worktree && !existsSync(path.join(cwd, '.git'))) { m.options.worktree = false; const notice: ServerMessage = { t: 'notice', level: 'warning', text: t('server.isNotAGitRepo', { name: roomNameIs(room) }) }; if (ws) send(ws, notice); else broadcast(notice); }
   const r = await sessions.start(m.dwellerId, m.roomId, cwd, m.prompt, m.options, attachments.describe(pathsList(m.attachments)));
   if (m.options.resume && ws) send(ws, { t: 'entries', sessionId: r.id, entries: sessions.logbook(r.id) });
+  if (m.options.resume && !m.options.reviewer) prAiReviews.resumed(m.options.resume, r.id).catch(() => {});
   return r.id;
 }
 
@@ -1624,7 +1668,10 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else throw err; }
       break;
     }
-    case 'send': sessions.send(m.sessionId, String(m.text ?? ''), attachments.describe(pathsList(m.attachments))); break;
+    case 'send':
+      // the Overseer's notes to a PR's AI review waiting for them resume its conversation to draft (prAiReview.ts)
+      if (prAiReviews.catches(m.sessionId)) { prAiReviews.draft(m.sessionId, String(m.text ?? '')).catch(err => send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) })); break; }
+      sessions.send(m.sessionId, String(m.text ?? ''), attachments.describe(pathsList(m.attachments))); break;
     case 'voiceStart': dictations.start(String(m.id), String(m.language || 'es-ES'), ws, ev => send(ws, { t: 'voice', id: m.id, ...ev })); break;
     case 'voiceAudio': dictations.audio(String(m.id), String(m.data || '')); break;
     case 'voiceEnd': dictations.finish(String(m.id)); break;

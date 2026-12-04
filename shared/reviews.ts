@@ -1,6 +1,7 @@
 // The Review room: others' PRs that ask for the Overseer's review, in three columns, grouped by task (one review per
 // Jira key, across repos; a PR without one is its own review). Pure: used by the client, the server and the tests.
 import { branchTask, textKey } from './tasks.ts';
+import type { PRAiReview } from './compareReview.ts';
 
 export type ReviewColumn = 'review' | 'changes' | 'approved';
 export const REVIEW_COLUMNS: ReviewColumn[] = ['review', 'changes', 'approved'];
@@ -13,7 +14,7 @@ export interface ReviewPR {
   verdict?: 'APPROVED' | 'CHANGES_REQUESTED';           // their latest approval or change request
   reviewed: boolean;                                    // they have left a review (any kind)
 }
-export interface ReviewPRCard extends ReviewPR { column: ReviewColumn }
+export interface ReviewPRCard extends ReviewPR { column: ReviewColumn; ai?: PRAiReview }   // ai: its AI review, if asked for
 /** A review: every PR of one task (or a lone PR), with where its worktrees and conversation stand */
 export interface Review {
   key: string; title: string; column: ReviewColumn; prs: ReviewPRCard[]; updated: number;

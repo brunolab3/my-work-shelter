@@ -113,5 +113,37 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviewer.dismissedN': { es: '{n} descartados', en: '{n} dismissed' },
   'reviewer.notInDiff': { es: 'fuera del diff', en: 'outside the diff' },
   'reviewer.doneNotice': { es: '🔍 Revisión de {branch}: {n} hallazgos en {link}', en: '🔍 Review of {branch}: {n} findings on {link}' },
+  // the AI review of someone else's PR (server/prAiReview.ts, web/src/ui/Review.tsx)
+  'reviews.promptAiPage': { es: '. Su revisión con IA (hallazgos sugeridos): {page}', en: '. Its AI review (suggested findings): {page}' },
+  'reviewer.promptPR': {
+    es: `Eres el revisor de código de {repo}: el Supervisor tiene que revisar el PR #{number} «{title}», de {author} ({url}), y te pide una primera pasada. Tus hallazgos le llegan como notas sugeridas en una página de comparación del PR: él decide cuáles valen.
+
+Estás en una copia de solo lectura de {repo}, desacoplada en la cabeza del PR, {head} (base: {base}). Revisa {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Antes, lee el CLAUDE.md y el AGENTS.md del repo (y lo que enlacen): son sus normas. Lee el código de alrededor cuando lo necesites.
+{task}
+Usa la skill code-review a esfuerzo medio sobre ese cambio, buscando bugs de corrección con mucha confianza y lo que incumpla las normas del repo o la tarea (no estilo), y como mucho {max} hallazgos, los más graves primero. Ahora no escribas nada, no publiques nada y no preguntes nada: no puedes.
+
+Cuando termines, informa con la herramienta report_findings (aunque no haya hallazgos: con una lista vacía), no como texto. Cada hallazgo: el archivo (ruta del repo), la línea en {head}, la gravedad, un resumen de una frase y el escenario concreto que falla (entrada o estado → resultado erróneo). Después, el Supervisor puede seguir en esta misma conversación para redactar la revisión de GitHub.`,
+    en: `You are the code reviewer of {repo}: the Overseer has to review PR #{number} “{title}”, by {author} ({url}), and asks you for a first pass. Your findings reach them as suggested notes on a compare page of the PR: they decide which ones hold.
+
+You are in a read-only copy of {repo}, detached at the PR's head, {head} (base: {base}). Review {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). First read the repo's CLAUDE.md and AGENTS.md (and what they link): they are its rules. Read the surrounding code when you need to.
+{task}
+Use the code-review skill at medium effort on that change, looking for high-confidence correctness bugs and what breaks the repo's rules or the task (not style), and at most {max} findings, the most severe first. For now don't write anything, post anything or ask anything: you can't.
+
+When done, report with the report_findings tool (even with no findings: an empty list), not as text. Each finding: the file (repo path), the line at {head}, the severity, a one-sentence summary and the concrete failing scenario (input or state → wrong result). Later the Overseer may go on in this same conversation to draft the GitHub review.` },
+  'reviewer.prAgain': {
+    es: `{author} ha subido commits nuevos a {repo}#{number}: tu copia ya está en {head} y vuelves a ser de solo lectura. Revisa {scope}: \`git diff {from} {head}\`, con la skill code-review a esfuerzo medio, como mucho {max} hallazgos, e informa con report_findings (una lista vacía si no hay). Tus hallazgos anteriores ya están en la página.`,
+    en: `{author} pushed new commits to {repo}#{number}: your copy is now at {head} and you are read-only again. Review {scope}: \`git diff {from} {head}\`, with the code-review skill at medium effort, at most {max} findings, and report with report_findings (an empty list if none). Your earlier findings are already on the page.` },
+  'reviewer.prDraft': {
+    es: `El Supervisor ha mirado tus hallazgos en la página del PR ({page}) y te manda sus notas abajo: son lo que comparte (lo que descartó no va). Ya no eres de solo lectura. Redacta la revisión de GitHub de {repo}#{number} ({url}) en {head}: un resumen, los comentarios en línea (archivo:línea, con el porqué y una propuesta) y el veredicto (aprobar, pedir cambios o comentar). Esta carpeta puede moverse a otra cabeza: lee el código con \`git show {head}:<ruta>\` o \`gh pr diff {number} -R {repo}\`. Enséñasela y pregúntale con AskUserQuestion antes de publicar: no publiques sin su sí.`,
+    en: `The Overseer looked at your findings on the PR's page ({page}) and sends their notes below: they are what they agree with (what they dismissed is out). You are no longer read-only. Draft the GitHub review of {repo}#{number} ({url}) at {head}: a summary, the inline comments (file:line, with the why and a suggestion) and the verdict (approve, request changes or comment). This folder may move to another head: read the code with \`git show {head}:<path>\` or \`gh pr diff {number} -R {repo}\`. Show it to them and ask with AskUserQuestion before posting: don't post without their yes.` },
+  'reviewer.prNoRoom': { es: '{repo} no tiene sala en el refugio: sin copia no hay revisión con IA.', en: '{repo} has no room in the shelter: no copy, no AI review.' },
+  'reviewer.prReportSaved': { es: 'Guardados {n} hallazgos en la página del PR. Ahora espera las notas del Supervisor: no hagas nada más.', en: 'Saved {n} findings on the PR\'s page. Now wait for the Overseer\'s notes: do nothing else.' },
+  'reviewer.prDoneNotice': { es: '🔍 {pr}: {n} sugerencias esperan tu revisión en {link}', en: '🔍 {pr}: {n} suggestions await your review on {link}' },
+  'reviewer.aiReview': { es: 'Revisar con IA', en: 'AI review' },
+  'reviewer.aiReviewHint': { es: 'Un revisor (Opus, en una copia del PR) deja sugerencias en una página del PR; con tus notas redacta la revisión de GitHub. Revisa solo los commits nuevos cuando el autor sube más', en: 'A reviewer (Opus, in a copy of the PR) leaves suggestions on a page of the PR; with your notes it drafts the GitHub review. It reviews only the new commits when the author pushes more' },
+  'reviewer.waiting': { es: '⏳ {n} sugerencias, te espera', en: '⏳ {n} suggestions, waiting for you' },
+  'reviewer.drafting': { es: 'redactando la revisión', en: 'drafting the review' },
+  'reviewer.sent': { es: 'revisión publicada', en: 'review posted' },
+  'reviewer.notesGoToReviewer': { es: 'Tus notas van a su revisor, que redacta la revisión de GitHub', en: 'Your notes go to its reviewer, who drafts the GitHub review' },
   'reviewer.notePrefix': { es: 'Revisor: {summary}{scenario}', en: 'Reviewer: {summary}{scenario}' },
 };

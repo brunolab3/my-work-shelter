@@ -12,7 +12,9 @@ export interface Finding {
   used?: boolean;        // turned into one of the Overseer's notes, or sent to the dweller
 }
 export interface CompareReview {
-  state: 'queued' | 'reviewing' | 'done' | 'failed';   // queued: the Review room takes one review at a time
+  // queued: the Review room takes one review at a time per room. A PR's review (server/prAiReview.ts) never queues and
+  // goes on after its report: waiting for the Overseer, drafting the GitHub review, sent once posted
+  state: 'queued' | 'reviewing' | 'done' | 'failed' | 'waiting' | 'drafting' | 'sent';
   head: string;          // the commit reviewed (the page's head)
   from: string;          // reviewed from here to `head`: the merge base, or the previous review's head
   anchor: string;        // the commit the findings' lines refer to: moved along when the page is made at a new head
@@ -21,6 +23,11 @@ export interface CompareReview {
   startedAt: number; finishedAt?: number;
   findings: Finding[];
 }
+
+/** The PR of someone else that a page shows (server/prAiReview.ts) */
+export interface PRRef { repo: string; number: number; url: string; title: string; author: string }
+/** A PR's AI review, as its card on the Review board shows it */
+export interface PRAiReview { state: CompareReview['state']; page: string; findings: number }
 
 /** Still to look at: neither used, dismissed nor outdated */
 export const unhandled = (r?: CompareReview) => (r?.findings ?? []).filter(f => !f.used && !f.dismissed && !f.outdated).length;

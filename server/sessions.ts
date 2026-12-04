@@ -403,8 +403,9 @@ export class Sessions extends EventEmitter {
     const post = reviewPostOf(cmd);
     if (!post) return {};
     // one yes covers the rest of this conversation's posts (comments, replies, resolves): not kept across restarts
-    if (x.reviewGranted) return {};
-    if (await this.confirm(x, t('server.reviewPostTitle'), [{ type: 'text', text: t('server.reviewPostGrant') }, { type: 'code', text: cmd, language: 'bash' }])) { x.reviewGranted = true; return {}; }
+    // what went through is told (a PR's AI review is sent once its review is posted, prAiReview.ts)
+    if (x.reviewGranted) { this.emit('reviewPost', x.r.id, post); return {}; }
+    if (await this.confirm(x, t('server.reviewPostTitle'), [{ type: 'text', text: t('server.reviewPostGrant') }, { type: 'code', text: cmd, language: 'bash' }])) { x.reviewGranted = true; this.emit('reviewPost', x.r.id, post); return {}; }
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.reviewPostDenied') } };
   }
 

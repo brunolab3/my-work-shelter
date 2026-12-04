@@ -14,7 +14,7 @@ import { DATA, ROOMS_FOLDERS } from './state.ts';
 import { pageLink } from '../shared/sessionPages.ts';
 import { t, language } from '../shared/language.ts';
 import { MCP } from './mcpServers.ts';
-import { followFindings, type CompareReview } from '../shared/compareReview.ts';
+import { followFindings, type CompareReview, type PRRef } from '../shared/compareReview.ts';
 
 /** Where the pages are saved: in the game's data (git-ignored), never in the compared repo. A path without spaces, so
  *  the link also works outside the game; they used to live in Application Support, which has one */
@@ -167,7 +167,8 @@ export async function compareFiles(cwd: string, o: { base?: string; uncommitted?
 
 /** Lo que dice de sí una página de comparación (`<página>.json` al lado): de qué worktree, rama y commit es cada parte.
  *  Así una validación queda atada a un commit: uno nuevo la deja vieja (shared/preflight.ts) */
-export interface CompareSidecar { ts: number; parts: { worktree: string; branch: string; head: string; base: string; uncommitted?: boolean }[]; review?: CompareReview }
+export interface CompareSidecar { ts: number; parts: { worktree: string; branch: string; head: string; base: string; uncommitted?: boolean }[]; review?: CompareReview;
+  pr?: PRRef }   // a page of someone else's PR, reviewed in the Review room (server/prAiReview.ts)
 export const sidecarOf = (file: string) => file.replace(/\.html$/, '.json');
 export const readSidecar = (file: string): Promise<CompareSidecar | undefined> =>
   fs.readFile(sidecarOf(file), 'utf8').then(j => { const x = JSON.parse(j); return Array.isArray(x?.parts) ? x as CompareSidecar : undefined; }, () => undefined);
@@ -194,14 +195,14 @@ async function keptReview(file: string, root: string, head: string): Promise<Com
 const pageName = (s: string) => s.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100) + '.html';
 
 /** Genera la página de un repo y devuelve dónde ha quedado */
-export async function buildCompare(cwd: string, o: { base?: string; uncommitted?: boolean; head?: string; title?: string } = {}, folder = COMPARES_FOLDER) {
+export async function buildCompare(cwd: string, o: { base?: string; uncommitted?: boolean; head?: string; title?: string; name?: string; pr?: PRRef } = {}, folder = COMPARES_FOLDER) {
   const { root, base, branch, head, uncommitted, files } = await compareFiles(cwd, o);
   const repo = path.basename(root);
   const title = o.title?.trim() || `${repo} · ${branch}`;
   const subtitle = t('tool.compare.subtitle', { branch: branch, base }) + (uncommitted ? t('tool.compare.withUncommitted') : '');
-  const file = path.join(folder, pageName(`${repo}-${branch}`));
+  const file = path.join(folder, pageName(o.name ?? `${repo}-${branch}`));
   const review = await keptReview(file, root, head);
-  await writePage(file, compareHtml(title, subtitle, files), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base, ...uncommitted ? { uncommitted } : {} }], ...review ? { review } : {} });
+  await writePage(file, compareHtml(title, subtitle, files), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base, ...uncommitted ? { uncommitted } : {} }], ...review ? { review } : {}, ...o.pr ? { pr: o.pr } : {} });
   return { file, base, branch, head, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
 }
 

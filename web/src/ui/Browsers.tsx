@@ -13,7 +13,7 @@ import { client, live, addNotice } from '../net/client';
 import { pagesInText, samePage, relativeLinks, carryAnswers, linksPages, IMAGE_FILE, taskAnswersKey, type PageAnswer } from '@shared/sessionPages';
 import { sessionTask } from '@shared/tasks';
 import { t } from '@shared/language';
-import { unhandled, type CompareReview } from '@shared/compareReview';
+import { unhandled, type CompareReview, type PRRef } from '@shared/compareReview';
 import { SFX } from '../audio/sound';
 import { nextZ, windowShortcut, WindowButtons, CMD } from './windows';
 import { followLink } from './linkOptions';
@@ -368,7 +368,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   }, [compare, v.path, v.minimized]);
   const postFindings = () => {
     const r = aiRef.current?.review;
-    frame.current?.contentWindow?.postMessage({ shelter: 'notes', type: 'findings', findings: r?.findings ?? [], texts: findingTexts(!!(v.session ?? (v.path ? sessionThatLinked(v.path) : undefined))) }, '*');
+    frame.current?.contentWindow?.postMessage({ shelter: 'notes', type: 'findings', findings: r?.findings ?? [], texts: findingTexts(!!(aiRef.current?.owner ?? v.session ?? (v.path ? sessionThatLinked(v.path) : undefined))) }, '*');
   };
   useEffect(() => { postFindings(); }, [JSON.stringify(aiReview?.review?.findings ?? [])]);
   const markFinding = (path: string, id: string, how: 'used' | 'dismissed' | 'restored') =>
@@ -382,7 +382,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
       frame.current?.contentWindow?.postMessage({ shelter: 'notes', type: 'restore', notes: pageNotes.get()[path] ?? [], scroll: 0 }, '*');
       markFinding(path, f.id, 'used'); SFX.click();
     } else if (d.action === 'send') {
-      const to = v.session ?? sessionThatLinked(path);
+      const to = aiRef.current?.owner ?? v.session ?? sessionThatLinked(path);
       if (!to) { SFX.notAllowed(); postFindings(); return; }
       client.send({ t: 'send', sessionId: to, text: notesMessage(path, [note]) });
       markFinding(path, f.id, 'used'); SFX.shortSuccess();
@@ -391,6 +391,8 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   };
   const reviewNow = () => {
     if (!v.path) return;
+    const pr = aiRef.current?.pr;
+    if (pr) { client.action('review.aiReview', { url: pr.url }).then(() => SFX.click()).catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); }); return; }
     client.action<CompareReview>('compare.review', { path: v.path }).then(r => { setAiReview(x => ({ reviewable: true, ...x, review: r })); SFX.click(); })
       .catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); });
   };
@@ -410,7 +412,8 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     return () => clearInterval(timer);
   }, [v.id, v.path, v.url, v.minimized]);
   // la conversación que la enlazó; si se abrió sin saberlo, la última que la enlazó
-  const session = v.session ?? (v.path ? sessionThatLinked(v.path) : undefined);
+  // (a PR's page, server/prAiReview.ts: the conversation that reviews it, which drafts the GitHub review with them)
+  const session = aiReview?.owner ?? v.session ?? (v.path ? sessionThatLinked(v.path) : undefined);
   // quitar las notas de la página (ya mandadas, copiadas o descartadas)
   const [discard, setDiscard] = React.useState(false);
   const clearNotes = () => {
@@ -476,7 +479,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
           {isLocal(v.id) && !v.path && v.session && <button className="console-x vn-notas" onClick={() => sendNotes(v)} title={t('windows.sendNotesHint')}>✎ {t('windows.sendNotes')}</button>}
           <button className="console-x" onClick={() => { if (isLocal(v.id)) { SFX.notAllowed(); return; } if (isRemote(v.id)) { remoteOrder('navegar', 'atras').catch(() => {}); return; } const w = webviews.get(v.id); if (w?.canGoBack()) w.goBack(); else SFX.notAllowed(); }} title={t('windows.backShortcut', { shortcut: `${CMD}[` })}>◂</button>
           <button className="console-x" onClick={() => { if (isLocal(v.id)) setRound(n => n + 1); else if (isRemote(v.id)) remoteOrder('navegar', 'recargar').catch(() => {}); else webviews.get(v.id)?.reload(); }} title={t('windows.reloadShortcut', { shortcut: `${CMD}R` })}>↻</button>
-          {compare && aiReview?.reviewable && <AiReviewChip state={aiReview} review={reviewNow} />}
+          {compare && (aiReview?.reviewable || aiReview?.pr) && <AiReviewChip state={aiReview} review={reviewNow} />}
           {isLocal(v.id) && v.path && /\.(md|markdown)$/i.test(v.path) && <button className="console-x vn-notas" onClick={() => exportHtml(v.path!)} title={t('windows.exportHtmlHint')}>⤓ {t('windows.exportHtml')}</button>}
           {isLocal(v.id) && v.path && <button className="console-x" onClick={() => revealPage(v.path!)} title={t('windows.showInFinderHint')}>📁</button>}
           <button className="console-x" onClick={() => { window.open(isLocal(v.id) ? new URL(v.url, location.href).href : v.url, '_blank'); SFX.click(); }} title={t('windows.openThisPageInThe')}>↗</button>
@@ -503,7 +506,8 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   );
 }
 
-export interface CompareReviewState { reviewable: boolean; review?: CompareReview; ahead?: number }
+export interface CompareReviewState { reviewable: boolean; review?: CompareReview; ahead?: number;
+  pr?: PRRef; owner?: string }   // a PR's page (server/prAiReview.ts): its PR and the conversation that reviews it
 const findingTexts = (canSend: boolean) => ({
   canSend, label: t('reviewer.label'), useAsNote: t('reviewer.useAsNote'), sendToDweller: t('reviewer.sendToDweller'), dismiss: t('reviewer.dismiss'),
   restore: t('reviewer.restore'), outdated: t('reviewer.outdated'), used: t('reviewer.used'), dismissedN: t('reviewer.dismissedN', { n: '{n}' }), notInDiff: t('reviewer.notInDiff'),
@@ -513,6 +517,9 @@ function AiReviewChip({ state, review }: { state: CompareReviewState; review: ()
   const r = state.review;
   if (!r) return <button className="console-x vn-notas" onClick={review} title={t('reviewer.buttonHint')}>🔍 {t('reviewer.button')}</button>;
   if (r.state === 'queued') return <span className="console-x vn-notas dim" title={t('reviewer.buttonHint')}>🔍 {state.ahead ? t('reviewer.queuedAhead', { n: state.ahead }) : t('reviewer.queued')}</span>;
+  // a PR's review goes on after its findings: waiting for your notes, drafting, posted
+  if (r.state === 'waiting' || r.state === 'drafting' || r.state === 'sent')
+    return <span className={'console-x vn-notas' + (r.state === 'waiting' ? ' urgent' : ' dim')} title={t('reviewer.notesGoToReviewer')}>🔍 {r.state === 'waiting' ? t('reviewer.waiting', { n: unhandled(r) }) : t(r.state === 'drafting' ? 'reviewer.drafting' : 'reviewer.sent')}</span>;
   if (r.state === 'reviewing') return <span className="console-x vn-notas dim" title={`${r.from.slice(0, 7)}..${r.head.slice(0, 7)}`}>🔍 {t('reviewer.reviewing')}</span>;
   const n = unhandled(r);
   const text = r.state === 'failed' ? t('reviewer.failed', { error: (r.error ?? '').slice(0, 60) }) : n ? t('reviewer.findingsN', { n }) : t('reviewer.noFindings');

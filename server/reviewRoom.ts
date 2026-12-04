@@ -42,6 +42,7 @@ export interface CtxReviewRoom {
   /** to the review's conversation only if there is one (open, or the last one there resumed): false if none */
   tell(folder: string, text: string): Promise<boolean>;
   jira(key: string): Promise<TaskContext | undefined>;
+  aiPage?(url: string): string | undefined;                 // the compare page of a PR's AI review, if it has one (prAiReview.ts)
   trash(paths: string[]): Promise<void>;
   ask(text: string, yes: () => Promise<void>): void;         // a yes/no notice to the Overseer
   notice(text: string): void;
@@ -131,7 +132,8 @@ export class ReviewRoom {
     const s = this.started[key];
     const prs = this.prs.filter(p => s.prs[p.url]);
     const lines = prs.map(p => t('reviews.promptPR', { repo: p.repo, number: p.number, title: p.title, author: p.author, url: p.url, base: p.base, branch: p.branch,
-      where: s.prs[p.url].dir ? path.relative(s.folder, s.prs[p.url].dir!) : t('reviews.promptNoWorktree') }));
+      where: s.prs[p.url].dir ? path.relative(s.folder, s.prs[p.url].dir!) : t('reviews.promptNoWorktree') })
+      + (this.ctx.aiPage?.(p.url) ? t('reviews.promptAiPage', { page: this.ctx.aiPage(p.url)! }) : ''));
     const jira = task?.title ? t('reviews.promptJira', { key: key, title: task.title, state: task.status ?? '—', epic: task.epic ?? '—', description: (task.description ?? '').slice(0, 6000) || '—' })
       : isJiraKey(key) ? t('reviews.promptJiraRead', { key: key }) : t('reviews.promptNoTask');
     return t('reviews.prompt', { key: key, prs: lines.join('\n'), jira });
