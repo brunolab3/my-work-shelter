@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byEpic, jiraKeys, crossBoard, columnOf, prodCheckOf, jiraTransitions, transitionsTo, isColumn, prText, textOfADF, planPrompt, reviewOf, unresolvedThreads, type PRBoard, type TaskJira } from './board';
+import { byEpic, jiraKeys, crossBoard, columnOf, prodCheckOf, jiraTransitions, transitionsTo, isColumn, prText, textOfADF, planPrompt, reviewOf, awaitingAuthor, type PRBoard, type TaskJira } from './board';
 
 const task = (key: string, category: TaskJira['category'], state = 'En curso'): TaskJira => ({ key, title: 't ' + key, url: 'https://jira.example/browse/' + key, state, category, updated: Date.now() });
 const pr = (number: number, branch: string, title = 'PR', state: PRBoard['state'] = 'open', extra: Partial<PRBoard> = {}): PRBoard =>
@@ -185,8 +185,15 @@ describe('reviewOf: a PR with open review threads', () => {
     expect(reviewOf('REVIEW_REQUIRED', 0)).toBe('REVIEW_REQUIRED');
     expect(reviewOf(null, 0)).toBeUndefined();
   });
-  it('counts only the threads still open', () => {
-    expect(unresolvedThreads({ reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }, null] } })).toBe(1);
-    expect(unresolvedThreads({})).toBe(0);
+  it('counts only the open threads whose last word is not the author\'s', () => {
+    const last = (login: string) => ({ comments: { nodes: [{ author: { login } }] } });
+    const pr = { author: { login: 'me' }, reviewThreads: { nodes: [
+      { isResolved: true, ...last('rev') },                 // resolved
+      { isResolved: false, ...last('rev') },                // the reviewer waits for the author
+      { isResolved: false, comments: { nodes: [{ author: { login: 'rev' } }, { author: { login: 'me' } }] } },   // answered
+      null,
+    ] } };
+    expect(awaitingAuthor(pr)).toBe(1);
+    expect(awaitingAuthor({})).toBe(0);
   });
 });

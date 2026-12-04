@@ -29,9 +29,17 @@ export interface PRBoard {
   additions?: number; deletions?: number; changedFiles?: number;   // its diff against its base, from GitHub (size: shared/deploy.ts)
   ledger?: ReviewLedger;       // lo que queda por contestar en sus revisiones (shared/reviewCount.ts; solo los abiertos)     // los PR («org/repo#N», o «rama:<rama>» si los nombra por su rama) de los que dice depender su descripción
 }
-/** How many of a PR's review threads are still open (GraphQL `reviewThreads`; none asked: 0) */
-export const unresolvedThreads = (n: { reviewThreads?: { nodes?: ({ isResolved?: boolean } | null)[] } | null }) =>
-  (n?.reviewThreads?.nodes ?? []).filter(x => x && !x.isResolved).length;
+type Thread = { isResolved?: boolean; comments?: { nodes?: ({ author?: { login?: string } | null } | null)[] | null } | null } | null;
+/** How many of a PR's review threads are open and waiting on its author: not resolved, and the last word is not the author's
+ *  (GraphQL `author`, and `reviewThreads` with each thread's last comment; none asked: 0) */
+export const awaitingAuthor = (n: { author?: { login?: string } | null; reviewThreads?: { nodes?: Thread[] | null } | null } | null) => {
+  const by = n?.author?.login;
+  return (n?.reviewThreads?.nodes ?? []).filter(x => {
+    if (!x || x.isResolved) return false;
+    const nodes = x.comments?.nodes ?? [], last = nodes[nodes.length - 1];
+    return !by || last?.author?.login !== by;
+  }).length;
+};
 /** The review a PR shows: GitHub's decision, but a PR with open review threads counts as changes requested, unless it is approved */
 export function reviewOf(decision: string | null | undefined, open: number): PRBoard['review'] {
   if (decision === 'APPROVED') return 'APPROVED';
