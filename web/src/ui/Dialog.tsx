@@ -384,6 +384,8 @@ export function TalkerRow({ q, current, sel, option, onClick, onMouseEnter }: { 
 // tabs stay in their own strip and in the bar's ⋯ N list (ComTabs)
 /** The width the list has from the chip to the intercom's right edge (the intercom clips what goes past it) */
 const room = (el: HTMLElement | null) => el ? (el.closest('.console') ?? document.body).getBoundingClientRect().right - el.getBoundingClientRect().left - 12 : 400;
+/** And the height from under the chip to the intercom's (or the window's) bottom edge: the rows past it scroll */
+const below = (el: HTMLElement | null) => el ? Math.min(el.closest('.console')?.getBoundingClientRect().bottom ?? innerHeight, innerHeight) - el.getBoundingClientRect().bottom - 12 : 300;
 function WhoSelector({ h }: { h: DwellerSummary }) {
   const dwellers = juego.use(e => e.dwellers), copies = juego.use(e => e.copies);
   const list = intercoms.use(e => e.list);
@@ -393,11 +395,17 @@ function WhoSelector({ h }: { h: DwellerSummary }) {
   // the row the keyboard or the pointer is on, by talker (the list re-sorts as states change); none: the open one
   const [selId, setSelId] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null), byKey = useRef(false);
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     addEventListener('pointerdown', outside, true); return () => removeEventListener('pointerdown', outside, true);
   }, [open]);
+  // the row the keyboard moves to stays in view when the list scrolls (not the pointer's: it is already under it)
+  useEffect(() => {
+    if (open && byKey.current) listRef.current?.querySelector('.bar-peek-row.sel')?.scrollIntoView({ block: 'nearest' });
+    byKey.current = false;
+  }, [open, selId]);
   const talkers = roomTalkers(h.room, dwellers, copies, list, sessions, flags);
   if (!talkers.length) return null;
   const me = talkers.find(q => q.x.id === h.id) ?? talkers[0];
@@ -420,7 +428,7 @@ function WhoSelector({ h }: { h: DwellerSummary }) {
     e.stopPropagation();
     if (!open) return;
     if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setSelId(talkers[(sel + (e.key === 'ArrowDown' ? 1 : -1) + talkers.length) % talkers.length].x.id); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); byKey.current = true; setSelId(talkers[(sel + (e.key === 'ArrowDown' ? 1 : -1) + talkers.length) % talkers.length].x.id); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(talkers[sel]); }
   };
   return (
@@ -436,8 +444,8 @@ function WhoSelector({ h }: { h: DwellerSummary }) {
       </button>
       {/* the list steps aside while a close is being confirmed */}
       {open && !list.some(w => w.confirm) && (
-        <div className="peek-bar console-who-list" role="listbox" aria-label={t('windows.talkToSomeoneElse')}
-          style={{ '--gap': `${room(box.current)}px` } as React.CSSProperties}>
+        <div className="peek-bar console-who-list" ref={listRef} role="listbox" aria-label={t('windows.talkToSomeoneElse')}
+          style={{ '--gap': `${room(box.current)}px`, maxHeight: below(box.current) } as React.CSSProperties}>
           {talkers.map(q => <TalkerRow key={q.x.id} q={q} current={q === me} sel={talkers[sel] === q} option onClick={() => pick(q)} onMouseEnter={() => setSelId(q.x.id)} />)}
         </div>
       )}

@@ -41,5 +41,21 @@ try {
   await pg.screenshot({ path: `${dir}/qa-quien-planificacion.png`, clip: r, timeout: 90000 }); console.log('->', `${dir}/qa-quien-planificacion.png`);
   await pg.keyboard.press('Escape'); await sleep(300);
   check(!(await pg.isVisible('.console .console-who-list')) && await pg.isVisible('.console'), 'Esc closes the list and only the list');
+  // more talkers than fit (stand-in holograms in a short window): the list ends inside the intercom, scrolls, and the
+  // keyboard brings the row it moves to into view
+  await pg.setViewportSize({ width: 1600, height: 560 });
+  await pg.evaluate(cm => window.__game.set({ copies: Array.from({ length: 24 }, (_, i) => ({ ...cm, id: `qa-copy-${i}`, name: `QA ${i}` })) }), cm);
+  await pg.click(CHIP); await sleep(400);
+  const box = () => pg.evaluate(() => { const l = document.querySelector('.console .console-who-list'), c = document.querySelector('.console');
+    return { n: l.querySelectorAll('.bar-peek-row').length, bottom: l.getBoundingClientRect().bottom, end: Math.min(c.getBoundingClientRect().bottom, innerHeight), scrolls: l.scrollHeight > l.clientHeight };
+  });
+  const many = await box();
+  check(many.n === 25 && many.scrolls && many.bottom <= many.end, 'with 25 talkers the list ends inside the intercom and scrolls: ' + JSON.stringify(many));
+  await pg.keyboard.press('ArrowUp'); await sleep(200);
+  const last = await pg.evaluate(() => { const l = document.querySelector('.console .console-who-list'), s = l.querySelector('.bar-peek-row.sel'), a = l.getBoundingClientRect(), b = s.getBoundingClientRect();
+    return { last: s === l.lastElementChild, inView: b.top >= a.top - 1 && b.bottom <= a.bottom + 1 }; });
+  check(last.last && last.inView, 'ArrowUp from the first row wraps to the last and scrolls it into view: ' + JSON.stringify(last));
+  const r2 = await pg.$eval('.console', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, innerHeight - b.y) }; });
+  await pg.screenshot({ path: `${dir}/qa-quien-muchos.png`, clip: r2, timeout: 90000 }); console.log('->', `${dir}/qa-quien-muchos.png`);
 } finally { await b.close(); server.kill(); }
 process.exit(failures ? 1 : 0);
