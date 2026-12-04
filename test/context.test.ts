@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { TEXTS } from '../shared/texts.ts';
-import { ANNEX, bridgeAnnex, annexGit, HIDDEN_SKILLS, withoutWorkConnectors } from '../server/annex.ts';
+import { ANNEX, bridgeAnnex, annexGit, taskAnnex, HIDDEN_SKILLS, withoutWorkConnectors } from '../server/annex.ts';
 
 const root = path.resolve(__dirname, '..');
 const length = (k: string) => Math.max(TEXTS[k].es.length, TEXTS[k].en?.length ?? 0);
@@ -19,6 +19,7 @@ describe('contexto de cada sesión', () => {
     expect(ANNEX.length).toBeLessThanOrEqual(1450);
     expect(bridgeAnnex().length).toBeLessThanOrEqual(320);
     expect(annexGit([]).length).toBeLessThanOrEqual(300);
+    expect(taskAnnex({ plans: '/w/tmp/plans', reports: '/w/tmp/reports', tmp: '/w/tmp' }).length).toBeLessThanOrEqual(160);
   });
   it('cada descripción de una herramienta del juego (va en el contexto de cada conversación que la tiene) cabe en 800 caracteres, y la de un parámetro en 250', () => {
     expect(Object.keys(TEXTS).filter(k => k.startsWith('tool.') && /description$/i.test(k) && length(k) > 800)).toEqual([]);

@@ -322,6 +322,7 @@ function RoomPanel() {
   const room = live.use(e => e.state?.rooms?.find((s: any) => s.id === roomId));
   const example = live.use(e => !!e.repos[roomId]?.example);
   const [link, setLink] = useState(false);
+  const [plans, setPlans] = useState(false);
   const [assignment, setAssignment] = useState(() => juego.get().panelData?.view === 'assignment');   // desde el buscador: directo al tablero
   const [deployment, setDeployment] = useState(() => juego.get().panelData?.view === 'deployment');
   const [organize, setOrganize] = useState(() => juego.get().panelData?.view === 'organize');
@@ -330,15 +331,41 @@ function RoomPanel() {
   const exit = (f: (v: boolean) => void) => () => (direct ? closePanel() : f(false));
   if (!room) return null;
   if (link) return <LinkRoom room={room} example={example} goBack={() => setLink(false)} />;
+  if (plans) return <PlansFolder room={room} goBack={() => setPlans(false)} />;
   // la sala de coordinación (la carpeta con todos los repos) revisa las tareas y planifica su reparto por salas
   if (assignment) return <JiraBoard coordination={roomId} goBack={exit(setAssignment)} />;
   // y el despliegue: tus PR por estado, sus bloqueos y el orden en que pueden ir
   if (deployment) return <DeploymentBoard roomId={roomId} goBack={exit(setDeployment)} />;
   // un worktree y una conversación por cada tarea con PR abiertos en el repo de la sala
   if (organize) return <OrganizeRooms roomId={roomId} goBack={exit(setOrganize)} />;
-  return <RoomMenu roomId={roomId} room={room} onLink={() => setLink(true)} onDistribute={() => setAssignment(true)} onDeploy={() => setDeployment(true)} onOrganize={() => setOrganize(true)} />;
+  return <RoomMenu roomId={roomId} room={room} onLink={() => setLink(true)} onPlans={() => setPlans(true)} onDistribute={() => setAssignment(true)} onDeploy={() => setDeployment(true)} onOrganize={() => setOrganize(true)} />;
 }
-function RoomMenu({ roomId, room, onLink, onDistribute, onDeploy, onOrganize }: { roomId: string; room: any; onLink: () => void; onDistribute: () => void; onDeploy: () => void; onOrganize: () => void }) {
+// where the room's tasks keep their plans and reports (server/taskPages.ts): a folder outside the repo, or none (each
+// task worktree's tmp/)
+function PlansFolder({ room, goBack }: { room: any; goBack: () => void }) {
+  const [text, setText] = useState<string>(room.plansFolder ?? '');
+  const [error, setError] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  const save = async () => {
+    try { await client.action('room.plansFolder', { roomId: room.id, path: text }); SFX.shortSuccess(); goBack(); }
+    catch (e) { SFX.error(); setError((e as Error).message); }
+  };
+  return (
+    <Device label={t('panels.roomPanelRoom', { room: room.name })} width={52} onClose={goBack}>
+      <p>{t('panels.plansFolderAsk')}</p>
+      <p className="dim">{t('panels.plansFolderHint')}</p>
+      <div className="line-entry active">
+        <span className="prompt-sim">›</span>
+        <input ref={ref} className="field" value={text} onChange={e => setText(e.target.value)} spellCheck={false} placeholder={t('panels.plansFolderNone')}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); goBack(); } }} />
+      </div>
+      {error && <p className="notice-console">{error}</p>}
+      <Keys><kbd>Enter</kbd>{t('menu.confirm')} <kbd>Esc</kbd>{t('menu.back')}</Keys>
+    </Device>
+  );
+}
+function RoomMenu({ roomId, room, onLink, onPlans, onDistribute, onDeploy, onOrganize }: { roomId: string; room: any; onLink: () => void; onPlans: () => void; onDistribute: () => void; onDeploy: () => void; onOrganize: () => void }) {
   const repo = live.use(e => e.repos[roomId]);
   const dwellers = juego.use(e => e.dwellers.filter(h => h.room === roomId && !h.copy));
   const [notice, setNotice] = useState('');
@@ -380,6 +407,7 @@ function RoomMenu({ roomId, room, onLink, onDistribute, onDeploy, onOrganize }: 
       const area = AREAS[(AREAS.indexOf(sectorOf(room.type, room.id, room.area).id as any) + 1) % AREAS.length];
       try { await client.action('room.area', { roomId, area }); SFX.click(); } catch (e) { setNotice((e as Error).message); }
     } }] : []),
+    ...(repo?.isGit ? [{ text: <>{t('panels.plansFolder')} <b>{room.plansFolder ? room.plansFolder.split('/').filter(Boolean).slice(-2).join('/') : t('panels.plansFolderNone')}</b></>, hint: t('panels.plansFolderItem'), f: onPlans }] : []),
     ...(movable ? [{ text: t('panels.linkTheRoomToAnother'), hint: t('panels.oneOfYourReposThe'), f: onLink }] : []),
     ...(movable ? [{ text: t('panels.hideTheRoom'), hint: t('panels.hideTheRoomHint'), f: async () => {
       try { await client.action('room.hide', { roomId }); closePanel(); } catch (e) { setNotice((e as Error).message); }

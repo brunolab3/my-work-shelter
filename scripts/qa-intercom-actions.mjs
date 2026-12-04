@@ -3,7 +3,8 @@
 // dweller's data; each list opens right below its button in a normal and a maximized intercom, and to its right over the
 // conversation in a short window when there's no room below for a few rows; never outside the intercom, and with ten
 // scheduled ones (⏳, 📦, next window, to other rooms) every row's buttons reachable; the room's dweller's ⏰ list grouped
-// by hologram. Screenshots of each.
+// by hologram. Task pages: an unlinked plan in the worktree's tmp/plans is listed, compares and logs are not, and the
+// hologram with no conversation open lists it too, with the answers its conversations share. Screenshots of each.
 // Needs the built client (npx vite build). Usage: node scripts/qa-intercom-actions.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -22,6 +23,8 @@ const repo = path.join(base, 'tienda'); mkdirSync(repo); sh(repo, 'init', '-q', 
 writeFileSync(path.join(repo, 'README'), 'tienda'); sh(repo, 'add', '.'); sh(repo, 'commit', '-q', '-m', 'inicio');
 const wt = path.join(repo, '.claude/worktrees/shelter-qa-7'); sh(repo, 'worktree', 'add', '-q', '-b', 'QA-7-carrito', wt);
 const pages = [1, 2, 3, 4, 5, 6].map(i => { const f = path.join(base, `plan-${i}.html`); writeFileSync(f, `<h1>Plan ${i}</h1>`); return f; });
+// the task's own folders (server/taskPages.ts): listed without being linked, except compares and logs
+for (const [r, text] of [['tmp/plans/unlinked-plan.md', '# Plan'], ['tmp/compare-QA-7.html', '<h1>c</h1>'], ['tmp/logs/gate.md', 'log']]) { mkdirSync(path.dirname(path.join(wt, r)), { recursive: true }); writeFileSync(path.join(wt, r), text); }
 const server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORT), SHELTER_SALIR_SIN_CLIENTES: '1' }, stdio: 'ignore' });
 let failures = 0;
 const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
@@ -46,7 +49,8 @@ try {
     c.action = (n, d) => n === 'git.prsBoard' ? Promise.resolve({ prs }) : orig(n, d);
     window.__board.set({ prs });
     const sess = { id: 'qa_s', claudeId: 'qa_c', dwellerId: holo.copy.authorId, roomId: holo.room, cwd: wt, state: 'finished', activity: null, unread: false, title: 'QA carrito', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
-    const entries = pages.map((p, i) => ({ id: 'e' + i, ts: now - i * 1000, type: 'asistente', text: `Plan: [plan ${i + 1}](${p})` }));
+    const entries = [...pages.map((p, i) => ({ id: 'e' + i, ts: now - i * 1000, type: 'asistente', text: `Plan: [plan ${i + 1}](${p})` })),
+      { id: 'cmp', ts: now - 500, type: 'asistente', text: `Compare: [c](${wt}/tmp/compare-QA-7.html)` }];
     const prog = (id, h, m) => ({ id, created: now, when: now + h * 3600e3, requested: '', message: m, origin: { roomId: holo.room, sessionId: 'qa_s', claudeId: 'qa_c' }, target: { type: 'conversation', roomId: holo.room, sessionId: 'qa_s', claudeId: 'qa_c', cwd: wt, title: 'QA carrito' } });
     window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: sess }, entries: { ...e.entries, qa_s: entries }, scheduled: [prog('p1', 20, 'Revisar el carrito el lunes'), prog('p2', 50, 'Mirar CI')] }));
     window.__game.set({ talkingWith: holo.id });
@@ -56,6 +60,21 @@ try {
   const side = async n => { const r = await pg.$eval('.console', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); await pg.screenshot({ path: `${dir}/${n}.png`, clip: r, timeout: 120000 }); console.log('->', `${dir}/${n}.png`); };
   const buttons = await pg.$$eval('.console-actions .console-x', l => l.map(x => x.textContent).filter(x => !x.startsWith('⚑')));
   check(/📄/.test(buttons[0]) && /⑂/.test(buttons[1]) && /✈/.test(buttons[2]) && /⏰/.test(buttons[3]) && buttons.length === 4, 'pages, PRs, pre-flight and scheduled, in that order: ' + buttons.join(' | '));
+  await pg.click('.pages-main > .console-x'); await sleep(600);
+  const names = await pg.$$eval('.pages-list .page-name', l => l.map(x => x.textContent));
+  check(names.includes('unlinked-plan.md') && !names.some(n => /compare|gate/.test(n)) && names.length === 7, 'task pages: the unlinked plan listed, no compare nor log: ' + names.join(', '));
+  const folders = await pg.$$eval('.pages-list .pages-group', l => l.map(x => x.textContent));
+  check(folders.length === 2 && folders.some(f => f.startsWith('📁 tmp/plans')), 'one 📁 per folder, the worktree\'s relative: ' + folders.join(' | '));
+  check(await pg.$$eval('.pages-list li:not(.pages-group)', l => l.every(x => !x.textContent.includes('📁'))), 'no 📁 in the page rows');
+  // opening a page marks it seen (still to review); the others stay «not opened»
+  await pg.evaluate(() => [...document.querySelectorAll('.pages-list .page-name')].find(x => x.textContent === 'plan-2.html').click());
+  await sleep(800);
+  await pg.click('.pages-main > .console-x'); await sleep(400);
+  const states = await pg.$$eval('.pages-list li:not(.pages-group)', l => Object.fromEntries(l.map(x => [x.querySelector('.page-name').textContent, x.className])));
+  check(states['plan-2.html'] === 'page-seen' && states['plan-1.html'] === 'page-new', 'opened: seen; the rest not opened: ' + JSON.stringify(states));
+  check(/📄 ●6(Pages|Páginas) · 0\/7 ✓/.test(await pg.$eval('.pages-main > .console-x', b => b.textContent)), 'the pending count stays, the not-opened ones beside it');
+  await side('2b-paginas-vista');
+  await pg.click('.pages-main > .console-x'); await sleep(200);
   check(await pg.$eval('.console-actions', a => a.getBoundingClientRect().top - [...a.parentElement.children].at(-2).getBoundingClientRect().bottom < 30), 'the section sits right under the dweller\'s data');
   // where the open list is: 'debajo' (right below its button) or 'derecha' (to its right), and inside the intercom
   const spot = () => pg.$eval('.pages-list', u => {
@@ -133,5 +152,15 @@ try {
   const rows = await pg.$$eval('.scheduled-list li', l => l.map(x => x.classList.contains('scheduled-group') ? '# ' + x.textContent : x.querySelector('.page-name')?.textContent));
   check(JSON.stringify(rows) === JSON.stringify(['# Main copy · 2', 'Mensaje m1', 'Mensaje g1', '# ◇ QA-7 · 2', 'Mensaje w1', 'Mensaje w2']) || JSON.stringify(rows) === JSON.stringify(['# Copia principal · 2', 'Mensaje m1', 'Mensaje g1', '# ◇ QA-7 · 2', 'Mensaje w1', 'Mensaje w2']), 'the room\'s list by hologram, main copy first: ' + JSON.stringify(rows));
   await side('11-sala-por-holograma');
+  // the hologram with no conversation open: its task's pages; validated there, the conversation sees it answered
+  await pg.evaluate(holo => { window.__live.set(e => ({ ...e, sessions: {}, scheduled: [] })); window.__game.set({ talkingWith: holo.id }); }, holo);
+  await sleep(1500);
+  await pg.click('.pages-main > .console-x'); await sleep(600);
+  check((await pg.$$eval('.pages-list .page-name', l => l.map(x => x.textContent))).join() === 'unlinked-plan.md', 'hologram without a conversation: its task\'s pages');
+  await side('12-holograma-paginas');
+  await pg.evaluate(() => { const li = [...document.querySelectorAll('.pages-list li')].find(x => x.textContent.includes('unlinked-plan.md')); [...li.querySelectorAll('button')].find(b => b.textContent.includes('✓')).click(); });
+  await sleep(300);
+  const answers = await pg.evaluate(() => JSON.parse(localStorage.getItem('shelter.pageAnswers') || '{}'));
+  check(Object.keys(answers['task:QA-7'] ?? {}).some(k => k.endsWith('unlinked-plan.md')), 'validated from the hologram: kept as the task\'s answer');
 } finally { await b.close(); server.kill(); }
 process.exit(failures ? 1 : 0);

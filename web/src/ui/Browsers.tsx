@@ -10,7 +10,8 @@
 import React, { useEffect, useRef } from 'react';
 import { Store } from './store';
 import { client, live, addNotice } from '../net/client';
-import { pagesInText, samePage, relativeLinks, carryAnswers, linksPages, IMAGE_FILE, type PageAnswer } from '@shared/sessionPages';
+import { pagesInText, samePage, relativeLinks, carryAnswers, linksPages, IMAGE_FILE, taskAnswersKey, type PageAnswer } from '@shared/sessionPages';
+import { sessionTask } from '@shared/tasks';
 import { t } from '@shared/language';
 import { unhandled, type CompareReview } from '@shared/compareReview';
 import { SFX } from '../audio/sound';
@@ -95,13 +96,29 @@ export const answersKey = (session: string) => live.get().sessions[session]?.cla
 export function answerPage(session: string, path: string, state: PageAnswer['state']) {
   // el servidor ata la de las comparaciones a su commit (pre-flight, server/preflight.ts); las demás páginas las ignora
   if (state !== 'quitada') client.action('pages.answer', { path, state }).catch(() => {});
-  session = answersKey(session);
+  // a task's page answered is answered for the task: its other conversations and its hologram see it
+  const x = live.get().sessions[session], task = (x ? sessionTask(x) : undefined) ?? [...pageTask].find(([k]) => samePage(k, path))?.[1];
+  const keys = [answersKey(session), ...(task ? [taskAnswersKey(task)] : [])];
   pageAnswers.set(x => {
-    const y = { ...x }, theirs = Object.fromEntries(Object.entries(y[session] ?? {}).filter(([k]) => !samePage(k, path)));
-    y[session] = { ...theirs, [path]: { state, ts: Date.now() } };
+    const y = { ...x };
+    for (const k of new Set(keys)) y[k] = { ...Object.fromEntries(Object.entries(y[k] ?? {}).filter(([p]) => !samePage(p, path))), [path]: { state, ts: Date.now() } };
     return y;
   });
 }
+/** The task each listed page belongs to (PagesList registers them), so answering it from anywhere (the «Página» window,
+ *  a hologram's list) is the task's answer too */
+export const pageTask = new Map<string, string>();
+
+// when the Overseer last opened each page (path → ms): a page is «seen» once opened after it last changed, lighter than
+// validating it (the pending count stays tied to the answers). Forgotten after a month, like the answers
+const VIEWS = 'shelter.pageViews';
+export const pageViews = new Store<Record<string, number>>((() => {
+  try { const all = JSON.parse(localStorage.getItem(VIEWS) || '{}') as Record<string, number>, limit = Date.now() - 30 * 86_400_000; return Object.fromEntries(Object.entries(all).filter(([, ts]) => ts > limit)); } catch { return {}; }
+})());
+pageViews.subscribe(() => { try { localStorage.setItem(VIEWS, JSON.stringify(pageViews.get())); } catch {} });
+/** When a page was last opened (its path as listed or as the server resolved it) */
+export const viewedAt = (views: Record<string, number>, path: string) => Math.max(0, ...Object.entries(views).filter(([k]) => samePage(k, path)).map(([, ts]) => ts));
+
 /** A conversation that took over another with a handoff keeps that one's answers (`carryAnswers`), under its own key */
 export function carryPageAnswers(fromKey: string, session: string) {
   const into = answersKey(session);
@@ -180,6 +197,7 @@ export function openBrowser(spotId: string, url?: string) {
  *  notas). Con `sesion`, la ventana puede avisar a esa conversación de que tiene notas que aplicar. */
 export function openPage(url: string, title: string, session?: string, path?: string) {
   if (session) lastPage.set(session, { url, title, path });
+  if (path) pageViews.set(x => ({ ...x, [path]: Date.now() }));
   // a la izquierda, al lado del intercomunicador (a la derecha): si este estaba ampliado, deja sitio
   dispatchEvent(new CustomEvent('shelter:page-beside'));
   const already = win('page');

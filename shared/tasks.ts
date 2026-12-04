@@ -47,6 +47,12 @@ export function worktreeTask(w: { path: string; branch?: string }): string | und
   return slugKeyOf(name) ?? textKey(name.replace(/^shelter-/, '')) ?? (w.branch ? branchTask(w.branch) : undefined);
 }
 
+/** The task of a conversation: its worktree's, when it runs in one (a main copy's folder name is never a key) */
+export const sessionTask = (s: { worktree?: string; cwd: string }) => {
+  const w = s.worktree ?? (/\/\.claude\/worktrees\/[^/]+\/?$/.test(s.cwd) ? s.cwd : undefined);
+  return w ? worktreeTask({ path: w }) : undefined;
+};
+
 /** Whether a worktree works a task: by its name or by its branch (exact keys, never a substring: ABC-1 isn't ABC-12) */
 export function worktreeHasTask(w: { path: string; branch?: string }, key: string): boolean {
   const k = taskKey(key);

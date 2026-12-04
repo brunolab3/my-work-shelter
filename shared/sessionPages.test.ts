@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, questionInput, carryAnswers } from './sessionPages.ts';
+import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, questionInput, carryAnswers, isCompare } from './sessionPages.ts';
 
 const CMP = '/Users/ana/Library/Application Support/work-shelter-public/comparaciones/repo-rama.html';
 
@@ -32,20 +32,39 @@ describe('samePage', () => {
 });
 
 describe('sessionPages', () => {
+  const REP = '/Users/ana/r/tmp/reports/informe.md';
   const entries = [
     { type: 'asistente', text: 'Mira [plan](/Users/ana/r/plan.html)', ts: 10 },
     { type: 'usuario', text: 'y /Users/ana/r/mio.html', ts: 15 },
-    { type: 'asistente', text: `La comparación: [c](<${CMP}>)`, ts: 20 },
+    { type: 'asistente', text: `El informe: [i](${REP}) y la comparación: [c](<${CMP}>)`, ts: 20 },
     { type: 'asistente', text: 'Plan cambiado: /Users/ana/r/plan.html', ts: 30 },
   ];
   it('las que enlaza el habitante, la última primero; contestadas solo si es después de la última vez que se enlazó', () => {
-    const l = sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'notes', ts: 25 }, [CMP]: { state: 'validated', ts: 21 } });
-    expect(l.map(p => [p.name, p.ts, p.answer?.state])).toEqual([['plan.html', 30, undefined], ['repo-rama.html', 20, 'validated']]);
+    const l = sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'notes', ts: 25 }, [REP]: { state: 'validated', ts: 21 } });
+    expect(l.map(p => [p.name, p.ts, p.answer?.state])).toEqual([['plan.html', 30, undefined], ['informe.md', 20, 'validated']]);
     expect(pendingPages(l).map(p => p.name)).toEqual(['plan.html']);
   });
   it('las quitadas de la lista no salen, salvo que se vuelvan a enlazar después', () => {
-    expect(sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'quitada', ts: 31 } }).map(p => p.name)).toEqual(['repo-rama.html']);
-    expect(sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'quitada', ts: 25 } }).map(p => p.name)).toEqual(['plan.html', 'repo-rama.html']);
+    expect(sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'quitada', ts: 31 } }).map(p => p.name)).toEqual(['informe.md']);
+    expect(sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'quitada', ts: 25 } }).map(p => p.name)).toEqual(['plan.html', 'informe.md']);
+  });
+  it('compares never appear: the game\'s (compares, comparaciones) and a dweller\'s own compare-*.html', () => {
+    expect(isCompare(CMP)).toBe(true);
+    expect(isCompare('/Users/ana/.work-shelter/.data/compares/fever2-B2BI-1.html')).toBe(true);
+    expect(isCompare('/Users/ana/r/tmp/compare-B2BI-16709.html')).toBe(true);
+    expect(isCompare('/Users/ana/r/tmp/plans/compare-options.md')).toBe(false);
+    expect(isCompare('/Users/ana/r/tmp/plans/plan.md')).toBe(false);
+    expect(sessionPages(entries, {}).map(p => p.name)).not.toContain('repo-rama.html');
+  });
+  it('a task\'s pages on disk join the linked ones without repeating, at their latest time (linked or changed)', () => {
+    const found = { '/Users/ana/r/plan.html': 40, '/Users/ana/r/tmp/plans/nuevo.md': 5, '/Users/ana/r/tmp/compare-x.html': 50 };
+    const l = sessionPages(entries, { '/Users/ana/r/plan.html': { state: 'validated', ts: 35 }, '/Users/ana/r/tmp/plans/nuevo.md': { state: 'notes', ts: 6 } }, undefined, found);
+    // plan.html rewritten after it was validated: pending again; nuevo.md never linked, answered after it changed
+    expect(l.map(p => [p.name, p.ts, p.answer?.state])).toEqual([['plan.html', 40, undefined], ['informe.md', 20, undefined], ['nuevo.md', 5, 'notes']]);
+  });
+  it('a found page with ~ in its link is the same page', () => {
+    const l = sessionPages([{ type: 'asistente', text: '[p](~/r/tmp/plans/p.md)', ts: 10 }], {}, undefined, { '/Users/ana/r/tmp/plans/p.md': 20 });
+    expect(l.map(p => [p.path, p.ts])).toEqual([['~/r/tmp/plans/p.md', 20]]);
   });
 });
 

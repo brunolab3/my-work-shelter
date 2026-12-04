@@ -16,6 +16,8 @@ import { Sessions, transcriptFile } from './sessions.ts';
 import { Attachments } from './attachments.ts';
 import { openAttachment, isPackage, revealLocal } from './open.ts';
 import { openLink, linkKind, imageThumbnail, servePage, existingPages, pagesUpdated, exportMarkdown } from './localPages.ts';
+import { taskAnnex } from './annex.ts';
+import { taskPagesCached, taskFolders, archiveTaskPages, cleanArchive, excludeTmp } from './taskPages.ts';
 import { cleanCompares, COMPARES_FOLDER } from './compare.ts';
 import { isCloneOfExample } from './examples.ts';
 import { mcpDecor, adaptPrompt, type CtxDecor } from './roomDecor.ts';
@@ -266,7 +268,13 @@ const ctxRooms: CtxRooms = {
 const toolOutputs = new ToolOutputs(path.join(DATA, 'outputs'));
 toolOutputs.clear();
 const sessions = new Sessions({
-  pathRoom, reposOfShelter: () => gitPaths(), mcpRoom: id => (ctxDecor.room(id) ? mcpDecor(id, ctxDecor) : undefined),
+  pathRoom, reposOfShelter: () => gitPaths(),
+  taskAnnex: (roomId, worktree) => {
+    const key = taskKey(worktreeTask({ path: worktree }));
+    if (!key) return '';
+    excludeTmp(worktree);
+    return taskAnnex(taskFolders(worktree, key, store.state.rooms.find(s => s.id === roomId)?.plansFolder));
+  }, mcpRoom: id => (ctxDecor.room(id) ? mcpDecor(id, ctxDecor) : undefined),
   mcpAssignment: (id, ask, sid) => { const s = store.state.rooms.find(x => x.id === id && x.type === 'coordination' && x.path); return s ? mcpAssignment(ctxAssignment(s.path!), { coordination: roomNameIs(s), roomId: s.id, sessionId: sid, ask }) : undefined; },
   mcpRooms: (id, sid, inWorktree) => mcpRooms(ctxRooms, id, sid, inWorktree),
   mcpReviewer: (file, sid) => compareReviewer.mcp(file, sid),
@@ -581,6 +589,21 @@ attachments.clean();
 // and of the compares whose task is finished or that are over two weeks old (compare.ts)
 cleanCompares().catch(() => {});
 setInterval(() => { cleanCompares().catch(() => {}); }, 5 * 60_000).unref();
+
+// a task's places (server/taskPages.ts): its worktrees in every room (a task can span repos), those rooms' plans folders
+// (its own and archived) and the game's archive of it
+const TASK_ARCHIVE = path.join(DATA, 'task-pages');
+function taskPlaces(key: string) {
+  const worktrees: string[] = [], folders = [path.join(TASK_ARCHIVE, key)];
+  for (const r of store.state.rooms) for (const w of repos[r.id]?.worktrees ?? []) {
+    if (w.main || w.review || !worktreeHasTask(w, key)) continue;
+    worktrees.push(w.path);
+    if (r.plansFolder) folders.push(path.join(r.plansFolder, key), path.join(r.plansFolder, 'archivo', key));
+  }
+  return { worktrees, folders };
+}
+cleanArchive(TASK_ARCHIVE).catch(() => {});
+setInterval(() => { cleanArchive(TASK_ARCHIVE).catch(() => {}); }, 6 * 3_600_000).unref();
 setInterval(() => broadcast({ t: 'visitors', visitors: visitors() }), 15_000).unref();
 // las sesiones terminadas, leídas y quietas media hora se cierran solas (la conversación queda para retomarla)
 // y nunca hay más de 12 procesos de Claude Code vivos: se cierran las terminadas más antiguas (aunque no se hayan leído).
@@ -852,6 +875,10 @@ const tasksCleanup = new TasksCleanup(DATA, {
   },
   git: (cwd, args) => new Promise((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 60_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o)))),
   trash: async paths => (await import('./files.ts')).toTrash(paths),
+  archive: async (roomId, w) => {
+    const key = taskKey(worktreeTask(w)), folder = store.state.rooms.find(s => s.id === roomId)?.plansFolder;
+    if (key) await archiveTaskPages(w.path, folder ? path.join(folder, 'archivo', key) : path.join(TASK_ARCHIVE, key), folder ? path.join(folder, key) : undefined);
+  },
   removed: (roomId, task, w, loose) => {
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId;
     const text = t('server.cleanupRemoved', { task: task.task, room: room, name: path.basename(w.path), branch: w.branch || '—' });
@@ -1154,6 +1181,16 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       broadcast({ t: 'state', state: store.state as any });
       return true;
     }
+    // where a room's tasks keep their plans and reports (server/taskPages.ts); empty: the worktree's tmp/
+    case 'room.plansFolder': {
+      const sr = e.rooms.find(s => s.id === d.roomId);
+      if (!sr) throw new Error(t('server.thatRoomDoesNotExist'));
+      const raw = String(d.path ?? '').trim(), folder = raw ? path.resolve(raw.replace(/^~(?=\/|$)/, os.homedir())) : undefined;
+      if (folder && !existsSync(folder)) throw new Error(t('server.plansFolderMissing', { path: folder }));
+      store.change(x => { const s = x.rooms.find(y => y.id === sr.id); if (s) { if (folder) s.plansFolder = folder; else delete s.plansFolder; } });
+      broadcast({ t: 'state', state: store.state as any });
+      return true;
+    }
     case 'room.adaptPrompt': return adaptPrompt();
     case 'room.removeDecor': { if (!ctxDecor.room(String(d.roomId))) throw new Error(t('server.thatRoomDoesNotExist')); ctxDecor.save(String(d.roomId), null); return true; }
     case 'openIn': return openIn(String(d.app), String(d.path));
@@ -1313,6 +1350,13 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'scheduled.now': await scheduled.sendNow(String(d.id ?? '')); return true;
     case 'scheduled.edit': return scheduled.edit(String(d.id ?? ''), { when: d.when === undefined ? undefined : String(d.when), message: d.message === undefined ? undefined : String(d.message) });
     case 'pages.exist': return existingPages(d.paths, os.homedir());
+    // a task's pages on disk, linked or not (server/taskPages.ts): path → when it last changed
+    case 'pages.ofTask': {
+      const key = taskKey(String(d.key ?? ''));
+      if (!key) return {};
+      const p = taskPlaces(key);
+      return taskPagesCached(key, p.worktrees, p.folders);
+    }
     case 'output.read': return toolOutputs.read(String(d.sessionId ?? ''), String(d.id ?? ''));
     // the entries of a conversation that can link pages (shared/sessionPages.ts), the whole log's: a live one's or, by
     // room and claudeId, a closed one's transcript. The intercom holds only a page of the log

@@ -150,6 +150,7 @@ export interface SavedRoom {
   style?: string;
   area?: RepoArea;               // repos: frontend, backend o servicio crítico (su sector y su color)
   decor?: Decor;          // la escena que le ha diseñado su habitante («Adaptar la sala al repo»); sin él, su plantilla
+  plansFolder?: string;   // where its tasks' plans and reports go, `<folder>/<KEY>/` (server/taskPages.ts); none: the worktree's tmp/
 }
 export interface SavedDweller { id: string; name: string; nickname: string; type: string; bio: string; roomId: string; tint?: string; tone?: number; voice: number; lastSession?: string; accessories?: string[]; look?: Look }
 /** Una sala de repo oculta por el Supervisor: fuera del juego (sin sitio en el refugio, la raíz de repos no la vuelve a

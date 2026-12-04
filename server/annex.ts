@@ -28,6 +28,13 @@ export const annexGit = (repos: string[]) => [
   'Work on them with git and gh when asked. Never force-push to a main branch; ask before pushing, opening or merging pull requests, or publishing anything.',
 ].join(' ');
 
+// In a task worktree: where its outputs go (shared/sessionPages.ts, TASK_LAYOUT; server/taskPages.ts), so the intercom
+// lists the plans and reports without them being linked, and leaves the rest out
+export const taskAnnex = (f: { plans: string; reports: string; tmp: string }) => {
+  const w = f.tmp.replace(/\/tmp$/, '/'), at = (p: string) => (p.startsWith(w) ? p.slice(w.length) : p) + '/';
+  return `Write this task's plans in ${at(f.plans)} and its reports in ${at(f.reports)}; logs, screenshots and scratch in tmp/logs, tmp/shots and tmp/scratch.`;
+};
+
 // claude.ai skills that can't work in a dweller (they need the Claude desktop app or are about importing memory from
 // another assistant): hidden from every dweller session with skillOverrides, so they don't take context. The user's
 // own sessions outside the game keep them.

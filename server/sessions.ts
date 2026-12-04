@@ -82,6 +82,8 @@ interface Session {
 
 export interface RoomsResolver {
   pathRoom(filePath: string): string | undefined; reposOfShelter?(): string[];
+  // in a task worktree, where its plans and reports go (server/annex.ts: taskAnnex); '' elsewhere
+  taskAnnex?(roomId: string, worktree: string): string;
   // las herramientas del juego para decorar la sala (server/roomDecor.ts), en las salas de repo: un servidor MCP por sesión
   mcpRoom?(roomId: string): McpSdkServerConfigWithInstance | undefined;
   // las de repartir el trabajo (server/dispatch.ts), en las salas de coordinación; preguntar: confirmación del Supervisor
@@ -361,7 +363,7 @@ export class Sessions extends EventEmitter {
           { matcher: 'EnterWorktree', hooks: [async (h: any) => this.oneWorktree(x, undefined, String(h?.tool_input?.name ?? ''))] },
         ],
       },
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
       ...(x.r.roomId === 'git' ? { additionalDirectories: this.resolver.reposOfShelter?.() ?? [] } : {}),
       includePartialMessages: true,
       settings: { skillOverrides: Object.fromEntries(HIDDEN_SKILLS.map(n => [n, 'off' as const])), ...(this.resolver.autoCompactWindow?.() ? { autoCompactWindow: this.resolver.autoCompactWindow() } : {}), ...(withoutWorkConnectors(x.r.roomId) ? { disableClaudeAiConnectors: true } : {}) },

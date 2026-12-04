@@ -417,6 +417,16 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; c
 /* narrowed to the intercom (useListAtButton): the texts shorten, the buttons and marks stay whole */
 .pages-list li > span { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; }
 .pages-list li > .console-x, .pages-list li > span:first-child { flex: none; }
+/* 📄 by folder: one 📁 per folder heads its pages; each page's state first: ● not opened since it changed, ○ seen, ✓ answered */
+.pages-list li.pages-group { padding-top: .5em; border-top: 0; }
+.pages-list .page-folder { background: none; border: 0; padding: 0; font: inherit; color: #8f8670; cursor: pointer; max-width: 40em; overflow: hidden; text-overflow: ellipsis; }
+.pages-list .page-folder:hover { color: var(--phosphor); text-decoration: underline; }
+.pages-list li:not(.pages-group) { padding-left: 1em; }
+.pages-list .page-state { width: 1em; text-align: center; }
+.pages-list li.page-new .page-name { font-weight: 700; }
+.pages-list li.page-answered { opacity: .6; }
+.pages-button { white-space: nowrap; }
+.pages-unseen { display: inline-block; margin-right: .4em; padding: 0 .45em; border-radius: .8em; background: #0b120b; color: #ffd27a; font-weight: 700; }
 /* a link's options (linkOptions.ts): anchored at the link, above every window */
 .options-link { position: fixed; z-index: 2147483000; display: flex; flex-direction: column; min-width: 15em; max-width: 30em; padding: .35em; background: #0b120b; border: 1px solid var(--phosphor-dim); border-radius: 4px; box-shadow: 0 6px 24px #000c; font: 400 calc(var(--u) * 0.75) var(--t-mono); color: var(--phosphor); }
 .options-link .oe-title { padding: .15em .45em .35em; color: var(--phosphor-dim); font-size: .88em; white-space: nowrap; overflow: hidden; }

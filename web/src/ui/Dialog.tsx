@@ -38,12 +38,12 @@ import { CMD, MAC, nextZ, windowShortcut, WindowButtons, Tabs, TabList, DraftMar
 import { sessionOwner, interlocutor, branchCaption, copyCaption, copyTask, pathWorktree, worktreesKnown } from './copies';
 import { Usage, tokensShort } from './usage';
 import { takeASurface, toClaudeApp } from './surface';
-import { openLink, openPage, pageForSession, pageAnswers, pageNotes, validatePage, revealPage, makeRoomForIntercom, answerPage, carryPageAnswers } from './Browsers';
-import { sessionPages, pendingPages, samePage, livePages, questionInput } from '@shared/sessionPages';
+import { openLink, openPage, pageForSession, pageAnswers, pageNotes, validatePage, makeRoomForIntercom, answerPage, carryPageAnswers, pageViews, viewedAt, pageTask } from './Browsers';
+import { sessionPages, pendingPages, samePage, livePages, questionInput, taskAnswersKey, carryAnswers } from '@shared/sessionPages';
 import { directionMark, scheduledSender } from './scheduledSender';
 import { AFTER_TURN, byPlace, describeWhen, describeWhenShort, localInput, ofConversationView, ofPlace, scheduledDirection, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
 import type { PRBoard } from '@shared/board';
-import { worktreePRs, taskColor } from '@shared/tasks';
+import { worktreePRs, taskColor, sessionTask } from '@shared/tasks';
 import { lookOf, lookSignature } from '@shared/appearance';
 import { thumbnail } from '../world/figure/studio';
 import { openPreflight, PRSize } from './Preflight';
@@ -639,7 +639,8 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
                 ones; each hidden with nothing, and the whole section with none (CSS `:has`) */}
             <div className="console-actions" role="group" aria-label={t('windows.actions')}>
               <div className="console-actions-title" aria-hidden>{t('windows.actions')}</div>
-              {s ? <PagesMenu key={s.id} s={s} /> : view.type === 'new' && view.resume ? <ResumePages key={view.resume.claudeId} roomId={h.room} claudeId={view.resume.claudeId} /> : null}
+              {s ? <PagesMenu key={s.id} s={s} /> : view.type === 'new' && view.resume ? <ResumePages key={view.resume.claudeId} roomId={h.room} claudeId={view.resume.claudeId} task={copy ? copyTask(copy) : undefined} />
+                : copy && copyTask(copy) && !copy.review ? <TaskPages key={copyTask(copy)} task={copyTask(copy)!} /> : null}
               <FlagButton c={conversation} flags={flags} />
               {copy ? <WorktreePRs copy={copy} roomId={h.room} /> : null}
               {copy ? <PreflightButton copy={copy} /> : null}
@@ -1294,7 +1295,8 @@ function PagesMenu({ s }: { s: SessionSummary }) {
   const questions = s.pending?.type === 'question' ? s.pending.questions : undefined;
   const since = useMemo(() => Date.now(), [s.pending?.id]);
   const entries = useMemo(() => [...(log ?? []), ...(questions?.length ? [questionInput(questions, since)] : [])], [log, questions, since]);
-  return <PagesList sessionId={s.id} claudeId={s.claudeId} entries={entries} base={folderOf(s)} />;
+  // in a task worktree, the task's folders too (server/taskPages.ts), read again after each turn
+  return <PagesList sessionId={s.id} claudeId={s.claudeId} entries={entries} base={folderOf(s)} task={sessionTask(s)} turns={s.turns} />;
 }
 
 // the after-turn ones first, then the dated ones, then the background work, pending until the day's final 5-hour window
@@ -1475,9 +1477,14 @@ const PRESET_TEXT = { in1h: 'windows.scheduleIn1h', in3h: 'windows.scheduleIn3h'
 
 // Una conversación por retomar (cerrada o perdida en un reinicio): sus páginas salen igual, leídas de su transcripción;
 // abrirlas, validarlas o quitarlas no le escribe nada (al retomarla, lo hecho sigue contado)
-function ResumePages({ roomId, claudeId }: { roomId: string; claudeId: string }) {
+function ResumePages({ roomId, claudeId, task }: { roomId: string; claudeId: string; task?: string }) {
   const entries = useLinkEntries({ roomId, claudeId }, `${roomId}\n${claudeId}`);
-  return <PagesList sessionId={claudeId} claudeId={claudeId} entries={entries} />;
+  return <PagesList sessionId={claudeId} claudeId={claudeId} entries={entries} task={task} />;
+}
+// a task's hologram with no conversation open: its folders' pages, with the answers its conversations share
+const noEntries: LogInput[] = [];
+function TaskPages({ task }: { task: string }) {
+  return <PagesList sessionId={taskAnswersKey(task)} entries={noEntries} task={task} />;
 }
 
 // The action lists (pages, scheduled, PRs) open at their own button: right below it whenever there's room for a few rows
@@ -1516,21 +1523,30 @@ function useListAtButton(open: boolean) {
 
 // cuándo se cambió cada página (null: ya no está), compartido por todas las pestañas
 const pageTimes = new Map<string, number | null>();
-function PagesList({ sessionId, claudeId, entries, base }: { sessionId: string; claudeId?: string; entries: LogInput[]; base?: string }) {
+function PagesList({ sessionId, claudeId, entries, base, task, turns }: { sessionId: string; claudeId?: string; entries: LogInput[]; base?: string; task?: string; turns?: number }) {
   // (sin la conversación en marcha, las notas de la página se copian: no hay a quién mandarlas)
   const alive = live.use(e => !!e.sessions[sessionId]);
   const s = { id: sessionId };
-  const bySession = pageAnswers.use(x => x[sessionId]), byClaude = pageAnswers.use(x => (claudeId ? x[claudeId] : undefined));
-  const answers = useMemo(() => ({ ...bySession, ...byClaude }), [bySession, byClaude]);
-  const drafts = pageNotes.use(x => x);
-  const all = useMemo(() => sessionPages(entries, answers, base), [entries, answers, base]);
+  // the conversation's answers and, in a task, those its other conversations gave (the most recent per page)
+  const bySession = pageAnswers.use(x => x[sessionId]), byClaude = pageAnswers.use(x => (claudeId ? x[claudeId] : undefined)), byTask = pageAnswers.use(x => (task ? x[taskAnswersKey(task)] : undefined));
+  const answers = useMemo(() => carryAnswers(byTask, carryAnswers(byClaude, bySession)), [bySession, byClaude, byTask]);
+  const drafts = pageNotes.use(x => x), views = pageViews.use(x => x);
+  const [open, setOpen] = useState(false);
+  // a task's pages on disk, linked or not: asked when the list appears, when it opens and after each turn
+  const [found, setFound] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!task) return;
+    let stillAlive = true;
+    client.action<Record<string, number>>('pages.ofTask', { key: task }).then(m => { if (stillAlive && m && typeof m === 'object') setFound(m); }).catch(() => {});
+    return () => { stillAlive = false; };
+  }, [task, turns, open && 'open']);
+  const all = useMemo(() => sessionPages(entries, answers, base, found), [entries, answers, base, found]);
   // solo las que siguen en el Mac (se pregunta al servidor cuando cambia la lista o se abre), y cuándo se cambió cada
   // una por última vez (un plan se reescribe sin que cambie el enlace). Lo ya sabido sale al momento, de `pageTimes`
   const paths = all.map(p => p.path).join('\n');
   const known = () => { const l = paths ? paths.split('\n') : []; return l.every(r => pageTimes.has(r)) ? l : null; };
   const [existing, setExist] = useState<Set<string> | null>(() => { const l = known(); return l && new Set(l.filter(r => pageTimes.get(r))); });
   const [updated, setUpdated] = useState<Record<string, number>>(() => Object.fromEntries((known() ?? []).flatMap(r => pageTimes.get(r) ? [[r, pageTimes.get(r)!]] : [])));
-  const [open, setOpen] = useState(false);
   const list = useListAtButton(open);
   useEffect(() => {
     if (!paths) return;
@@ -1547,28 +1563,43 @@ function PagesList({ sessionId, claudeId, entries, base }: { sessionId: string; 
   const pages = livePages(all, existing).sort((a, b) => latest(b) - latest(a) || a.path.localeCompare(b.path));
   if (!pages.length) return null;
   const pending = pendingPages(pages).length;
+  // seen: opened since it last changed (lighter than validating; the pending count stays tied to the answers)
+  const seen = (p: { path: string; ts: number }) => viewedAt(views, p.path) >= latest(p);
+  const unseen = pendingPages(pages).filter(p => !seen(p)).length;
+  if (task) for (const p of pages) pageTask.set(p.path, task);
   const openTarget = (path: string) => {
     client.action('link.local', { path }).then((r: any) => { if (r?.page) openPage(r.page.url, r.page.title, alive ? s.id : undefined, r.page.path); else SFX.click(); }).catch(() => SFX.notAllowed());
     setOpen(false);
   };
+  const openFolder = (dir: string) => client.action('link.local', { path: dir, outside: true }).then(() => SFX.click()).catch(() => SFX.notAllowed());
   const inDraft = (path: string) => Object.entries(drafts).find(([k]) => samePage(k, path))?.[1].length ?? 0;
+  // by folder, the one with the latest page first: one 📁 per folder, not per page
+  const groups = new Map<string, typeof pages>();
+  for (const p of pages) { const d = p.path.replace(/\/[^/]*$/, ''); groups.set(d, [...(groups.get(d) ?? []), p]); }
+  const folderName = (d: string) => base && (d + '/').startsWith(base.replace(/\/?$/, '/')) ? d.slice(base.replace(/\/?$/, '/').length) || '.' : d.replace(/^\/Users\/[^/]+/, '~').split('/').slice(-2).join('/');
   return (
     <span className="pages-session pages-main">
-      <button className={'console-x' + (pending ? ' urgent' : '')} title={t('windows.pagesHint')} onClick={() => { setOpen(x => !x); SFX.click(); }}>
-        📄 {t('windows.pages')} {pending ? `· ${pending} ${t('windows.pagePending')}` : `(${pages.length})`}
+      <button className={'console-x pages-button' + (unseen ? ' urgent' : '')} title={t('windows.pagesHint')} onClick={() => { setOpen(x => !x); SFX.click(); }}>
+        📄 {unseen ? <span className="pages-unseen" title={t('windows.pagesUnseen', { n: unseen })}>●{unseen}</span> : null}{t('windows.pages')} · <span title={t('windows.pagesAnswered', { n: pages.length - pending, total: pages.length })}>{pages.length - pending}/{pages.length} ✓</span>
       </button>
-      {open && <ul ref={list} className="pages-list">{pages.map(p => {
-        const n = inDraft(p.path);
-        return <li key={p.path} className={p.answer ? 'dim' : ''}>
-          <button className="page-name" title={p.path} onClick={() => openTarget(p.path)}>{p.name}</button>
-          {updated[p.path] && <span className="dim" title={new Date(updated[p.path]).toLocaleString()}>{t('windows.pageUpdated', { when: ago(updated[p.path]) })} · </span>}
-          <span className={p.answer ? '' : 'urgent'}>{p.answer ? '✓ ' + t(p.answer.state === 'notes' ? 'windows.pageNotesSent' : 'windows.pageValidatedState') : '• ' + t('windows.pagePending')}</span>
-          {n > 0 && <span className="dim"> · {t('windows.pageDraftNotes', { n })}</span>}
-          <button className="console-x" title={t('windows.showInFinderHint')} onClick={() => revealPage(p.path)}>📁</button>
-          {!p.answer && n === 0 && <button className="console-x" title={t('windows.validatePageHint')} onClick={() => { validatePage(s.id, p.path); setOpen(false); }}>✓ {t('windows.validate')}</button>}
-          <button className="console-x" title={t('windows.removePageHint')} onClick={() => { answerPage(s.id, p.path, 'quitada'); SFX.click(); }}>✕</button>
-        </li>;
-      })}</ul>}
+      {open && <ul ref={list} className="pages-list">{[...groups].flatMap(([dir, l]) => [
+        <li key={'d:' + dir} className="pages-group">
+          <button className="page-folder" title={t('windows.openFolderHint', { path: dir })} onClick={() => openFolder(dir)}>📁 {folderName(dir)}</button>
+        </li>,
+        ...l.map(p => {
+          const n = inDraft(p.path), state = p.answer ? 'answered' : seen(p) ? 'seen' : 'new';
+          return <li key={p.path} className={'page-' + state}>
+            <span className={'page-state' + (state === 'new' ? ' urgent' : '')} title={p.answer ? t(p.answer.state === 'notes' ? 'windows.pageNotesSent' : 'windows.pageValidatedState') : t(state === 'new' ? 'windows.pageNewHint' : 'windows.pageSeenHint')}>
+              {state === 'answered' ? '✓' : state === 'new' ? '●' : '○'}
+            </span>
+            <button className="page-name" title={p.path} onClick={() => openTarget(p.path)}>{p.name}</button>
+            {updated[p.path] && <span className="dim" title={new Date(updated[p.path]).toLocaleString()}>{ago(updated[p.path])}</span>}
+            {n > 0 && <span className="dim">{t('windows.pageDraftNotes', { n })}</span>}
+            {!p.answer && n === 0 && <button className="console-x" title={t('windows.validatePageHint')} onClick={() => { validatePage(s.id, p.path); setOpen(false); }}>✓ {t('windows.validate')}</button>}
+            <button className="console-x" title={t('windows.removePageHint')} onClick={() => { answerPage(s.id, p.path, 'quitada'); SFX.click(); }}>✕</button>
+          </li>;
+        }),
+      ])}</ul>}
     </span>
   );
 }

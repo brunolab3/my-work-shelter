@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, taskWorktreeIn, handMadeWorktree, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance } from './tasks';
+import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, taskWorktreeIn, handMadeWorktree, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask } from './tasks';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -194,5 +194,13 @@ describe('taskWorktreeIn', () => {
     expect(taskWorktreeIn(list, 'ABC-9')).toBeUndefined();
     expect(taskWorktreeIn(list, 'holo-front-edge')?.branch).toBe('worktree-shelter-holo-front-edge--a1b2');
     expect(taskWorktreeIn(list, 'holo-front')).toBeUndefined();
+  });
+});
+
+describe('sessionTask', () => {
+  it('a conversation in a task worktree has its task; one in a main copy has none, whatever its folder is called', () => {
+    expect(sessionTask({ cwd: '/r/web-2', worktree: '/r/web-2/.claude/worktrees/B2BI-16709-multi-day' })).toBe('B2BI-16709');
+    expect(sessionTask({ cwd: '/r/app/.claude/worktrees/shelter-task-pages-folder--1xbg' })).toBe('task-pages-folder');
+    expect(sessionTask({ cwd: '/r/web-2' })).toBeUndefined();
   });
 });

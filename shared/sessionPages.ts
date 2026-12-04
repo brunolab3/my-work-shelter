@@ -1,7 +1,8 @@
-// Las páginas de una conversación: los planes, informes y comparaciones (HTML o Markdown del Mac) que ha enlazado el
-// habitante. El intercomunicador las lista (Dialog.tsx) para saber cuáles quedan por revisar: una página está
-// contestada cuando el Supervisor le ha mandado notas o la ha validado después de la última vez que se enlazó (si el
-// habitante la vuelve a enlazar, tras cambiarla, queda otra vez por revisar). Puro: lo usan el cliente y las pruebas.
+// Las páginas de una conversación: los planes e informes (HTML o Markdown del Mac) que ha enlazado el habitante y, en
+// una tarea, los de sus carpetas (TASK_LAYOUT). El intercomunicador las lista (Dialog.tsx) para saber cuáles quedan
+// por revisar: una página está contestada cuando el Supervisor le ha mandado notas o la ha validado después de la
+// última vez que se enlazó o cambió (si el habitante la vuelve a enlazar o la reescribe, queda otra vez por revisar).
+// Puro: lo usan el cliente y las pruebas.
 
 /** Lo que el Supervisor ha hecho con una página: mandarle notas, validarla sin notas o quitarla de la lista (vuelve si
  *  se enlaza otra vez) */
@@ -89,12 +90,21 @@ export const linksPages = (e: { type: string; text: string; question?: boolean }
 export const questionInput = (questions: { question: string; options?: { label: string; description?: string }[] }[], ts: number) =>
   ({ id: 'question', type: 'asistente' as const, ts, text: questions.map(q => [q.question, ...(q.options ?? []).map(o => o.description ?? '')].join('\n')).join('\n\n') });
 
-/** Las páginas de una conversación (lo que ha escrito el habitante o le ha llegado de otra sala), la enlazada más tarde
- *  primero, con lo que se ha hecho con cada una */
-export function sessionPages(entries: { type: string; text: string; ts: number; question?: boolean }[], answers: Record<string, PageAnswer>, base?: string): SessionPage[] {
+/** A compare (the game's in its `compares` folder, or a dweller's own `compare-*.html`): reached through the compare
+ *  flow and the push gate, never listed in 📄 */
+export const isCompare = (path: string) => /\/(compares|comparaciones)\/[^/]+$/.test(path) || /^compare[-_][^/]*\.html?$/i.test(path.split('/').pop() ?? '');
+
+/** Las páginas de una conversación (lo que ha escrito el habitante o le ha llegado de otra sala) y, en una tarea, las
+ *  de sus carpetas (`found`: ruta → cuándo se cambió, server/taskPages.ts), la más reciente primero, con lo que se ha
+ *  hecho con cada una. Sin comparaciones */
+export function sessionPages(entries: { type: string; text: string; ts: number; question?: boolean }[], answers: Record<string, PageAnswer>, base?: string, found: Record<string, number> = {}): SessionPage[] {
   const last = new Map<string, number>();
   for (const e of entries) if (linksPages(e)) for (const r of pagesInText(relativeLinks(e.text, base))) last.set(r, Math.max(last.get(r) ?? 0, e.ts));
-  return [...last].map(([path, ts]) => {
+  for (const [r, ts] of Object.entries(found)) {
+    const linked = [...last.keys()].find(k => samePage(k, r));
+    last.set(linked ?? r, Math.max(last.get(linked ?? r) ?? 0, ts));
+  }
+  return [...last].filter(([path]) => !isCompare(path)).map(([path, ts]) => {
     const key = Object.keys(answers).find(k => samePage(k, path));
     const r = key ? answers[key] : undefined;
     return { path, name: path.split('/').pop() || path, ts, ...(r && r.ts >= ts ? { answer: r } : {}) };
@@ -128,3 +138,13 @@ export const pendingPages = (l: SessionPage[]) => l.filter(p => !p.answer);
 
 /** Un enlace Markdown a una ruta que siempre se lee entero (con espacios, como «Application Support») */
 export const pageLink = (path: string, text = path.split('/').pop() || path) => `[${text.replace(/[[\]]/g, '')}](${/[\s()<>]/.test(path) ? `<${path}>` : path})`;
+
+/** Where a task's dwellers write each kind of output, inside the task worktree (`tmp/` is git-ignored and goes with the
+ *  worktree). 📄 lists `plans` and `reports` (and pages loose in `tmp/`); the rest never. A repo that tracks its own
+ *  `plans/` keeps its plans there (`plans/<KEY>…`), and a room with a plans folder keeps plans and reports in
+ *  `<folder>/<KEY>/` (archived ones in `<folder>/archivo/<KEY>/`). Compares are the game's (`.data/compares`). The map
+ *  and its reasons: docs/map.md */
+export const TASK_LAYOUT = { plans: 'tmp/plans', reports: 'tmp/reports', shots: 'tmp/shots', logs: 'tmp/logs', scratch: 'tmp/scratch' } as const;
+
+/** The answers shared by every conversation of a task (and its hologram), next to each conversation's own */
+export const taskAnswersKey = (key: string) => `task:${key}`;

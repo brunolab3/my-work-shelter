@@ -137,6 +137,7 @@ export interface CtxCleanup {
   noPlan(roomId: string, task: FinishedTask, w: InfoWorktree, key: string, plan: VerificationPlan | undefined, session: SessionSummary | undefined, skip: () => void): void;
   git(cwd: string, args: string[]): Promise<string>;              // lanza si el comando falla
   trash(paths: string[]): Promise<void>;                       // a la papelera de macOS
+  archive?(roomId: string, w: InfoWorktree): Promise<unknown>;   // its task's plans and reports, kept (server/taskPages.ts)
   removed(roomId: string, task: FinishedTask, w: InfoWorktree, loose: number): void;   // aviso al Supervisor
   /** pregunta al Supervisor (una vez) si lo quita igualmente; `quitar` lo hace, si dice que sí ('esperando': hay una
    *  conversación abierta en él, se quitará al cerrarla) */
@@ -220,6 +221,7 @@ export class TasksCleanup {
 
   /** Quita el worktree (forzando solo si el Supervisor lo ha dicho) y su rama local; lo que git no sigue, antes a la papelera */
   private async remove(room: RoomCleanup, task: FinishedTask, w: InfoWorktree, force: boolean) {
+    await this.ctx.archive?.(room.id, w).catch(() => {});
     const loose = await untracked(this.ctx.git, w.path);
     if (loose.length) await this.ctx.trash(loose);
     await this.ctx.git(room.path, ['worktree', 'remove', ...(force ? ['--force'] : []), w.path]);
