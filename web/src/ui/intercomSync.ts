@@ -100,6 +100,18 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
       tabs = [...tabs, { ...m, id, view: { type: 'session', sessionId: s.id } }];
       if (s.id === followed) active = id;
     }
+    // a closed conversation's tab goes when that same conversation is open again in this window (woken by itself: a
+    // scheduled message, a limit resume), and the tab in view moves to it; one with something typed stays
+    const awake = new Map<string, string>();
+    for (const p of tabs) { const c = p.view.type === 'session' ? sessions[p.view.sessionId]?.claudeId : undefined; if (c) awake.set(c, p.id); }
+    const resumed = (p: TabCom) => p.view.type === 'new' ? p.view.resume?.claudeId : undefined;
+    const woke = tabs.filter(p => { const c = resumed(p); return !!c && awake.has(c) && !withText(p) && !p.sessionWait; });
+    if (woke.length) {
+      touched = true;
+      const inTab = woke.find(p => p.id === active);
+      if (inTab) active = awake.get(resumed(inTab)!)!;
+      tabs = tabs.filter(p => !woke.includes(p));
+    }
     if (!touched && tabs.length === v.tabs.length && known.size === v.known.length && active === v.active) return v;
     changed = true;
     if (!tabs.length) {

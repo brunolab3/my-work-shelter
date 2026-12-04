@@ -152,3 +152,23 @@ describe('lastUsed: when a talker\'s conversations were last used', () => {
     expect(lastUsed([], [tab('p1', 's1', 'typed')])).toBe(0);
   });
 });
+
+describe('syncIntercoms: a closed conversation wakes by itself', () => {
+  const closed = (id: string, claudeId: string, draft?: string) => ({ id, view: { type: 'new' as const, resume: { claudeId, title: 'Old', modified: 1, cwd: '/x' } as any }, draft });
+
+  it('its closed tab goes and the tab in view moves to the woken session, not a second tab', () => {
+    const ana: WindowCom = { dwellerId: 'ana', tabs: [tab('p1', 's1'), closed('p2', 'c9')], active: 'p2', maximized: false, z: 5, known: ['s1'] };
+    const { next } = run([ana], byId(ses('s1', 'ana', 1, { claudeId: 'c1' }), ses('s9', 'ana', 2, { claudeId: 'c9' })), 'ana');
+    const w = next.find(v => v.dwellerId === 'ana')!;
+    expect(w.tabs.map(p => [p.id, p.view])).toEqual([['p1', { type: 'session', sessionId: 's1' }], ['n101', { type: 'session', sessionId: 's9' }]]);
+    expect(w.active).toBe('n101');
+  });
+
+  it('a closed tab with something typed stays, as its own tab', () => {
+    const ana: WindowCom = { dwellerId: 'ana', tabs: [closed('p2', 'c9', 'half-typed')], active: 'p2', maximized: false, z: 5, known: [] };
+    const { next } = run([ana], byId(ses('s9', 'ana', 2, { claudeId: 'c9' })), 'ana');
+    const w = next.find(v => v.dwellerId === 'ana')!;
+    expect(w.tabs.map(p => p.id)).toEqual(['p2', 'n101']);
+    expect(w.tabs[0].draft).toBe('half-typed');
+  });
+});
