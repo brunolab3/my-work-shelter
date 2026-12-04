@@ -178,7 +178,9 @@ export function evaluate(ladder: Ladder, l: Ledger, now: number): CareerState {
     if (q.levels) {
       // the awards that count: those it lists, and any whose requirement is this one (old medals name only that)
       const awards = new Set(ladder.trophies.filter(x => x.kind === 'awards' && (q.trophies.includes(x.id) || x.requirement === q.id)).map(x => x.id));
-      const medals = accepted.filter(m => (m.award ? awards.has(m.award) : m.requirement === q.id));
+      // a medal whose award the file no longer has counts by its requirement, not silently out of every vertical
+      const known = new Set(ladder.trophies.map(x => x.id));
+      const medals = accepted.filter(m => (m.award && known.has(m.award) ? awards.has(m.award) : m.requirement === q.id));
       const won: { id: string; at: number }[] = [];
       let partial = 0;   // measured trophies on their way fill the cup a little, without counting as awards yet
       for (const id of q.trophies) {

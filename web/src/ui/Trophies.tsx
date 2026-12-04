@@ -117,7 +117,7 @@ export function Trophies({ goBack }: { goBack: () => void }) {
   const won = (c?.verticals ?? []).filter(x => x.met).length;
   const ready = c?.steps.find(s => s.step.id === c.ready);
   return (
-    <Device label={`${t('panels.planning')} · ${t('trophies.title')}${data?.demo ? ' · DEMO' : ''}`} width={84} height onClose={goBack}>
+    <Device label={`${t('panels.planning')} · ${t('trophies.title')}${data?.demo ? ' · DEMO' : ''}`} width={84} height kind="trophy-panel" onClose={goBack}>
       <p className="voice">{t('trophies.intro')}</p>
       {data?.demo && <p className="dim">{t('worklog.demo')}</p>}
       {error && <p className="notice-console">{error}</p>}
@@ -137,12 +137,14 @@ export function Trophies({ goBack }: { goBack: () => void }) {
         <h3 className="trophies-section">{t('trophies.medals')}</h3>
         <p className="dim">{t('trophies.medalsIntro')}</p>
         {entering && <EnterMedal awards={byHand} done={() => { setEntering(false); load(); }} cancel={() => setEntering(false)} />}
-        <ul className="medals rug">{medals.map(m => (
-          <li key={m.id} className={m.state + (m.state === 'proposed' && proposed[mi]?.id === m.id ? ' sel' : '')}>
-            <span>{m.state === 'accepted' ? '🏅' : '○'}</span>
-            <b>{m.award ? fileText(byId.get(m.award)?.rule.name) || m.award : m.requirement}</b> <span>{m.text}</span>
+        {/* one line per medal, like the trophies above: the text cut short (its full one in the title), two links and a count of the rest */}
+        <ul className="trophies medals">{medals.map(m => (
+          <li key={m.id} className={'medal ' + m.state + (m.state === 'proposed' && proposed[mi]?.id === m.id ? ' sel' : '')} title={m.text}>
+            <span className="trophy-icon">{m.state === 'accepted' ? '🏅' : '○'}</span>
+            <b>{m.award ? fileText(byId.get(m.award)?.rule.name) || m.award : m.requirement}</b>
+            <span className="medal-text">{m.text}</span>
             {m.source && <span className="dim">{t(`trophies.source.${m.source}`)}{m.date ? ' · ' + day(m.date) : ''}</span>}
-            <span className="trophy-done">{m.evidence.map((x, k) => /^https?:/.test(x) ? <a key={k} onClick={() => openLink(x)}>{x.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)}</a> : <span key={k} className="dim">{x} </span>)}</span>
+            <span className="trophy-done">{m.evidence.slice(0, 2).map((x, k) => /^https?:/.test(x) ? <a key={k} onClick={() => openLink(x)}>{x.replace(/^https?:\/\/(www\.)?/, '').slice(0, 30)}</a> : <span key={k} className="dim">{x.slice(0, 30)} </span>)}{m.evidence.length > 2 && <span className="dim">+{m.evidence.length - 2}</span>}</span>
             {m.state === 'proposed' ? <span className="medal-buttons"><button onClick={() => decide(m, true)}>{t('trophies.medal.accept')}</button><button onClick={() => decide(m, false)}>{t('trophies.medal.dismiss')}</button></span>
               : <span className="dim">{t('trophies.medal.accepted')} {m.decidedAt ? day(m.decidedAt) : ''}</span>}
           </li>))}</ul>

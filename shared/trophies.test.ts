@@ -150,6 +150,20 @@ describe('medals', () => {
     l.medals.old = { id: 'old', requirement: 'voice', text: 'before awards', evidence: ['x'], state: 'accepted', proposedAt: NOW, decidedAt: NOW + 40 };
     expect(trophyState(l, rule, NOW + 40).earnedAt).toBe(NOW + 40);
   });
+
+  it('an accepted medal whose award the file no longer has counts by its requirement', () => {
+    const file = parseLadder(JSON.stringify({
+      trophies: [{ id: 'challenge', kind: 'awards', requirement: 'voice', n: 2 }],
+      steps: [{ id: 'S', requirements: [{ id: 'voice', text: 'Speaks up', evidence: 'asked a teammate to question a task', trophies: ['challenge'] }] }],
+    })).ladder;
+    const l = emptyLedger(), awards = awardsOf(file), by = { by: 'dweller' as const };
+    const m = proposeMedal(l, { award: 'challenge', source: 'digest', text: 'Asked Ana to challenge the spec', evidence: ['conversation abc'] }, awards, NOW, by);
+    if (!m.ok) throw new Error('not proposed');
+    decideMedal(l, m.medal.id, true, NOW + 10);
+    l.medals.gone = { id: 'gone', award: 'removed', requirement: 'voice', text: 'Ran a risk review', evidence: ['x'], state: 'accepted', proposedAt: NOW, decidedAt: NOW + 20 };
+    const v = evaluate(file, l, NOW + 20).verticals.find(x => x.req.id === 'voice');
+    expect(v).toMatchObject({ count: 2, level: 'gold' });
+  });
 });
 
 describe('award sources', () => {

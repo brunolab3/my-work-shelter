@@ -127,7 +127,7 @@ try {
   check(/Primer merge|First merge/.test(await pg.textContent('.trophy:not(.vertical).earned').catch(() => '')), 'first merge shows as earned');
   check(/(Entrega|Delivers)/.test(await pg.textContent('.trophy.vertical.bronze').catch(() => '')) && /(bronce|bronze)/.test(await pg.textContent('.trophy.vertical.bronze .level-trophy')), 'and it wins «delivers» its bronze, in its colour');
   check((await pg.$$('.rung ul li')).length === 8, 'every requirement under its step');
-  check((await pg.$$('.medals.rug li.proposed')).length === 1, 'the proposed medal on the carpet under the trophies, waiting for the Overseer');
+  check((await pg.$$('.medals li.medal.proposed')).length === 1, 'the proposed medal in the list under the trophies, waiting for the Overseer');
   check((await pg.$$('.trophy-medals .medalla')).length === 0, 'its trophy has no medal yet');
   await pg.keyboard.press('KeyA');
   check(await until(async () => (await pg.$$('.medals li.accepted')).length === 1), 'A accepts it');

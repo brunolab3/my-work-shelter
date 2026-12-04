@@ -995,10 +995,12 @@ span.vt-list-mark { cursor: default; }
 .medals li { display: flex; gap: .6em; align-items: center; flex-wrap: wrap; padding: .25em .4em; font-size: .9em; border-left: 3px solid transparent; }
 .medals li.proposed { border-left-color: var(--amber); }
 .medals li.sel { background: rgba(255,179,71,.1); }
-.medals li b { color: var(--amber); }
-/* the medals as a carpet hanging under the trophies: a red cloth with one tile per medal */
-.medals.rug { display: flex; flex-wrap: wrap; gap: .4em; padding: .5em; background: repeating-linear-gradient(45deg, #5a1414 0 6px, #4c1010 6px 12px); border: 1px solid #7a2a2a; border-top: 3px solid #8a6a2a; }
-.medals.rug li { flex: 1 1 18em; max-width: 26em; background: rgba(0,0,0,.35); border-left-width: 3px; }
+.medals li b { color: var(--amber); white-space: nowrap; }
+.medals li { flex-wrap: nowrap; }
+.medals .medal-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* one line; the full text in the row's title */
+.medals .trophy-done, .medals .medal-buttons, .medals .dim { white-space: nowrap; }
+/* the trophies panel scrolls when its lists outgrow the screen (the screen clips what does not fit) */
+.trophy-panel .screen-console { overflow-y: auto; }
 /* a vertical trophy's level, by its colour */
 .level-trophy { padding: 0 .5em; border: 1px solid currentColor; border-radius: .6em; font-size: .85em; }
 .level-trophy.none { color: var(--phosphor-dim); }
