@@ -23,7 +23,8 @@ It is designed as a local application for a single person on their Mac:
 
 - **Read-only outwards**, with one exception list. The only external writes are: Linear, from the Planning dweller's
   conversation with the official MCP; git push, pull and fetch from the git client, only with the Overseer's button
-  (and a dweller's own `git push`, which goes through the permission dialog and the pre-flight gate); a dweller's own
+  (and a dweller's own `git push`, which goes through the permission dialog and the pre-flight gate; a dweller's
+  `gh pr merge` is always denied: merging a PR is the Overseer's, in GitHub, `mergeGate` in `server/sessions.ts`); a dweller's own
   post on a PR (`gh pr review`, `gh pr comment`, `gh api` writes to a PR's reviews or comments, GraphQL mutations), which
   always asks the Overseer first, in every permission mode (`reviewGate` in `server/sessions.ts`; the Review room's
   dwellers draft reviews, never publish them by themselves; the game itself only reads, plus `git fetch` of the PRs to
