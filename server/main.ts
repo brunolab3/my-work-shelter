@@ -652,7 +652,7 @@ setInterval(() => { prReviews.poll().catch(err => console.error('Revisiones de P
 const roomRepoById = (id: string) => { const s = store.state.rooms.find(x => x.id === id); return s?.path ? roomRepo(s.path) : Promise.resolve(undefined); };
 const ciFailures = new CIFailures(DATA, {
   connection: connectionGitHub,
-  query: async token => JSON.parse(await (await import('./git.ts')).gh(['api', 'graphql', '-f', 'query=' + CI_QUERY], token)),
+  query: async token => (await import('./git.ts')).graphQLPRs(CI_QUERY, token),
   log: async (repo, run, token) => (await import('./git.ts')).gh(['run', 'view', String(run), '-R', repo, '--log-failed'], token, 30_000),
   blockers: async prs => blockersBetween(prs, prBlockers.all(), await tasksOrder(plans.all(), roomRepoById)),
   rooms: repoRooms,

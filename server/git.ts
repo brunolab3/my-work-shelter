@@ -12,7 +12,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { openInEditor } from './open.ts';
 import { gitEnvironment } from './gitEnv.ts';
-import { reviewOf, awaitingAuthor, type PRBoard } from '../shared/board.ts';
+import { reviewOf, type PRBoard } from '../shared/board.ts';
+import { awaitingOf, refreshThreads } from './prThreads.ts';
 import type { ReviewLedger } from '../shared/reviewCount.ts';
 import { dependenciesInText } from '../shared/deploy.ts';
 import { t } from '../shared/language.ts';
@@ -251,7 +252,7 @@ export const QUERY = `query {
   mine: search(query: "is:open is:pr author:@me archived:false sort:updated-desc", type: ISSUE, first: 12) { issueCount nodes { ...pr } }
   toReview: search(query: "is:open is:pr review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 12) { issueCount nodes { ...pr } }
 }
-fragment pr on PullRequest { number title url isDraft updatedAt reviewDecision author { login } reviewThreads(first: 100) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } } repository { nameWithOwner } }`;
+fragment pr on PullRequest { number title url isDraft updatedAt reviewDecision id state repository { nameWithOwner } }`;
 
 export function gh(args: string[], token?: string, timeout = 20_000, cwd?: string): Promise<string> {
   const bin = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
@@ -286,7 +287,7 @@ export function githubDemo(): DataGitHub {
 // Parses QUERY's response: its aliases `mine` and `toReview` are the keys read here
 export function githubOfGraphQL(j: any): DataGitHub {
   const v = j.data.viewer, cal = v.contributionsCollection.contributionCalendar;
-  const pr = (n: any): PR => ({ number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', draft: !!n.isDraft, updated: Date.parse(n.updatedAt), review: reviewOf(n.reviewDecision, awaitingAuthor(n)) });
+  const pr = (n: any): PR => ({ number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', draft: !!n.isDraft, updated: Date.parse(n.updatedAt), review: reviewOf(n.reviewDecision, awaitingOf(n.id)) });
   return {
     source: 'github', user: v.login, name: v.name ?? undefined, total: cal.totalContributions, ts: Date.now(),
     days: cal.weeks.flatMap((w: any) => w.contributionDays.map((d: any) => ({ date: d.date, n: d.contributionCount, level: LEVEL[d.contributionLevel] ?? 0 }))),
@@ -304,7 +305,7 @@ export function github(paths: string[], force = false, connection: { real: boole
   asking = (async () => {
     cacheOf = from;
     try {
-      cache = githubOfGraphQL(JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + QUERY], connection.token)));
+      cache = githubOfGraphQL(await graphQLPRs(QUERY, connection.token));
     } catch (err) {
       cache = { ...(await localContributions(paths)), error: t('server.git.withoutGitHub', { error: String((err as Error).message).split('\n')[0].slice(0, 160) }), ts: Date.now() };
     }
@@ -319,7 +320,7 @@ export function github(paths: string[], force = false, connection: { real: boole
 // tareas de demoPanelJira().
 const SEARCH_PRS = (q: string, n: number) => `query {
   prs: search(query: "${q}", type: ISSUE, first: ${n}) { nodes { ... on PullRequest {
-    number title body url isDraft state updatedAt mergedAt reviewDecision author { login } reviewThreads(first: 100) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } } mergeable additions deletions changedFiles headRefName headRefOid baseRefName repository { nameWithOwner }
+    number title body url isDraft state updatedAt mergedAt reviewDecision id mergeable additions deletions changedFiles headRefName headRefOid baseRefName repository { nameWithOwner }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }
 }`;
 const QUERY_PRS = (since: string) => SEARCH_PRS(`is:pr author:@me archived:false updated:>=${since} sort:updated-desc`, 60);
@@ -327,7 +328,7 @@ export function prsOfGitHub(j: any): PRBoard[] {
   return (j?.data?.prs?.nodes ?? []).filter((n: any) => n?.number).map((n: any): PRBoard => ({
     number: n.number, title: n.title, url: n.url, repo: n.repository?.nameWithOwner ?? '', branch: n.headRefName ?? '',
     state: n.state === 'MERGED' ? 'merged' : n.state === 'CLOSED' ? 'closed' : n.isDraft ? 'draft' : 'open',
-    review: reviewOf(n.reviewDecision, awaitingAuthor(n)), checks: n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? undefined, updated: Date.parse(n.updatedAt),
+    review: reviewOf(n.reviewDecision, awaitingOf(n.id)), checks: n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? undefined, updated: Date.parse(n.updatedAt),
     ...(n.mergedAt ? { mergedAt: Date.parse(n.mergedAt) } : {}),
     conflicts: n.mergeable === 'CONFLICTING' ? true : n.mergeable === 'MERGEABLE' ? false : undefined,
     ...(typeof n.additions === 'number' && typeof n.deletions === 'number' ? { additions: n.additions, deletions: n.deletions, changedFiles: n.changedFiles ?? undefined } : {}),
@@ -353,11 +354,19 @@ const DEMO_SIZES: Record<number, Pick<PRBoard, 'additions' | 'deletions' | 'chan
   42: { additions: 86, deletions: 12, changedFiles: 4 }, 51: { additions: 240, deletions: 35, changedFiles: 7 }, 17: { additions: 132, deletions: 48, changedFiles: 5 },
   18: { additions: 4210, deletions: 1873, changedFiles: 96 }, 39: { additions: 410, deletions: 160, changedFiles: 12 }, 9: { additions: 18, deletions: 18, changedFiles: 1 },
 }
+/** One GraphQL request through gh (the token, when there is one) */
+export const graphQL = (query: string, token?: string): Promise<any> => gh(['api', 'graphql', '-f', 'query=' + query], token).then(out => JSON.parse(out));
+/** A PR search, with the threads still waiting on their authors read for it (server/prThreads.ts) */
+export async function graphQLPRs(query: string, token?: string): Promise<any> {
+  const json = await graphQL(query, token);
+  await refreshThreads(json, q => graphQL(q, token));
+  return json;
+}
 export async function prsBoard(connection: { real: boolean; off?: boolean; token?: string }): Promise<{ prs: PRBoard[]; demo?: boolean; error?: string }> {
   if (connection.off) return { prs: [], error: t('server.git.connectGitHub') };
   if (!connection.real) return { prs: demoPRsBoard(), demo: true, error: t('server.git.demoPRs') };
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
-  try { return { prs: prsOfGitHub(JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + QUERY_PRS(since)], connection.token))) }; }
+  try { return { prs: prsOfGitHub(await graphQLPRs(QUERY_PRS(since), connection.token)) }; }
   catch (err) { return { prs: [], error: t('server.git.couldNotReadPRs', { error: String((err as Error).message).split('\n')[0].slice(0, 160) }) }; }
 }
 
@@ -366,7 +375,7 @@ const OPEN_QUERY = SEARCH_PRS('is:pr is:open author:@me archived:false sort:upda
 export async function prsOpen(connection: { real: boolean; off?: boolean; token?: string }): Promise<{ prs: PRBoard[]; demo?: boolean }> {
   if (connection.off) return { prs: [] };
   if (!connection.real) return { prs: demoPRsBoard().filter(p => p.state === 'open' || p.state === 'draft'), demo: true };
-  return { prs: prsOfGitHub(JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + OPEN_QUERY], connection.token))) };
+  return { prs: prsOfGitHub(await graphQLPRs(OPEN_QUERY, connection.token)) };
 }
 
 /** Your PRs that name a task (title or description), merged or not and of any age: the pre-flight of a task that
@@ -374,7 +383,7 @@ export async function prsOpen(connection: { real: boolean; off?: boolean; token?
 export async function prsOfTask(connection: { real: boolean; off?: boolean; token?: string }, key: string): Promise<PRBoard[]> {
   const K = key.toUpperCase();
   if (connection.off || !connection.real || !/^[A-Z][A-Z0-9]+-\d+$/.test(K)) return [];
-  return prsOfGitHub(JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + SEARCH_PRS(`is:pr author:@me archived:false \\"${K}\\" in:title,body sort:updated-desc`, 30)], connection.token)));
+  return prsOfGitHub(await graphQLPRs(SEARCH_PRS(`is:pr author:@me archived:false \\"${K}\\" in:title,body sort:updated-desc`, 30), connection.token));
 }
 
 /** La matriz del último año con tus commits en los repos del refugio (por tu user.email de git). */

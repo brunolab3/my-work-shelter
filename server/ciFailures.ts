@@ -10,7 +10,8 @@
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { SessionSummary } from '../shared/protocol.ts';
-import { reviewOf, awaitingAuthor, type PRBoard } from '../shared/board.ts';
+import { reviewOf, type PRBoard } from '../shared/board.ts';
+import { awaitingOf } from './prThreads.ts';
 import { dependenciesInText, pRKey, refPR, type Blocker } from '../shared/deploy.ts';
 import { t } from '../shared/language.ts';
 import type { CICheck } from '../shared/preflight.ts';
@@ -22,7 +23,7 @@ export interface PRWithCI extends PRBoard { failures: FailedCheck[]; all: CIChec
 
 export const CI_QUERY = `query {
   prs: search(query: "is:pr is:open author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) { nodes { ... on PullRequest {
-    number title body url isDraft state updatedAt reviewDecision author { login } reviewThreads(first: 100) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } } headRefName headRefOid baseRefName repository { nameWithOwner }
+    number title body url isDraft state updatedAt reviewDecision id headRefName headRefOid baseRefName repository { nameWithOwner }
     commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 60) { nodes {
       __typename
       ... on CheckRun { name conclusion detailsUrl checkSuite { workflowRun { databaseId } } }
@@ -62,7 +63,7 @@ export function ciOfGitHub(j: any): PRWithCI[] {
     const repo = n.repository?.nameWithOwner ?? '';
     return {
       number: n.number, title: n.title ?? '', url: n.url ?? '', repo, branch: n.headRefName ?? '',
-      state: n.isDraft ? 'draft' : 'open', review: reviewOf(n.reviewDecision, awaitingAuthor(n)),
+      state: n.isDraft ? 'draft' : 'open', review: reviewOf(n.reviewDecision, awaitingOf(n.id)),
       checks: commit?.statusCheckRollup?.state ?? undefined, updated: Date.parse(n.updatedAt ?? '') || 0,
       base: n.baseRefName ?? undefined, head: n.headRefOid ?? commit?.oid ?? undefined,
       dependencies: dependenciesInText(`${n.title ?? ''}\n${n.body ?? ''}`, repo), failures, all,

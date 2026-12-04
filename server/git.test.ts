@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as G from './git.ts';
+import { refreshThreads } from './prThreads.ts';
 import { readDiff, assemblePatch, chunksAccepts, lanes, changeInLine, inParallel } from '../web/src/ui/git/diff.ts';
 import { streaks } from '../shared/contributions.ts';
 
@@ -157,12 +158,18 @@ describe("Vault's GitHub query", () => {
 describe('PR del tablero de Logística', () => {
   it('estado, revisión, CI y rama de cada PR; sin GitHub, DEMO que cruza con las tareas de demo de Jira', async () => {
     const node = (number: number, state: string, isDraft: boolean, extra: any = {}) => ({ number, title: 'PR ' + number, url: 'https://github.com/o/r/pull/' + number, isDraft, state, updatedAt: '2026-11-08T10:00:00Z', reviewDecision: null, headRefName: 'ABC-' + number, repository: { nameWithOwner: 'o/r' }, commits: { nodes: [] }, ...extra });
-    const prs = G.prsOfGitHub({ data: { prs: { nodes: [
-      node(1, 'OPEN', false, { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', additions: 10, deletions: 2, changedFiles: 1, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } }),
-      node(2, 'OPEN', true, { mergeable: 'CONFLICTING' }), node(3, 'MERGED', false, { mergeable: 'UNKNOWN' }), node(4, 'CLOSED', false), {},
-      node(5, 'OPEN', false, { author: { login: 'me' }, reviewDecision: '', reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'rev' } }] } }, { isResolved: true }] } }),
-      node(6, 'OPEN', false, { author: { login: 'me' }, reviewDecision: '', reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'rev' } }, { author: { login: 'me' } }] } }] } }),
-    ] } } });
+    // the threads come from the cache (server/prThreads.ts), read with the search as the sweep does: 5 has one still waiting on its author, 6 has it answered
+    const json = { data: { prs: { nodes: [
+      { ...node(1, 'OPEN', false, { reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', additions: 10, deletions: 2, changedFiles: 1, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } }), id: 'PR1' },
+      { ...node(2, 'OPEN', true, { mergeable: 'CONFLICTING' }), id: 'PR2' }, { ...node(3, 'MERGED', false, { mergeable: 'UNKNOWN' }), id: 'PR3' }, { ...node(4, 'CLOSED', false), id: 'PR4' }, {},
+      { ...node(5, 'OPEN', false, { reviewDecision: '' }), id: 'PR5' },
+      { ...node(6, 'OPEN', false, { reviewDecision: '' }), id: 'PR6' },
+    ] } } };
+    await refreshThreads(json, async () => ({ data: { nodes: [
+      { id: 'PR5', author: { login: 'me' }, reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'rev' } }] } }, { isResolved: true }] } },
+      { id: 'PR6', author: { login: 'me' }, reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: [{ author: { login: 'rev' } }, { author: { login: 'me' } }] } }] } },
+    ] } }));
+    const prs = G.prsOfGitHub(json);
     expect(prs.map(p => [p.number, p.state, p.review, p.checks, p.branch, p.conflicts])).toEqual([
       [1, 'open', 'APPROVED', 'SUCCESS', 'ABC-1', false], [2, 'draft', undefined, undefined, 'ABC-2', true], [3, 'merged', undefined, undefined, 'ABC-3', undefined], [4, 'closed', undefined, undefined, 'ABC-4', undefined],
       [5, 'open', 'CHANGES_REQUESTED', undefined, 'ABC-5', undefined],
