@@ -5,6 +5,7 @@
 // sus cambios sin commitear y cuántos commits tiene y le faltan respecto a la cabeza de su PR en GitHub (sin `fetch`:
 // si esa cabeza no está en el repo local, faltan commits remotos).
 import path from 'node:path';
+import { unhandled } from '../shared/compareReview.ts';
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import type { PRBoard } from '../shared/board.ts';
@@ -191,7 +192,7 @@ export class PageReviews {
       try {
         const j = JSON.parse(await fs.readFile(path.join(this.folder, n), 'utf8'));
         if (!Array.isArray(j?.parts) || !existsSync(file)) return;
-        out.push({ file, ts: Number(j.ts) || 0, answer: this.answers[file],
+        out.push({ file, ts: Number(j.ts) || 0, answer: this.answers[file], ...j.review?.state ? { review: { state: j.review.state, unhandled: unhandled(j.review) } } : {},
           parts: j.parts.filter((x: any) => x && typeof x.worktree === 'string').map((x: any) => ({ worktree: path.resolve(x.worktree), branch: String(x.branch ?? ''), head: String(x.head ?? ''), base: x.base ? String(x.base) : undefined })) });
       } catch {}
     }));

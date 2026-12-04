@@ -1,0 +1,225 @@
+// The AI review of a compare page, on demand: «🔍 Review» on the page starts a fresh Claude Code conversation (the
+// player's own account, like every dweller; Sonnet at medium effort) that sees only the change and its Jira task, never
+// the dweller's conversation. Each repo room has one reviewer: a worktree of its repo in the Review room's folder,
+// detached at the head under review, shown there as a hologram with that room dweller's look (the repo rooms never see
+// it: `hideWorktreesUnder`). It takes one review at a time, the rest wait queued, and every review is a new
+// conversation (the previous one closes). Read-only: its only way out is `report_findings`, which writes up to
+// MAX_FINDINGS findings into the page's sidecar (server/compare.ts); server/page/notes.js draws them on the lines. When
+// an earlier review's head is an ancestor, only the new commits are reviewed. Advisory: the push gate never waits for it
+// (shared/compareReview.ts).
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
+import { COMPARES_FOLDER, readSidecar, writeSidecar, sidecarOf } from './compare.ts';
+import { MCP } from './mcpServers.ts';
+import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview } from '../shared/compareReview.ts';
+import { worktreeTask } from '../shared/tasks.ts';
+import { t } from '../shared/language.ts';
+
+export const REVIEWER_MODEL = 'sonnet', REVIEWER_EFFORT = 'medium';
+/** What a reviewer conversation may use: reading the worktree and git's read commands, the code-review skill (and its
+ *  helpers) and its report. Everything else is denied without asking */
+export const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Skill', 'Agent', 'Task', 'TodoWrite',
+  'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git status:*)', 'Bash(git blame:*)', `mcp__${MCP.compareReviewer}__report_findings`];
+
+/** A repo room's reviewer: its worktree, who it looks like, and the page it reviews now */
+export interface Reviewer { roomId: string; folder: string; author?: string; repo: string; file?: string; sessionId?: string }
+
+export interface CtxCompareReview {
+  root(): string;                                      // the Review room's folder
+  git(cwd: string, args: string[]): Promise<string>;   // throws if the command fails
+  /** the repo room that holds a worktree, and its dweller (whose look the hologram takes) */
+  roomOf(worktree: string): { id: string; author?: string } | undefined;
+  rooms(): string[];                                   // the repo rooms' ids
+  jira(key: string): Promise<{ title?: string; description?: string } | undefined>;
+  /** a new reviewer conversation for `file` in the reviewer's folder, closing `previous` first: its session id */
+  start(r: Reviewer, file: string, prompt: string, previous?: string): Promise<string>;
+  changed(): void;                                     // the Review room's holograms
+  done(file: string, branch: string, findings: number): void;   // a review handed in its findings: told to the Overseer
+}
+
+const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWith(path.resolve(dir) + path.sep);
+const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 300);
+
+export class CompareReviewer {
+  private reviewers: Record<string, Reviewer> = {};   // by repo room
+  private queue: Record<string, string[]> = {};       // compare pages waiting, by repo room, in order
+  private active = new Set<string>();                 // rooms whose reviewer is reviewing now
+  private file: string;
+  constructor(dir: string, private ctx: CtxCompareReview, private folder = COMPARES_FOLDER) {
+    this.file = path.join(dir, 'compare-reviews.json');
+    try {
+      if (existsSync(this.file)) {
+        const j = JSON.parse(readFileSync(this.file, 'utf8'));
+        if (j?.reviewers && typeof j.reviewers === 'object') this.reviewers = j.reviewers;
+        if (j?.queue && typeof j.queue === 'object') this.queue = j.queue;
+      }
+    } catch {}
+  }
+  private save() { const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify({ reviewers: this.reviewers, queue: this.queue }), { mode: 0o600 }); renameSync(tmp, this.file); }
+
+  /** The holograms of the Review room: one per repo room with a reviewer worktree */
+  list(): Reviewer[] { return Object.values(this.reviewers).filter(r => existsSync(r.folder)); }
+  /** Only compare pages of the game's folder, with their sidecar */
+  private page(p: unknown): string | undefined {
+    const f = path.resolve(String(p ?? ''));
+    return path.dirname(f) === path.resolve(this.folder) && f.endsWith('.html') && existsSync(sidecarOf(f)) ? f : undefined;
+  }
+
+  /** What the page shows: whether it can be reviewed (a worktree of a repo room), its review and its place in the queue */
+  async state(p: unknown): Promise<{ reviewable: boolean; review?: CompareReview; ahead?: number } | null> {
+    const f = this.page(p); if (!f) return null;
+    const s = await readSidecar(f); const part = s?.parts[0];
+    const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
+    const ahead = room ? (this.queue[room.id] ?? []).indexOf(f) : -1;
+    return { reviewable: !!room, review: s?.review, ...ahead >= 0 ? { ahead: ahead + (this.active.has(room!.id) ? 1 : 0) } : {} };
+  }
+
+  /** «🔍 Review»: queued for its room's reviewer, at the page's head */
+  async start(p: unknown): Promise<CompareReview> {
+    const f = this.page(p); if (!f) throw new Error(t('reviewer.notACompare'));
+    const s = await readSidecar(f); const part = s?.parts[0];
+    const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
+    if (!s || !part || !room) throw new Error(t('reviewer.notReviewable'));
+    if (s.review?.state === 'reviewing' || s.review?.state === 'queued') return s.review;
+    const review: CompareReview = { ...s.review ?? { from: '', anchor: part.head, findings: [] }, state: 'queued', head: part.head, startedAt: Date.now(), error: undefined, finishedAt: undefined, sessionId: undefined };
+    await this.write(f, review);
+    const q = this.queue[room.id] ??= [];
+    if (!q.includes(f)) { q.push(f); this.save(); }
+    void this.pump(room.id);
+    return review;
+  }
+
+  /** The next page of a room's queue, if its reviewer is free */
+  async pump(roomId?: string) {
+    for (const id of roomId ? [roomId] : Object.keys(this.queue)) {
+      const q = this.queue[id];
+      if (!q?.length || this.active.has(id)) continue;
+      const f = q.shift()!;
+      if (!q.length) delete this.queue[id];
+      this.active.add(id); this.save();
+      const ok = await this.run(id, f).catch(async e => {
+        const s = await readSidecar(f);
+        if (s?.review) await this.write(f, { ...s.review, state: 'failed', error: firstLine(e), finishedAt: Date.now() });
+        return false;
+      });
+      if (!ok) { this.active.delete(id); void this.pump(id); }
+    }
+  }
+
+  /** Reviews `f` with the room's reviewer: its worktree at the page's head and a new conversation. False if it didn't start */
+  private async run(roomId: string, f: string): Promise<boolean> {
+    const s = await readSidecar(f); const part = s?.parts[0];
+    const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
+    if (!s || !part || room?.id !== roomId || s.review?.state !== 'queued') return false;
+    const { worktree, branch, base, head } = part;   // the page's head now: it may have been made again while queued
+    const repo = path.basename((await this.ctx.git(worktree, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => worktree)).trim().replace(/\/\.git$/, ''));
+    const folder = this.reviewers[roomId]?.folder ?? path.join(this.ctx.root(), 'reviewer-' + roomId.replace(/[^\w.-]+/g, '-'));
+    if (!inside(this.ctx.root(), folder)) throw new Error(t('reviewer.notReviewable'));
+    if (existsSync(folder)) await this.ctx.git(folder, ['checkout', '--detach', '--force', head]);
+    else { await this.ctx.git(worktree, ['worktree', 'prune']).catch(() => ''); await this.ctx.git(worktree, ['worktree', 'add', '--detach', folder, head]); }
+    const mergeBase = (await this.ctx.git(folder, ['merge-base', base, head]).catch(() => base)).trim() || base;
+    const reviewed = s.review.reviewed;
+    const after = !!reviewed && await this.ctx.git(folder, ['merge-base', '--is-ancestor', reviewed, head]).then(() => true, () => false);
+    const { from, incremental } = reviewFrom(reviewed, mergeBase, head, after);
+    const key = worktreeTask({ path: worktree, branch });
+    const task = key ? await this.ctx.jira(key).catch(() => undefined) : undefined;
+    const r: Reviewer = { ...this.reviewers[roomId], roomId, folder, author: room.author, repo, file: f };
+    this.reviewers[roomId] = r; this.save(); this.ctx.changed();
+    const prompt = t('reviewer.prompt', {
+      repo, branch, from: from.slice(0, 12), head: head.slice(0, 12), max: MAX_FINDINGS,
+      scope: t(incremental ? 'reviewer.scopeNew' : 'reviewer.scopeAll'),
+      uncommitted: part.uncommitted ? t('reviewer.uncommittedLeftOut') : '',
+      task: task?.title ? t('reviewer.task', { key: key!, title: task.title, description: (task.description ?? '').slice(0, 6000) || '—' }) : '',
+    });
+    // findings of earlier reviews stay when only the new commits are reviewed (they already follow the head)
+    const review: CompareReview = { state: 'reviewing', head, from, anchor: head, reviewed, startedAt: Date.now(), findings: incremental ? s.review.findings : [] };
+    await this.write(f, review);
+    const id = await this.ctx.start(r, f, prompt, r.sessionId);
+    r.sessionId = id; this.save();
+    await this.write(f, { ...review, sessionId: id });
+    return true;
+  }
+
+  /** After a restart: a review that was running lost its conversation and failed; the queues go on */
+  async resume() {
+    for (const r of Object.values(this.reviewers)) {
+      const s = r.file ? await readSidecar(r.file).catch(() => undefined) : undefined;
+      if (r.file && s?.review?.state === 'reviewing') await this.write(r.file, { ...s.review, state: 'failed', error: t('reviewer.interrupted'), finishedAt: Date.now() });
+    }
+    for (const [id, q] of Object.entries(this.queue)) {
+      const still = (await Promise.all(q.map(async f => ((await readSidecar(f).catch(() => undefined))?.review?.state === 'queued' ? f : '')))).filter(Boolean);
+      if (still.length) this.queue[id] = still; else delete this.queue[id];
+    }
+    this.save();
+    void this.pump();
+  }
+
+  /** The reviewer's report (its MCP tool): only from the conversation reviewing that page now */
+  async report(f: string, sessionId: string, findings: unknown): Promise<string> {
+    const s = await readSidecar(f);
+    if (!s?.review || s.review.sessionId !== sessionId || s.review.state !== 'reviewing') return t('reviewer.reportNotExpected');
+    const stamp = Date.now().toString(36);
+    const found = cleanFindings(findings, i => `${stamp}-${i}`);
+    await this.write(f, { ...s.review, state: 'done', reviewed: s.review.head, finishedAt: Date.now(), findings: [...s.review.findings, ...found] });
+    this.ctx.done(f, s.parts[0]?.branch ?? '', found.length);
+    return t('reviewer.reportSaved', { n: found.length });
+  }
+
+  /** A reviewer conversation finished its turn (or closed): a review still running without a report failed, and the
+   *  room's reviewer takes the next page */
+  async ended(sessionId: string, error?: string) {
+    const r = Object.values(this.reviewers).find(x => x.sessionId === sessionId); if (!r) return;
+    const s = r.file ? await readSidecar(r.file) : undefined;
+    if (r.file && s?.review?.state === 'reviewing' && s.review.sessionId === sessionId)
+      await this.write(r.file, { ...s.review, state: 'failed', error: error?.slice(0, 300) || t('reviewer.endedWithoutReport'), finishedAt: Date.now() });
+    if (this.active.delete(r.roomId)) void this.pump(r.roomId);
+  }
+  isReviewer(sessionId: string) { return Object.values(this.reviewers).some(x => x.sessionId === sessionId); }
+
+  /** The Overseer dismissed a finding (or brought it back), or used it (as a note or sent to the dweller) */
+  async mark(p: unknown, id: unknown, how: unknown): Promise<CompareReview | undefined> {
+    const f = this.page(p); if (!f || (how !== 'dismissed' && how !== 'used' && how !== 'restored')) return undefined;
+    const s = await readSidecar(f); if (!s?.review) return undefined;
+    const findings = s.review.findings.map(x => x.id !== id ? x : how === 'restored' ? { ...x, dismissed: undefined } : { ...x, [how]: true });
+    return this.write(f, { ...s.review, findings });
+  }
+
+  /** The reviewer's tool, for the conversation reviewing `file` */
+  mcp(file: string, sessionId: string) {
+    return createSdkMcpServer({
+      name: MCP.compareReviewer, version: '1.0.0',
+      tools: [tool('report_findings', t('reviewer.toolDescription', { max: MAX_FINDINGS }), {
+        findings: z.array(z.object({
+          file: z.string().describe(t('reviewer.paramFile')), line: z.number().int().describe(t('reviewer.paramLine')),
+          severity: z.enum(['high', 'medium', 'low']), summary: z.string().describe(t('reviewer.paramSummary')),
+          scenario: z.string().describe(t('reviewer.paramScenario')),
+        })).max(MAX_FINDINGS),
+      }, async ({ findings }) => ({ content: [{ type: 'text' as const, text: await this.report(file, sessionId, findings) }] }))],
+    });
+  }
+
+  /** Reviewers of rooms that are gone leave with their worktree */
+  async prune() {
+    const rooms = new Set(this.ctx.rooms());
+    let changed = false;
+    for (const [id, r] of Object.entries(this.reviewers)) {
+      if (rooms.has(id) || this.active.has(id)) continue;
+      if (existsSync(r.folder)) {
+        const common = (await this.ctx.git(r.folder, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '')).trim();
+        if (common) await this.ctx.git(path.dirname(common), ['worktree', 'remove', '--force', r.folder]).catch(() => '');
+        if (existsSync(r.folder) && inside(this.ctx.root(), r.folder)) await fs.rm(r.folder, { recursive: true, force: true }).catch(() => {});
+      }
+      delete this.reviewers[id]; delete this.queue[id]; changed = true;
+    }
+    if (changed) { this.save(); this.ctx.changed(); }
+  }
+
+  private async write(f: string, review: CompareReview) {
+    const s = await readSidecar(f);
+    if (s) await writeSidecar(f, { ...s, review });
+    return review;
+  }
+}

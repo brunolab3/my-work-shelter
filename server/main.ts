@@ -41,6 +41,7 @@ import type { JiraTransition, PRBoard } from '../shared/board.ts';
 import { blockersBetween, pRKey } from '../shared/deploy.ts';
 import { TasksCleanup, orphanedConversations } from './taskCleanup.ts';
 import { ReviewRoom, REVIEW_ROOM } from './reviewRoom.ts';
+import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
 import type { ReviewBoard } from '../shared/reviews.ts';
 import { Scheduled, deliveryTo, summary } from './scheduled.ts';
@@ -268,6 +269,7 @@ const sessions = new Sessions({
   pathRoom, reposOfShelter: () => gitPaths(), mcpRoom: id => (ctxDecor.room(id) ? mcpDecor(id, ctxDecor) : undefined),
   mcpAssignment: (id, ask, sid) => { const s = store.state.rooms.find(x => x.id === id && x.type === 'coordination' && x.path); return s ? mcpAssignment(ctxAssignment(s.path!), { coordination: roomNameIs(s), roomId: s.id, sessionId: sid, ask }) : undefined; },
   mcpRooms: (id, sid, inWorktree) => mcpRooms(ctxRooms, id, sid, inWorktree),
+  mcpReviewer: (file, sid) => compareReviewer.mcp(file, sid),
   mcpPlan: id => { const s = store.state.rooms.find(x => x.id === id && x.type === 'repo'); return s && plans.ofRoom(id).length ? mcpPlan(ctxPlan, { roomId: id, room: s.name }) : undefined; },
   preflight: { state: cwd => preflightToolset.state(cwd), respond: (cwd, item, state, note) => preflightToolset.respond(cwd, item, state, note) },
   trustedFolders: () => ((store.state.settings as any).trustedFolders ?? []) as string[],
@@ -878,14 +880,49 @@ const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.s
 function reviewCopies() {
   const lupe = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
   repos[REVIEW_ROOM] = { path: reviewsRoot(), exists: true, isGit: false, changes: 0, type: 'generic',
-    worktrees: reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: lupe, review: { key: r.key, title: r.title, repos: r.repos } })) };
+    worktrees: [
+      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: lupe, review: { key: r.key, title: r.title, repos: r.repos } })),
+      // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
+      ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
+        review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo] } })),
+    ] };
 }
+const gitIn = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 120_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o))));
+async function jiraContext(key: string) {
+  if (!ctxTrackers.connected('jira')) return undefined;
+  const x: any = await integrations.action('task', { source: 'jira', key });
+  return x?.title ? { title: x.title as string, status: x.state as string | undefined, epic: x.epic ? `${x.epic.key} ${x.epic.title}` : undefined, description: x.description as string | undefined } : undefined;
+}
+// the compare pages' reviewers, one per repo room (compareReview.ts)
+const compareReviewer = new CompareReviewer(DATA, {
+  root: reviewsRoot,
+  git: gitIn,
+  roomOf: worktree => {
+    const w = path.resolve(worktree);
+    const s = store.state.rooms.find(x => x.type === 'repo' && x.path && (path.resolve(x.path) === w || (repos[x.id]?.worktrees ?? []).some(y => path.resolve(y.path) === w)));
+    return s && { id: s.id, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
+  },
+  rooms: () => store.state.rooms.filter(x => x.type === 'repo').map(x => x.id),
+  jira: jiraContext,
+  start: async (r, file, prompt, previous) => {
+    if (previous && sessions.get(previous)) await sessions.closeAndStop(previous).catch(() => {});
+    reviewCopies(); broadcast({ t: 'repos', repos });
+    const dwellerId = r.author ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+    if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
+    return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt, options: { cwd: r.folder, permissions: 'dontAsk', model: REVIEWER_MODEL, effort: REVIEWER_EFFORT, reviewer: file } });
+  },
+  changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); },
+  done: (file, branch, n) => broadcast({ t: 'notice', level: 'info', text: t('reviewer.doneNotice', { branch, n, link: path.basename(file) }) }),
+});
+sessions.on('session', (s: SessionSummary) => { if (!busyState(s.state) && compareReviewer.isReviewer(s.id)) compareReviewer.ended(s.id, s.error).catch(() => {}); });
+setTimeout(() => { compareReviewer.resume().catch(() => {}); }, 3_000).unref();
+setInterval(() => { compareReviewer.prune().catch(() => {}); }, 10 * 60_000).unref();
 const reviewRoom = new ReviewRoom(DATA, {
   connection: connectionGitHub,
   query: async token => reviewRoomView(await snapshotOf(token)),
   rooms: async () => (await repoRooms()).map(r => ({ id: r.id, path: r.path, repo: r.repo })),
   root: reviewsRoot,
-  git: (cwd, args) => new Promise((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 120_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o)))),
+  git: gitIn,
   sessions: () => sessions.list(),
   open: async (folder, text, tell) => {
     const o = openInFolder(REVIEW_ROOM, folder);
@@ -901,11 +938,7 @@ const reviewRoom = new ReviewRoom(DATA, {
     if (o) return ctxPlan.notify(o.id, text);
     return !!(await resumeInFolder(REVIEW_ROOM, folder, text, 'auto'));
   },
-  jira: async key => {
-    if (!ctxTrackers.connected('jira')) return undefined;
-    const x: any = await integrations.action('task', { source: 'jira', key });
-    return x?.title ? { title: x.title, status: x.state, epic: x.epic ? `${x.epic.key} ${x.epic.title}` : undefined, description: x.description } : undefined;
-  },
+  jira: jiraContext,
   trash: async paths => (await import('./files.ts')).toTrash(paths),
   ask: (text, yes) => ask(text, { si: t('reviews.removeAnyway'), no: t('reviews.keep') }, async si => { if (si) await yes().catch(e => broadcast({ t: 'notice', level: 'error', text: String((e as Error).message).split('\n')[0] })); }),
   notice: text => broadcast({ t: 'notice', level: 'info', text }),
@@ -1247,6 +1280,9 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'medal.add': { const r = workLog.enterMedal({ award: String(d.award ?? ''), text: String(d.text ?? ''), evidence: [String(d.evidence ?? '')] }); if (!r.ok) throw new Error(r.error); return r.medal; }
     case 'verification.approve': { const k = taskKey(String(d.key ?? '')); return (k && verifications.approve(k)) ?? null; }
     case 'pages.answer': return pageReviews.respond(d.path, d.state);
+    case 'compare.reviewState': return compareReviewer.state(d.path);
+    case 'compare.review': return compareReviewer.start(d.path);
+    case 'compare.reviewMark': return compareReviewer.mark(d.path, d.id, d.how) ?? null;
     case 'preflight.gate': { const r = path.resolve(String(d.path ?? '')); if (!gitPath(r)) throw new Error(t('server.thatFolderIsNotA')); return gatePush(r, ctxPreflight); }
     case 'deploy.block': return prBlockers.mark(d.from, d.by, !!d.remove);
     // el orden entre repos de cada tarea repartida (la parte de una sala espera a la de otra: plans.ts), por repo de GitHub
@@ -1468,7 +1504,9 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   if (!room.path) mkdirSync(folder, { recursive: true });
   const cwd = m.options.cwd ? path.resolve(m.options.cwd) : folder;
   if (cwd !== folder && pathRoom(cwd) !== room.id) throw new Error(t('server.thatFolderDoesNotBelong3'));
-  if (!e.dwellers.some(h => h.id === m.dwellerId && h.roomId === room.id)) throw new Error(t('server.thatDwellerDoesNotLive'));
+  // (a hologram of another room's dweller: the Review room's compare reviewers, compareReview.ts)
+  if (!e.dwellers.some(h => h.id === m.dwellerId && (h.roomId === room.id || (repos[room.id]?.worktrees ?? []).some(w => w.author === h.id && (cwd === w.path || cwd.startsWith(w.path + path.sep))))))
+    throw new Error(t('server.thatDwellerDoesNotLive'));
   // retomar una conversación que ya está abierta no la duplica: se vuelve a ella
   const open = m.options.resume ? sessions.list().find(p => p.claudeId === m.options.resume && p.state !== 'closed') : undefined;
   if (open) return open.id;
@@ -1513,6 +1551,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       for (const t of terminals.openSessions()) terminals.open(t.id, t.cwd, 80, 24, outputOf(ws));
       break;
     case 'start': {
+      if (m.options && typeof m.options === 'object') delete m.options.reviewer;   // the server's own, never a client's
       // con `peticion`, se contesta con el id de la sesión (la pestaña del intercomunicador la sigue) o con el error
       try { const id = await startWork(ws, m); if (m.request) send(ws, { t: 'response', request: m.request, data: id }); }
       catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else throw err; }

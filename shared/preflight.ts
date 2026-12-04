@@ -9,6 +9,7 @@ import type { PRBoard } from './board';
 import { deployWaves, refPR, type Blocker, type BlockerReason } from './deploy';
 import { pRTask, taskKey } from './tasks';
 import { t } from './language';
+import type { CompareReview } from './compareReview';
 import { ledgerPending, type ReviewThread } from './reviewCount';
 import type { TaskTracker, VerificationPlan } from './verification';
 
@@ -31,6 +32,7 @@ export interface CompareRecord {
   file: string; ts: number;
   parts: { worktree: string; branch: string; head: string; base?: string }[];
   answer?: { state: 'validated' | 'notes'; ts: number };
+  review?: { state: CompareReview['state']; unhandled: number };   // its AI review, if the Overseer asked for one
 }
 /** Un check de GitHub del último commit de un PR (server/ciFailures.ts) */
 export interface CICheck { name: string; state: 'ok' | 'bad' | 'pending' }
@@ -138,8 +140,15 @@ export function conflictsCell(pr: PRBoard | undefined): Cell {
 }
 
 const short = (sha?: string) => (sha ?? '').slice(0, 7);
-/** The compare reviewed at the current commit: a new head makes it stale */
+/** The compare reviewed at the current commit: a new head makes it stale. Its AI review, if asked for, adds a line
+ *  (reviewing, or findings not handled yet) and never changes the mark: the push gate doesn't wait for it */
 export function compareCell(p: { worktree?: string; branch?: string; headLocal?: string; pr?: PRBoard }, compares: CompareRecord[]): { cell: Cell; file?: string } {
+  const r = compareCellAlone(p, compares);
+  const review = r.file ? compares.find(c => c.file === r.file)?.review : undefined;
+  const line = !review ? '' : review.state === 'reviewing' || review.state === 'queued' ? t('preflight.compare.aiReviewing') : review.unhandled ? t('preflight.compare.aiUnhandled', { n: review.unhandled }) : '';
+  return line ? { ...r, cell: { ...r.cell, text: `${r.cell.text} · ${line}` } } : r;
+}
+function compareCellAlone(p: { worktree?: string; branch?: string; headLocal?: string; pr?: PRBoard }, compares: CompareRecord[]): { cell: Cell; file?: string } {
   if (p.pr && !live(p.pr)) return { cell: { mark: 'none', text: '—' } };
   if (!p.worktree || !p.headLocal) return { cell: { mark: 'none', text: t('preflight.sync.noLocal') } };
   const theirs = compares.filter(c => c.parts.some(x => x.worktree === p.worktree && x.branch === p.branch)).sort((a, b) => b.ts - a.ts);

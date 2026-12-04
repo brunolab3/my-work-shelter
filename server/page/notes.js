@@ -45,7 +45,7 @@
   // texto de la página con los espacios plegados, y de dónde sale cada carácter (para volver a encontrar una cita)
   const fold = s => s.replace(/\s+/g, ' ').trim();
   function index() {
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement && n.parentElement.closest('script,style,noscript,#shelter-notes') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement && n.parentElement.closest('script,style,noscript,#shelter-notes,[data-shelter-finding]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     let text = '', pos = [], space = true, n;
     while ((n = w.nextNode())) {
       const d = n.data;
@@ -195,7 +195,7 @@
   let found = [], foundAt = -1, foundQuery = '';
   function matches(q) {
     const nodes = [], shown = new Map();
-    const visible = el => { if (!shown.has(el)) shown.set(el, !el.closest('script,style,noscript,#shelter-notes') && (el.checkVisibility ? el.checkVisibility() : true)); return shown.get(el); };
+    const visible = el => { if (!shown.has(el)) shown.set(el, !el.closest('script,style,noscript,#shelter-notes,[data-shelter-finding]') && (el.checkVisibility ? el.checkVisibility() : true)); return shown.get(el); };
     const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, { acceptNode: n => (n.parentElement && visible(n.parentElement) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
     let text = '', n;
     while ((n = w.nextNode())) { nodes.push([n, text.length]); text += n.data; }
@@ -222,6 +222,61 @@
   }
   function findClear() { found = []; foundAt = -1; foundQuery = ''; if (findAll) { findAll.clear(); findNow.clear(); } }
 
+  // The AI reviewer's findings on a compare page (server/compareReview.ts), from the game: a card under each one's line
+  // (or at the top of its file, or of the page, when the line isn't in the diff), styled apart from the Overseer's
+  // notes; its buttons tell the game, which keeps the state. Marked data-shelter-finding: the notes and ⌘F skip them
+  let findings = [], ftexts = null, showDismissed = false;
+  const fstyle = document.createElement('style');
+  fstyle.textContent = '[data-shelter-finding] .sf{margin:4px 12px 6px 56px;padding:6px 10px;border:1px solid #6e40c9;border-left:4px solid #a371f7;border-radius:6px;background:#1c1530;color:#e6edf3;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;white-space:normal}'
+    + '[data-shelter-finding] .sf.out{opacity:.55}[data-shelter-finding] .sf.done{opacity:.7}[data-shelter-finding] .sf-h{display:flex;gap:8px;align-items:center;color:#b392f0;font-size:12px;margin-bottom:2px}'
+    + '[data-shelter-finding] .sf-dot{width:8px;height:8px;border-radius:50%;display:inline-block}[data-shelter-finding] .high{background:#f85149}[data-shelter-finding] .medium{background:#d29922}[data-shelter-finding] .low{background:#8b949e}'
+    + '[data-shelter-finding] .sf-sc{color:#c9d1d9;margin-top:2px}[data-shelter-finding] .sf-b{display:flex;gap:6px;margin-top:6px}'
+    + '[data-shelter-finding] button{background:#2d2142;color:#e6edf3;border:1px solid #6e40c9;border-radius:4px;padding:2px 8px;cursor:pointer;font:12px -apple-system,sans-serif}'
+    + '[data-shelter-finding] button:disabled{opacity:.5;cursor:default}[data-shelter-finding].sf-top{margin:0 0 16px}';
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const rowOf = f => document.querySelector('tr[data-section="' + CSS.escape(f.file + ':' + f.line) + '"]');
+  function card(f, where) {
+    const d = document.createElement('div');
+    d.className = 'sf' + (f.outdated ? ' out' : '') + (f.used || f.dismissed ? ' done' : '');
+    const tags = [f.outdated ? ftexts.outdated : '', f.used ? ftexts.used : '', where].filter(Boolean).join(' · ');
+    d.innerHTML = '<div class="sf-h"><span class="sf-dot ' + esc(f.severity) + '"></span><b>' + esc(ftexts.label) + '</b><span>' + esc(f.file + ':' + f.line) + (tags ? ' · ' + esc(tags) : '') + '</span></div>'
+      + '<div><b>' + esc(f.summary) + '</b></div>' + (f.scenario ? '<div class="sf-sc">' + esc(f.scenario) + '</div>' : '')
+      + '<div class="sf-b">' + (f.dismissed ? '<button data-a="restore">' + esc(ftexts.restore) + '</button>'
+        : '<button data-a="note">' + esc(ftexts.useAsNote) + '</button>' + (ftexts.canSend ? '<button data-a="send">' + esc(ftexts.sendToDweller) + '</button>' : '') + '<button data-a="dismiss">' + esc(ftexts.dismiss) + '</button>') + '</div>';
+    d.querySelectorAll('button').forEach(b => { b.onclick = () => {
+      const row = rowOf(f), code = row && row.querySelector('td.c');
+      const quote = fold(code ? code.textContent.replace(/^[+\- ]/, '') : '').slice(0, 2000) || f.summary;
+      b.disabled = true;
+      post({ type: 'finding', id: f.id, action: b.getAttribute('data-a'), quote, section: f.file + ':' + f.line });
+    }; });
+    return d;
+  }
+  function drawFindings() {
+    document.querySelectorAll('[data-shelter-finding]').forEach(e => e.remove());
+    if (!ftexts || !findings.length) return;
+    if (!fstyle.isConnected) (document.head || document.documentElement).appendChild(fstyle);
+    const main = document.querySelector('main') || document.body;
+    const top = document.createElement('div'); top.setAttribute('data-shelter-finding', ''); top.className = 'sf-top';
+    const dismissed = findings.filter(f => f.dismissed).length;
+    if (dismissed) { const b = document.createElement('button'); b.textContent = ftexts.dismissedN.replace('{n}', dismissed) + (showDismissed ? ' ▴' : ' ▾'); b.onclick = () => { showDismissed = !showDismissed; drawFindings(); }; top.appendChild(b); }
+    for (const f of findings) {
+      if (f.dismissed && !showDismissed) continue;
+      const row = rowOf(f);
+      if (row) {
+        const tr = document.createElement('tr'); tr.setAttribute('data-shelter-finding', '');
+        const td = document.createElement('td'); td.colSpan = 3; td.appendChild(card(f, '')); tr.appendChild(td);
+        let after = row; while (after.nextElementSibling && after.nextElementSibling.hasAttribute('data-shelter-finding')) after = after.nextElementSibling;
+        after.after(tr);
+        continue;
+      }
+      const sec = document.querySelector('section[data-section="' + CSS.escape(f.file) + '"]');
+      if (sec) { const w = document.createElement('div'); w.setAttribute('data-shelter-finding', ''); w.appendChild(card(f, ftexts.notInDiff)); const h = sec.querySelector('h2'); if (h) h.after(w); else sec.prepend(w); }
+      else top.appendChild(card(f, ftexts.notInDiff));
+    }
+    if (top.childNodes.length) { const h = main.querySelector('.resumen') || main.firstElementChild; if (h) h.after(top); else main.prepend(top); }
+    pintar();
+  }
+
   // del juego: las notas guardadas de esta página y los textos; «limpiar», cuando ya se han mandado
   addEventListener('message', e => {
     if (e.source !== parent || !e.data || e.data.shelter !== 'notes') return;
@@ -229,6 +284,7 @@
     else if (e.data.type === 'clear') { notes = []; close(); pintar(); }
     else if (e.data.type === 'find') find(String(e.data.query || ''), e.data.dir < 0 ? -1 : 1, !!e.data.again);
     else if (e.data.type === 'findClear') findClear();
+    else if (e.data.type === 'findings') { findings = Array.isArray(e.data.findings) ? e.data.findings : []; ftexts = e.data.texts || ftexts; drawFindings(); }
   });
   const hello = () => post({ type: 'hello' });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello); else hello();

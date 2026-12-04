@@ -158,6 +158,13 @@ describe('compareCell', () => {
     expect(compareCell(part, [{ file: '/c/a.html', ts: 10, parts: [{ worktree: '/r/api', branch: 'ABC-1-api', head: 'h2' }], answer: { state: 'validated', ts: 5 } }]).cell.mark).toBe('warning');
     expect(compareCell(part, [{ file: '/c/a.html', ts: 10, parts: [{ worktree: '/r/api', branch: 'ABC-1-api', head: 'h2' }], answer: { state: 'notes', ts: 11 } }]).cell.text).toMatch(/notas/);
   });
+  it('its AI review adds a line (reviewing, findings not handled) and never changes the mark', () => {
+    const c = (review: CompareRecord['review'], answer?: CompareRecord['answer']): CompareRecord => ({ file: '/c/a.html', ts: 10, parts: [{ worktree: '/r/api', branch: 'ABC-1-api', head: 'h2' }], answer, review });
+    expect(compareCell(part, [c({ state: 'reviewing', unhandled: 0 })]).cell).toMatchObject({ mark: 'warning', text: expect.stringMatching(/🔍/) });
+    expect(compareCell(part, [c({ state: 'done', unhandled: 2 })]).cell.text).toMatch(/🔍 2/);
+    expect(compareCell(part, [c({ state: 'done', unhandled: 0 })]).cell.text).not.toMatch(/🔍/);
+    expect(compareCell(part, [c({ state: 'done', unhandled: 2 }, { state: 'validated', ts: 11 })]).cell.mark).toBe('ok');
+  });
   it('a validated compare of another head (compare_changes head) only counts for the branch and commit it compared', () => {
     expect(compareCell(part, [validated('/r/api', 'other-branch', 'h2')]).cell.mark).toBe('bad');
     expect(compareCell(part, [validated('/r/api', 'h2h2h2h2h2h2', 'h2')]).cell.mark).toBe('bad');   // a commit, named by itself

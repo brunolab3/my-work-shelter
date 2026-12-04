@@ -34,6 +34,11 @@ It is designed as a local application for a single person on their Mac:
   single `POST /rest/api/3/issue/{key}/transitions`; no dweller tool can do it); and the Slack remote control below, which sends approval requests (secrets masked) and
   conversation labels, never what's said.
 
+- **Compare reviewers** (`server/compareReview.ts`), started only by the Overseer's «🔍 Review» on a compare page, are
+  Claude Code sessions on the player's own account (no API key) in a detached worktree of their own: no game tools but
+  `report_findings`, which writes into the page's sidecar, nothing asked (`dontAsk`, `canUseTool` denies), no edits,
+  and Bash limited to git's read commands by a hook (`reviewerBash` in `server/sessions.ts`). They write nothing outwards.
+
 - **The game server** listens on `127.0.0.1:3778`, rejects other `Host` headers (against DNS rebinding) and, on the
   WebSocket, requires the game's `Origin` and a random secret generated at every start. The secret is not passed to
   Claude Code sessions, terminals or processes the game launches (git, `gh`, Chrome).

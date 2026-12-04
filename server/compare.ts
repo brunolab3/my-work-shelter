@@ -14,6 +14,7 @@ import { DATA, ROOMS_FOLDERS } from './state.ts';
 import { pageLink } from '../shared/sessionPages.ts';
 import { t, language } from '../shared/language.ts';
 import { MCP } from './mcpServers.ts';
+import { followFindings, type CompareReview } from '../shared/compareReview.ts';
 
 /** Where the pages are saved: in the game's data (git-ignored), never in the compared repo. A path without spaces, so
  *  the link also works outside the game; they used to live in Application Support, which has one */
@@ -166,12 +167,29 @@ export async function compareFiles(cwd: string, o: { base?: string; uncommitted?
 
 /** Lo que dice de sí una página de comparación (`<página>.json` al lado): de qué worktree, rama y commit es cada parte.
  *  Así una validación queda atada a un commit: uno nuevo la deja vieja (shared/preflight.ts) */
-export interface CompareSidecar { ts: number; parts: { worktree: string; branch: string; head: string; base: string }[] }
+export interface CompareSidecar { ts: number; parts: { worktree: string; branch: string; head: string; base: string; uncommitted?: boolean }[]; review?: CompareReview }
 export const sidecarOf = (file: string) => file.replace(/\.html$/, '.json');
+export const readSidecar = (file: string): Promise<CompareSidecar | undefined> =>
+  fs.readFile(sidecarOf(file), 'utf8').then(j => { const x = JSON.parse(j); return Array.isArray(x?.parts) ? x as CompareSidecar : undefined; }, () => undefined);
+export async function writeSidecar(file: string, sidecar: CompareSidecar) {
+  const tmp = sidecarOf(file) + '.tmp';
+  await fs.writeFile(tmp, JSON.stringify(sidecar));
+  await fs.rename(tmp, sidecarOf(file));
+}
 async function writePage(file: string, html: string, sidecar: CompareSidecar) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, html);
-  await fs.writeFile(sidecarOf(file), JSON.stringify(sidecar));
+  await writeSidecar(file, sidecar);
+}
+/** The page's AI review, kept when the page is made again for the same worktree: its findings move along to the new
+ *  commit (outdated where their own line changed). Reviews read commits only, so uncommitted changes don't move them */
+async function keptReview(file: string, root: string, head: string): Promise<CompareReview | undefined> {
+  const prev = await readSidecar(file);
+  const r = prev?.review;
+  if (!r || prev.parts[0]?.worktree !== path.resolve(root)) return undefined;
+  if (!head || r.anchor === head || !r.findings.length) return r;
+  const diff = await git(root, ['diff', '--no-color', '--no-ext-diff', '-U0', '-M', r.anchor, head, '--']).catch(() => null);
+  return diff === null ? { ...r, findings: r.findings.map(f => ({ ...f, outdated: true })), anchor: head } : { ...r, findings: followFindings(r.findings, diff), anchor: head };
 }
 const pageName = (s: string) => s.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100) + '.html';
 
@@ -182,7 +200,8 @@ export async function buildCompare(cwd: string, o: { base?: string; uncommitted?
   const title = o.title?.trim() || `${repo} · ${branch}`;
   const subtitle = t('tool.compare.subtitle', { branch: branch, base }) + (uncommitted ? t('tool.compare.withUncommitted') : '');
   const file = path.join(folder, pageName(`${repo}-${branch}`));
-  await writePage(file, compareHtml(title, subtitle, files), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base }] });
+  const review = await keptReview(file, root, head);
+  await writePage(file, compareHtml(title, subtitle, files), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base, ...uncommitted ? { uncommitted } : {} }], ...review ? { review } : {} });
   return { file, base, branch, head, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
 }
 

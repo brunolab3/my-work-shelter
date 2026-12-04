@@ -79,7 +79,7 @@ describe('pre-flight con git de verdad', () => {
     const folder = mkdtempSync(path.join(base, 'comparaciones-')), data = mkdtempSync(path.join(base, 'datos-'));
     const reviewed = new PageReviews(data, folder);
     const cmp = await buildCompare(wtWeb, { base: 'main' }, folder);
-    expect(JSON.parse(readFileSync(cmp.file.replace(/\.html$/, '.json'), 'utf8')).parts).toEqual([{ worktree: wtWeb, branch: 'ABC-7-pantalla', head: webHead, base: 'main' }]);
+    expect(JSON.parse(readFileSync(cmp.file.replace(/\.html$/, '.json'), 'utf8')).parts).toEqual([{ worktree: wtWeb, branch: 'ABC-7-pantalla', head: webHead, base: 'main', uncommitted: true }]);   // uncommitted: what the reviewer's copy leaves out
     expect(reviewed.respond(cmp.file, 'validated')).toBe(true);
     expect(reviewed.respond(path.join(base, 'otra.html'), 'validated')).toBe(false);   // fuera de la carpeta, no cuenta
     const r = await preflightOf('abc-7', ctx);

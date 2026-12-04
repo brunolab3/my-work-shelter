@@ -133,7 +133,9 @@ export interface MusicState {
 export interface Visitor { claudeId: string; roomId: string; cwd: string; title: string; modified: number; worktree?: string }
 
 // ---------------------------------------------------------------- mensajes
-export interface WorkOptions { model?: string; effort?: string; permissions?: string; worktree?: boolean | string; resume?: string; cwd?: string; handoffFrom?: string; handoffClaudeId?: string }
+export interface WorkOptions { model?: string; effort?: string; permissions?: string; worktree?: boolean | string; resume?: string; cwd?: string; handoffFrom?: string; handoffClaudeId?: string;
+  /** a compare page's reviewer (server/compareReview.ts): read-only, its report tool only. Set by the server, never by a client */
+  reviewer?: string }
 
 /** The handshake and the reload of the client from before the English message names: a tab still running it after
  *  «Restart the game» greets with `hola` and is told to reload, in the words it understands */

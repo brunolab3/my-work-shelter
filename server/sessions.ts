@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { cwdBeforeRelocation, lastActivity, projectFolder } from './repos.ts';
 import { mcpReview } from './compare.ts';
+import { REVIEWER_TOOLS } from './compareReview.ts';
 import { SELF_GATED } from './mcpServers.ts';
 import { prMergeOf } from '../shared/preflight.ts';
 import { reviewPostOf } from '../shared/reviews.ts';
@@ -89,6 +90,8 @@ export interface RoomsResolver {
   mcpPlan?(roomId: string): McpSdkServerConfigWithInstance | undefined;
   // la de pasarle un mensaje o un encargo al habitante de otra sala (server/roomNotices.ts), en todas
   mcpRooms?(roomId: string, sessionId: string, inWorktree: boolean): McpSdkServerConfigWithInstance | undefined;
+  // a compare page's reviewer: its only tool, report_findings (server/compareReview.ts)
+  mcpReviewer?(file: string, sessionId: string): McpSdkServerConfigWithInstance | undefined;
   // the task's pre-flight (server/preflight.ts): the dweller's tools
   preflight?: {
     state(cwd: string): Promise<string>;
@@ -201,6 +204,13 @@ const quotedList = (texts: string[]) => texts.map(v => t('server.quoted', { v: v
 export const FORK_TAG = 'shelter-fork';
 
 /** The PreToolUse hook on merges: `gh pr merge` is denied with the reason, anything else passes */
+/** A reviewer's Bash: one git read command (diff, log, show, status, blame), nothing chained or redirected */
+export function reviewerBash(cmd: string): Record<string, unknown> {
+  const c = cmd.trim();
+  if (/^git\s+(-C\s+\S+\s+)?(diff|log|show|status|blame)\b/.test(c) && !/[;&|<>`$\n]/.test(c) && !/--output\b/.test(c)) return {};
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('reviewer.readOnly') } };
+}
+
 export function mergeGate(cmd: string): Record<string, unknown> {
   if (!prMergeOf(cmd)) return {};
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.prMergeIsTheOverseers') } };
@@ -425,6 +435,20 @@ export class Sessions extends EventEmitter {
     x.input = queue; x.alive = true; this.forgetBackground(x);
     // the game's self-gated servers as allow rules: in auto mode the classifier runs before canUseTool, and would judge them
     const options: Options = { ...this.optionsBase(x, resume), canUseTool: this.canUse(x), allowedTools: SELF_GATED.map(s => `mcp__${s}`) };
+    // a compare page's reviewer reads and reports, nothing else: no game tools but its report, nothing asked, git's read
+    // commands only (a hook, so the project's own allow rules can't widen it)
+    if (x.options.reviewer) {
+      const report = this.resolver.mcpReviewer?.(x.options.reviewer, x.r.id);
+      options.allowedTools = REVIEWER_TOOLS; options.disallowedTools = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+      options.canUseTool = async () => ({ behavior: 'deny', message: t('reviewer.readOnly') });
+      options.hooks = { ...options.hooks, PreToolUse: [...options.hooks?.PreToolUse ?? [], { matcher: 'Bash', hooks: [async (h: any) => reviewerBash(String(h?.tool_input?.command ?? ''))] }] };
+      options.mcpServers = report ? { [report.name]: report } : {};
+      options.systemPrompt = { type: 'preset', preset: 'claude_code' };   // not a dweller: no annex
+      x.q = query({ prompt: queue, options: options });
+      x.alive = true; x.closing = false;
+      this.consume(x, x.q);
+      return;
+    }
     // el habitante de Planificación (el tablero de tareas) trabaja con el MCP oficial de Linear (la clave, si la hay, va por el entorno)
     if (x.r.roomId === 'logistics' && active('linear')) {
       try { const { mcpLinear, environmentMcpLinear } = await import('./integrations/linear.ts'); options.mcpServers = { ...(options.mcpServers ?? {}), ...(await mcpLinear()) }; options.env = { ...options.env, ...(await environmentMcpLinear()) }; }

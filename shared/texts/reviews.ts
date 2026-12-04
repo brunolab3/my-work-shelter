@@ -61,4 +61,57 @@ Draft the review of each PR: a summary, the inline comments (file:line, with the
   'reviews.newCommitsNotMoved': { es: '{repo}#{number} tiene commits nuevos ({before} → {now}), pero su copia tiene cambios tuyos y sigue en {before}.', en: '{repo}#{number} has new commits ({before} → {now}), but its copy has changes of yours and stays at {before}.' },
   'reviews.requestedAgain': { es: '{author} vuelve a pedir tu revisión en {repo}#{number}.', en: '{author} asks for your review again on {repo}#{number}.' },
   'reviews.prLeft': { es: '{repo}#{number} ya no espera tu revisión (fusionado, cerrado o retirada la petición): su copia se ha quitado.', en: '{repo}#{number} no longer awaits your review (merged, closed or request withdrawn): its copy has been removed.' },
+  // the AI review of a compare page, on demand (server/compareReview.ts, server/page/notes.js, web/src/ui/Browsers.tsx)
+  'reviewer.prompt': {
+    es: `Eres el revisor de código de {repo}: revisa un cambio antes de que se suba como PR en borrador, para que lo que comentaría un revisor automático de PR (como Bugbot) se arregle antes. No ves la conversación de quien lo hizo, a propósito: juzga solo el código.
+
+Estás en una copia de solo lectura de {repo}, desacoplada en {head} (rama {branch}). Revisa {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Lee el código de alrededor cuando lo necesites.{uncommitted}
+{task}
+Usa la skill code-review a esfuerzo medio sobre ese cambio, buscando bugs de corrección con mucha confianza (no estilo), y como mucho {max} hallazgos, los más graves primero. No escribas nada, no publiques nada y no preguntes nada: no puedes.
+
+Cuando termines, informa con la herramienta report_findings (aunque no haya hallazgos: con una lista vacía), no como texto ni con otra herramienta. Cada hallazgo: el archivo (ruta del repo), la línea en {head}, la gravedad, un resumen de una frase y el escenario concreto que falla (entrada o estado → resultado erróneo).`,
+    en: `You are the code reviewer of {repo}: review a change before it is pushed as a draft PR, so that what an automated PR reviewer (like Bugbot) would comment gets fixed first. You don't see the conversation of whoever made it, on purpose: judge the code alone.
+
+You are in a read-only copy of {repo}, detached at {head} (branch {branch}). Review {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Read the surrounding code when you need to.{uncommitted}
+{task}
+Use the code-review skill at medium effort on that change, looking for high-confidence correctness bugs (not style), and at most {max} findings, the most severe first. Don't write anything, post anything or ask anything: you can't.
+
+When done, report with the report_findings tool (even with no findings: an empty list), not as text nor with another tool. Each finding: the file (repo path), the line at {head}, the severity, a one-sentence summary and the concrete failing scenario (input or state → wrong result).` },
+  'reviewer.scopeAll': { es: 'toda la rama frente a su base', en: 'the whole branch against its base' },
+  'reviewer.scopeNew': { es: 'solo los commits nuevos desde la revisión anterior (sus hallazgos ya están guardados)', en: 'only the new commits since the previous review (its findings are already saved)' },
+  'reviewer.uncommittedLeftOut': { es: ' La página también tiene cambios sin commit: no están en esta copia y quedan fuera.', en: ' The page also has uncommitted changes: they are not in this copy and are left out.' },
+  'reviewer.task': { es: '\nLa tarea de Jira {key}: {title}\n{description}\n', en: '\nThe Jira task {key}: {title}\n{description}\n' },
+  'reviewer.toolDescription': { es: 'work-shelter: entrega los hallazgos de tu revisión (como mucho {max}; una lista vacía si no hay). Termina la revisión.', en: 'work-shelter: hand in your review\'s findings (at most {max}; an empty list if none). Ends the review.' },
+  'reviewer.paramFile': { es: 'ruta del archivo en el repo', en: 'file path in the repo' },
+  'reviewer.paramLine': { es: 'línea del archivo en el commit revisado', en: 'line of the file at the reviewed commit' },
+  'reviewer.paramSummary': { es: 'el defecto, en una frase', en: 'the defect, in one sentence' },
+  'reviewer.paramScenario': { es: 'entrada o estado concreto → resultado erróneo', en: 'concrete input or state → wrong result' },
+  'reviewer.reportSaved': { es: 'Guardados {n} hallazgos en la página de comparación. Revisión terminada.', en: 'Saved {n} findings on the compare page. Review finished.' },
+  'reviewer.reportNotExpected': { es: 'Esta revisión ya no está en curso: no se ha guardado nada.', en: 'This review is no longer running: nothing was saved.' },
+  'reviewer.endedWithoutReport': { es: 'El revisor terminó sin entregar hallazgos.', en: 'The reviewer finished without handing in findings.' },
+  'reviewer.interrupted': { es: 'Se cortó al reiniciar el juego.', en: 'Cut off by a game restart.' },
+  'reviewer.readOnly': { es: 'El revisor solo lee: archivos y git diff, log, show, status o blame.', en: 'The reviewer only reads: files and git diff, log, show, status or blame.' },
+  'reviewer.notACompare': { es: 'No es una página de comparación del juego.', en: 'Not one of the game\'s compare pages.' },
+  'reviewer.notReviewable': { es: 'Solo se revisan comparaciones de un worktree de una sala de repo.', en: 'Only compares of a repo room\'s worktree can be reviewed.' },
+  'reviewer.hologram': { es: 'Revisor de {room}', en: '{room} reviewer' },
+  'reviewer.button': { es: 'Revisar', en: 'Review' },
+  'reviewer.buttonHint': { es: 'Un revisor nuevo (Sonnet, sin la conversación) revisa este cambio y deja hallazgos en las líneas. En la sala de Revisión, de uno en uno por sala', en: 'A fresh reviewer (Sonnet, without the conversation) reviews this change and leaves findings on the lines. In the Review room, one at a time per room' },
+  'reviewer.again': { es: 'Revisar de nuevo', en: 'Review again' },
+  'reviewer.queued': { es: 'en cola', en: 'queued' },
+  'reviewer.queuedAhead': { es: 'en cola ({n} delante)', en: 'queued ({n} ahead)' },
+  'reviewer.reviewing': { es: 'revisando…', en: 'reviewing…' },
+  'reviewer.findingsN': { es: '{n} hallazgos', en: '{n} findings' },
+  'reviewer.noFindings': { es: 'sin hallazgos', en: 'no findings' },
+  'reviewer.failed': { es: 'falló: {error}', en: 'failed: {error}' },
+  'reviewer.label': { es: '🤖 revisor', en: '🤖 reviewer' },
+  'reviewer.useAsNote': { es: 'Usar como nota', en: 'Use as note' },
+  'reviewer.sendToDweller': { es: '→ Al habitante', en: '→ Send to dweller' },
+  'reviewer.dismiss': { es: 'Descartar', en: 'Dismiss' },
+  'reviewer.restore': { es: 'Recuperar', en: 'Restore' },
+  'reviewer.outdated': { es: 'desfasado', en: 'outdated' },
+  'reviewer.used': { es: 'usado', en: 'used' },
+  'reviewer.dismissedN': { es: '{n} descartados', en: '{n} dismissed' },
+  'reviewer.notInDiff': { es: 'fuera del diff', en: 'outside the diff' },
+  'reviewer.doneNotice': { es: '🔍 Revisión de {branch}: {n} hallazgos en {link}', en: '🔍 Review of {branch}: {n} findings on {link}' },
+  'reviewer.notePrefix': { es: 'Revisor: {summary}{scenario}', en: 'Reviewer: {summary}{scenario}' },
 };
