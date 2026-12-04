@@ -5,7 +5,7 @@
 // server/page/notes.js). Solo lee el repo: git diff y poco más, con el entorno de git del juego.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
@@ -69,6 +69,10 @@ export function parseDiff(diff: string): FileDiff[] {
   return files;
 }
 
+// syntax colors: highlight.js from the CDN (the page's CSP allows cdnjs), applied by page/highlight.js before the notes layer
+const HLJS = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1';
+const HIGHLIGHT = `<script src="${HLJS}/highlight.min.js"></script><script>${readFileSync(path.join(import.meta.dirname, 'page', 'highlight.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`;
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const anchor = (path: string) => 'f-' + path.replace(/[^a-zA-Z0-9]+/g, '-');
 const STATE: Record<FileDiff['state'], string> = { new: 'nuevo', deleted: 'borrado', renamed: 'renombrado', changed: '' };
@@ -91,7 +95,7 @@ export function compareHtml(title: string, subtitle: string, files: FileDiff[]):
     return `<section id="${anchor(f.path)}" data-section="${esc(f.path)}">${header}<table>${rows}</table>${truncation}</section>`;
   }).join('\n');
   const index = files.map(f => `<li><a href="#${anchor(f.path)}">${esc(f.path)}</a> <b class="mas">+${f.more}</b> <b class="menos">−${f.deletions}</b></li>`).join('');
-  return `<!doctype html><html lang="${language()}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  return `<!doctype html><html lang="${language()}"><head><meta charset="utf-8"><title>${esc(title)}</title><link rel="stylesheet" href="${HLJS}/styles/github-dark.min.css"><style>
 body{margin:0;background:#0d1117;color:#e6edf3;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 main{max-width:1200px;margin:0 auto;padding:24px}
 h1{font-size:22px;margin:0 0 4px}.sub{color:#8b949e;margin:0 0 16px}
@@ -113,7 +117,7 @@ tr.hunk td{background:rgba(56,139,253,.1);color:#8b949e;padding:2px 12px}
 <p class="resumen">${t(files.length === 1 ? 'tool.compare.filesOne' : 'tool.compare.filesMany', { n: files.length })}, <b class="mas">+${more}</b> <b class="menos">−${deletions}</b>. ${t('tool.compare.howToNote')}</p>
 ${files.length ? `<ul class="indice">${index}</ul>` : `<p class="nota">${t('tool.compare.noChanges')}</p>`}
 ${body}
-</main></body></html>`;
+</main>${HIGHLIGHT}</body></html>`;
 }
 
 // git diff --no-index sale con 1 cuando hay diferencias: no es un error

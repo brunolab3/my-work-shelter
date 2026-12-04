@@ -31,6 +31,7 @@ describe('comparación de cambios', () => {
     expect(html).toContain('&lt;script&gt;3&lt;/script&gt;');
     expect(html).not.toContain('<script>3');
     expect(html).toContain('nuevo.md');
+    expect(html).toContain('highlight.js/11.11.1/highlight.min.js');   // syntax colors, from a CDN the page's CSP allows
   });
   it('sin lo que no está en un commit, solo lo de la rama; y una base que no existe se dice', async () => {
     const d = repo();
