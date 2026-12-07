@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupReviews, reviewColumn, reviewKey, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, type ReviewPR } from './reviews';
+import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, type ReviewPR } from './reviews';
 
 const pr = (o: Partial<ReviewPR> = {}): ReviewPR => ({
   repo: 'acme/web', number: 1, url: `https://github.com/${o.repo ?? 'acme/web'}/pull/${o.number ?? 1}`, title: 'Something', author: 'ana', draft: false,
@@ -15,21 +15,24 @@ describe('Review room', () => {
     expect(reviewColumn({ requested: false, verdict: 'APPROVED' })).toBe('approved');
   });
 
-  it('one review per task across repos; a PR without a key is its own, by repo and number', () => {
-    expect(reviewKey(pr())).toBe('ABC-1');
-    expect(reviewKey(pr({ branch: 'fix-things', title: 'ABC-7 Fix things' }))).toBe('ABC-7');
-    expect(reviewKey(pr({ branch: 'fix-things', title: 'Fix things', repo: 'Acme/Api', number: 12 }))).toBe('acme/api#12');
+  it('one review per PR, by repo and number, with its task when it has one', () => {
+    expect(reviewKey(pr({ repo: 'Acme/Api', number: 12 }))).toBe('acme/api#12');
+    expect(reviewTask(pr())).toBe('ABC-1');
+    expect(reviewTask(pr({ branch: 'fix-things', title: 'ABC-7 Fix things' }))).toBe('ABC-7');
+    expect(reviewTask(pr({ branch: 'fix-things', title: 'Fix things' }))).toBeUndefined();
     const g = groupReviews([
       pr({ number: 1, requested: false, verdict: 'APPROVED', updated: 5 }),
       pr({ repo: 'acme/api', number: 3, updated: 9 }),
       pr({ branch: 'chore', title: 'Chore', number: 2, requested: false, verdict: 'CHANGES_REQUESTED', updated: 1 }),
-    ], { 'ABC-1': '/r/ABC-1' }, ['acme/web']);
-    expect(g.map(r => [r.key, r.column, r.prs.length, r.started])).toEqual([['ABC-1', 'review', 2, true], ['acme/web#2', 'changes', 1, false]]);
+    ], { 'acme/web#1': '/r/web-1' }, ['acme/web']);
+    expect(g.map(r => [r.key, r.task, r.column, r.prs.length, r.started])).toEqual([
+      ['acme/api#3', 'ABC-1', 'review', 1, false], ['acme/web#1', 'ABC-1', 'approved', 1, true], ['acme/web#2', undefined, 'changes', 1, false]]);
     expect(g[0].missing).toEqual(['acme/api']);
-    expect(g[0].folder).toBe('/r/ABC-1');
+    expect(g[1].missing).toBeUndefined();
+    expect(g[1].folder).toBe('/r/web-1');
   });
 
-  it('folder names are safe, and two PRs of one task in a repo get one folder each', () => {
+  it('folder names are safe, and two PRs of a repo get one folder each', () => {
     expect(reviewFolderName('acme/web#12')).toBe('acme-web-12');
     expect(reviewFolderName('ABC-1')).toBe('ABC-1');
     expect(reviewPRFolder('acme/web', 12)).toBe('web-12');

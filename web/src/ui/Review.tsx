@@ -1,5 +1,5 @@
 // The Review room's board (shared/reviews.ts, server/reviewRoom.ts): others' PRs that ask for the Overseer's review in
-// three columns, one card per review (a task across repos, or a lone PR). Enter opens the review: its copies and its
+// three columns, one card per review (one PR, in its task's colour). Enter opens the review: its copy and its
 // conversation, where its hologram stands in the room; X retires it (the PR stays on the board).
 import React, { useState } from 'react';
 import { live, client } from '../net/client';
@@ -17,7 +17,7 @@ import { useColorsTasks } from './tasks';
 
 export const REVIEW_ROOM = 'review';
 
-/** Opens a review (its copies and conversation) and goes to talk to its hologram once it stands in the room */
+/** Opens a review (its copy and conversation) and goes to talk to its hologram once it stands in the room */
 export async function openReview(key: string): Promise<void> {
   await client.action('review.open', { key });
   closePanel();
@@ -80,9 +80,9 @@ export function PanelReview() {
           <div key={c.id} className={'kanban-col' + (ci === col ? ' active' : '')}>
             <h3>{t(`reviews.column.${c.id}`)} <span className="dim">{c.list.length}</span></h3>
             {c.list.map((r, k) => (
-              <div key={r.key} className={'card-issue with-task' + (ci === col && k === Math.min(i, c.list.length - 1) ? ' sel' : '')} style={{ '--task': taskColor(r.key) } as React.CSSProperties}
+              <div key={r.key} className={'card-issue with-task' + (ci === col && k === Math.min(i, c.list.length - 1) ? ' sel' : '')} style={{ '--task': taskColor(r.task) } as React.CSSProperties}
                 onMouseEnter={() => { setCol(ci); setI(k); }} onDoubleClick={() => open(r)}>
-                <span className="mark-task" />{r.started && <span title={t('reviews.hologram')}>◉ </span>}<span className="ident">{r.key.includes('#') ? '' : r.key}</span> {r.title}
+                <span className="mark-task" />{r.started && <span title={t('reviews.hologram')}>◉ </span>}<span className="ident">{r.task ?? ''}</span> {r.title}
                 {r.prs.map(p => (
                   <small key={p.url} className="dim row-pr-review">
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}

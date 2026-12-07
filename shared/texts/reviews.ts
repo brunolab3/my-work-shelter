@@ -12,10 +12,10 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.noGithub': { es: 'Conecta GitHub en la Cámara acorazada para ver los PR que esperan tu revisión.', en: 'Connect GitHub in the Vault to see the PRs awaiting your review.' },
   'reviews.empty': { es: 'Nada aquí', en: 'Nothing here' },
   'reviews.open': { es: 'Revisar', en: 'Review' },
-  'reviews.openHint': { es: 'Abre su revisión: una copia de cada PR y una conversación para todos (Enter)', en: 'Opens its review: a copy of each PR and one conversation for all of them (Enter)' },
+  'reviews.openHint': { es: 'Abre su revisión: una copia del PR y una conversación en ella (Enter)', en: 'Opens its review: a copy of the PR and a conversation in it (Enter)' },
   'reviews.continue': { es: 'Seguir revisando', en: 'Continue review' },
   'reviews.done': { es: 'Terminar revisión', en: 'Done with this review' },
-  'reviews.doneHint': { es: 'Quita sus copias y su holograma; el PR sigue en el tablero', en: 'Removes its copies and its hologram; the PR stays on the board' },
+  'reviews.doneHint': { es: 'Quita su copia y su holograma; el PR sigue en el tablero', en: 'Removes its copy and its hologram; the PR stays on the board' },
   'reviews.openPR': { es: 'Abrir PR', en: 'Open PR' },
   'reviews.draft': { es: 'borrador', en: 'draft' },
   'reviews.byAuthor': { es: 'de {author}', en: 'by {author}' },
@@ -29,38 +29,37 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.notFound': { es: 'No encuentro la revisión {key}: puede que ya no espere la tuya.', en: 'Can\'t find the review {key}: it may no longer await yours.' },
   'reviews.couldNotCheckOut': { es: 'No pude sacar una copia del PR #{number} de {repo}: {error}', en: 'Couldn\'t check out PR #{number} of {repo}: {error}' },
   'reviews.closeConversationFirst': { es: 'La revisión {key} tiene una conversación abierta: ciérrala y vuelve a terminarla.', en: 'The review {key} has an open conversation: close it and finish it again.' },
-  'reviews.workLeft': { es: 'La revisión {key} ya no tiene PR que esperen la tuya, pero hay cambios en su copia ({where}). ¿La quito igualmente?', en: 'The review {key} has no PRs awaiting yours anymore, but its copy has changes ({where}). Remove it anyway?' },
+  'reviews.workLeft': { es: '{key} ya no espera tu revisión, pero hay cambios en su copia ({where}). ¿La quito igualmente?', en: '{key} no longer awaits your review, but its copy has changes ({where}). Remove it anyway?' },
   'reviews.removeAnyway': { es: 'Quitarla', en: 'Remove it' },
   'reviews.keep': { es: 'Dejarla', en: 'Keep it' },
-  'reviews.retired': { es: 'Revisión {key} terminada: sus copias y su holograma se han ido.', en: 'Review {key} done: its copies and its hologram are gone.' },
+  'reviews.retired': { es: 'Revisión {key} terminada: su copia y su holograma se han ido.', en: 'Review {key} done: its copy and its hologram are gone.' },
   // to the review's conversation
   'reviews.prompt': {
-    es: `Revisión de {key}: el Supervisor te pide revisar estos PR de otra persona. Cada uno tiene su copia (worktree, separado en su commit de cabeza; sin rama local) en una subcarpeta de esta:
-{prs}
+    es: `Revisión de {key}: el Supervisor te pide revisar este PR de otra persona. Su copia es un worktree separado en su commit de cabeza (sin rama local):
+{pr}
 
 {jira}
 
-Antes de revisar cada repo, lee su CLAUDE.md y su AGENTS.md (y lo que enlacen): son sus normas. Lee el diff contra su base (\`git diff origin/<base>...HEAD\` en su copia, o \`gh pr diff\`), la descripción y las conversaciones del PR (\`gh pr view --comments\`), y comprueba que cumple la tarea.
-Prepara la revisión de cada PR: un resumen, los comentarios en línea (archivo:línea, con el porqué y una propuesta) y el veredicto (aprobar, pedir cambios o comentar). Enséñasela al Supervisor y pregúntale con AskUserQuestion antes de publicar nada: no publiques sin su sí.`,
-    en: `Review of {key}: the Overseer asks you to review these PRs by someone else. Each one has its copy (a worktree, detached at its head commit; no local branch) in a subfolder of this one:
-{prs}
+Antes de revisar, lee el CLAUDE.md y el AGENTS.md del repo (y lo que enlacen): son sus normas. Lee el diff contra su base (\`git diff origin/<base>...HEAD\` en su copia, o \`gh pr diff\`), la descripción y las conversaciones del PR (\`gh pr view --comments\`), y comprueba que cumple la tarea.
+Prepara la revisión: un resumen, los comentarios en línea (archivo:línea, con el porqué y una propuesta) y el veredicto (aprobar, pedir cambios o comentar). Enséñasela al Supervisor y pregúntale con AskUserQuestion antes de publicar nada: no publiques sin su sí.`,
+    en: `Review of {key}: the Overseer asks you to review this PR by someone else. Its copy is a worktree detached at its head commit (no local branch):
+{pr}
 
 {jira}
 
-Before reviewing each repo, read its CLAUDE.md and AGENTS.md (and what they link): they are its rules. Read the diff against its base (\`git diff origin/<base>...HEAD\` in its copy, or \`gh pr diff\`), the PR's description and conversations (\`gh pr view --comments\`), and check that it does the task.
-Draft the review of each PR: a summary, the inline comments (file:line, with the why and a suggestion) and the verdict (approve, request changes or comment). Show it to the Overseer and ask with AskUserQuestion before posting anything: don't post without their yes.`,
+Before reviewing, read the repo's CLAUDE.md and AGENTS.md (and what they link): they are its rules. Read the diff against its base (\`git diff origin/<base>...HEAD\` in its copy, or \`gh pr diff\`), the PR's description and conversations (\`gh pr view --comments\`), and check that it does the task.
+Draft the review: a summary, the inline comments (file:line, with the why and a suggestion) and the verdict (approve, request changes or comment). Show it to the Overseer and ask with AskUserQuestion before posting anything: don't post without their yes.`,
   },
   'reviews.promptPR': { es: '- {repo}#{number} «{title}», de {author} ({url}): {base} ← {branch}. Copia: {where}', en: '- {repo}#{number} “{title}”, by {author} ({url}): {base} ← {branch}. Copy: {where}' },
+  'reviews.promptHere': { es: 'esta carpeta', en: 'this folder' },
   'reviews.promptNoWorktree': { es: 'ninguna (su repo no tiene sala en el refugio: revisa con `gh pr diff`)', en: 'none (its repo has no room in the shelter: review with `gh pr diff`)' },
   'reviews.promptJira': { es: 'La tarea en Jira, {key} «{title}» (estado: {state}; épica: {epic}):\n{description}', en: 'The task in Jira, {key} “{title}” (status: {state}; epic: {epic}):\n{description}' },
   'reviews.promptJiraRead': { es: 'La tarea es {key}: lee el ticket con tu conector de Jira antes de revisar.', en: 'The task is {key}: read the ticket with your Jira connector before reviewing.' },
   'reviews.promptNoTask': { es: 'Este PR no lleva clave de tarea: su descripción es todo el contexto.', en: 'This PR has no task key: its description is all the context.' },
   'reviews.update': { es: 'Novedades en la revisión de {key}:\n{changes}', en: 'News in the review of {key}:\n{changes}' },
-  'reviews.newPR': { es: 'Nuevo PR de la tarea: {repo}#{number} «{title}» ({url}). Copia: {where}', en: 'New PR of the task: {repo}#{number} “{title}” ({url}). Copy: {where}' },
   'reviews.newCommits': { es: '{repo}#{number} tiene commits nuevos ({before} → {now}); su copia ya está en {now}. Revisa lo que cambia (`git diff {before} {now}`).', en: '{repo}#{number} has new commits ({before} → {now}); its copy is already at {now}. Review what changes (`git diff {before} {now}`).' },
   'reviews.newCommitsNotMoved': { es: '{repo}#{number} tiene commits nuevos ({before} → {now}), pero su copia tiene cambios tuyos y sigue en {before}.', en: '{repo}#{number} has new commits ({before} → {now}), but its copy has changes of yours and stays at {before}.' },
   'reviews.requestedAgain': { es: '{author} vuelve a pedir tu revisión en {repo}#{number}.', en: '{author} asks for your review again on {repo}#{number}.' },
-  'reviews.prLeft': { es: '{repo}#{number} ya no espera tu revisión (fusionado, cerrado o retirada la petición): su copia se ha quitado.', en: '{repo}#{number} no longer awaits your review (merged, closed or request withdrawn): its copy has been removed.' },
   // the AI review of a compare page, on demand (server/compareReview.ts, server/page/notes.js, web/src/ui/Browsers.tsx)
   'reviewer.prompt': {
     es: `Eres el revisor de código de {repo}: revisa un cambio antes de que se suba como PR en borrador, para que lo que comentaría un revisor automático de PR (como Bugbot) se arregle antes. No ves la conversación de quien lo hizo, a propósito: juzga solo el código.

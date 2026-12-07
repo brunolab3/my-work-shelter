@@ -1,6 +1,6 @@
 // The Review room (type 'review'): others' PRs that ask for the Overseer's review (shared/reviews.ts). Its centrepiece is
-// the wall screen with the three columns (to review, changes requested, approved), one card per review (a task across
-// repos, or a lone PR) in its task's colour; a click opens the board (web/src/ui/Review.tsx). Each review opened has its
+// the wall screen with the three columns (to review, changes requested, approved), one card per review (one PR)
+// in its task's colour; a click opens the board (web/src/ui/Review.tsx). Each review opened has its
 // hologram standing at the front edge, like a repo room's copies (holograms.ts). Below the screen, the reading table.
 import { t } from '@shared/language';
 import * as THREE from 'three';
@@ -13,8 +13,8 @@ import { taskColor } from '@shared/tasks';
 import { knowTasks, versionColors } from '../../ui/tasks';
 
 const short = (p: { repo: string; number: number }) => `${p.repo.split('/').pop()}#${p.number}`;
-/** A review's colour: its task's (a lone PR's key has none: the holograms' cyan) */
-export const reviewTone = (r: Pick<Review, 'key'>) => taskColor(r.key);
+/** A review's colour: its task's (a PR without one has none: the holograms' cyan) */
+export const reviewTone = (r: Pick<Review, 'task'>) => taskColor(r.task);
 
 /** The big screen: three columns of review cards */
 export class ReviewScreen {
@@ -54,7 +54,7 @@ export class ReviewScreen {
         g.fillStyle = CARD; g.fillRect(x, y, w, fh);
         g.strokeStyle = tone + 'aa'; g.lineWidth = r.started ? 3.5 : 2; g.strokeRect(x + 1.5, y + 1.5, w - 3, fh - 3);
         g.fillStyle = tone; g.fillRect(x, y, 10, fh);
-        g.font = `700 ${fId}px ${SOURCES.mono}`; g.fillText(`${r.started ? '◉ ' : ''}${r.key.includes('#') ? short(r.prs[0]) : r.key}`, x + 16, y + 8);
+        g.font = `700 ${fId}px ${SOURCES.mono}`; g.fillText(`${r.started ? '◉ ' : ''}${r.task ?? short(r.prs[0])}`, x + 16, y + 8);
         g.textAlign = 'right'; g.font = `600 15px ${SOURCES.mono}`; g.fillStyle = col;
         g.fillText(r.prs.map(p => short(p) + (p.draft ? '·d' : '')).join(' ').slice(0, 40), x + w - 10, y + 11); g.textAlign = 'left';
         g.fillStyle = INK; g.font = `500 ${fTit}px ${SOURCES.mono}`;
@@ -103,7 +103,7 @@ export async function furnishReview(ctx: Context) {
   ctx.onUpdate((_dt, time) => {
     const b = live.get().reviews;
     if (b !== seen || colors !== versionColors.get().v) {
-      if (b !== seen) knowTasks(b.reviews.map(r => r.key).filter(k => !k.includes('#')));
+      if (b !== seen) knowTasks(b.reviews.map(r => r.task).filter((k): k is string => !!k));
       seen = b; colors = versionColors.get().v; screenBoard.set(b);
     }
     (screen.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.95 + Math.sin(time * 11) * 0.03;

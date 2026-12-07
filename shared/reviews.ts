@@ -1,5 +1,5 @@
-// The Review room: others' PRs that ask for the Overseer's review, in three columns, grouped by task (one review per
-// Jira key, across repos; a PR without one is its own review). Pure: used by the client, the server and the tests.
+// The Review room: others' PRs that ask for the Overseer's review, in three columns, one review per PR (with its task's
+// Jira key when it has one). Pure: used by the client, the server and the tests.
 import { branchTask, textKey } from './tasks.ts';
 import type { PRAiReview } from './compareReview.ts';
 
@@ -15,12 +15,12 @@ export interface ReviewPR {
   reviewed: boolean;                                    // they have left a review (any kind)
 }
 export interface ReviewPRCard extends ReviewPR { column: ReviewColumn; ai?: PRAiReview }   // ai: its AI review, if asked for
-/** A review: every PR of one task (or a lone PR), with where its worktrees and conversation stand */
+/** A review: one PR (`prs` holds only it), with its task and where its worktree and conversation stand */
 export interface Review {
-  key: string; title: string; column: ReviewColumn; prs: ReviewPRCard[]; updated: number;
-  started: boolean;                                     // its worktrees and conversation exist (opened by the Overseer)
+  key: string; task?: string; title: string; column: ReviewColumn; prs: ReviewPRCard[]; updated: number;
+  started: boolean;                                     // its worktree and conversation exist (opened by the Overseer)
   folder?: string;                                      // the conversation's folder, once started
-  missing?: string[];                                   // repos of its PRs with no room in the shelter (no worktree)
+  missing?: string[];                                   // its repo, when it has no room in the shelter (no worktree)
 }
 
 /** What the Review room shows: GitHub's state (`off` not connected, `reading` before its first answer) and the reviews */
@@ -33,37 +33,28 @@ export function reviewColumn(p: Pick<ReviewPR, 'requested' | 'verdict'>): Review
   return p.verdict === 'CHANGES_REQUESTED' ? 'changes' : 'approved';
 }
 
-/** The review a PR belongs to: its task (branch, then title) or, without one, the PR itself (`owner/repo#12`: `PR-12`
- *  would mix PRs of different repos) */
-export const reviewKey = (p: Pick<ReviewPR, 'branch' | 'title' | 'repo' | 'number'>) =>
-  branchTask(p.branch) ?? textKey(p.title) ?? `${p.repo.toLowerCase()}#${p.number}`;
+/** A PR's review: the PR itself (`owner/repo#12`: `PR-12` would mix PRs of different repos) */
+export const reviewKey = (p: Pick<ReviewPR, 'repo' | 'number'>) => `${p.repo.toLowerCase()}#${p.number}`;
+
+/** A PR's task, as tasks do (branch, then title): its card's colour and its conversation's Jira context */
+export const reviewTask = (p: Pick<ReviewPR, 'branch' | 'title'>) => branchTask(p.branch) ?? textKey(p.title);
 
 /** The folder name of a review's conversation (a key as a safe file name: `owner/repo#12` → `owner-repo-12`) */
 export const reviewFolderName = (key: string) => key.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'review';
 
-/** A PR's worktree folder inside its review: the repo's name and the PR's number (`webclient-1234`), so two PRs of
- *  one task in the same repo get one each */
+/** A PR's folder: the repo's name and the PR's number (`webclient-1234`) */
 export const reviewPRFolder = (repo: string, number: number) => reviewFolderName(`${repo.split('/').pop() ?? repo}-${number}`);
 
-const URGENCY: Record<ReviewColumn, number> = { review: 0, changes: 1, approved: 2 };
-
-/** The reviews of a set of PRs: grouped by key, each in the most urgent column of its PRs, most recently updated first */
+/** The reviews of a set of PRs: one per PR, most recently updated first */
 export function groupReviews(prs: ReviewPR[], started: Record<string, string> = {}, rooms: string[] = []): Review[] {
-  const by = new Map<string, ReviewPRCard[]>();
-  for (const p of prs) {
-    const k = reviewKey(p);
-    const list = by.get(k) ?? [];
-    if (!list.some(x => x.url === p.url)) list.push({ ...p, column: reviewColumn(p) });
-    by.set(k, list);
-  }
+  const by = new Map<string, ReviewPR>();
+  for (const p of prs) if (!by.has(reviewKey(p))) by.set(reviewKey(p), p);
   const known = new Set(rooms.map(r => r.toLowerCase()));
-  return [...by].map(([key, list]): Review => {
-    list.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
-    const column = list.map(p => p.column).sort((a, b) => URGENCY[a] - URGENCY[b])[0];
-    const missing = [...new Set(list.map(p => p.repo).filter(r => !known.has(r.toLowerCase())))];
+  return [...by].map(([key, p]): Review => {
+    const task = reviewTask(p);
     return {
-      key, title: list[0].title, column, prs: list, updated: Math.max(...list.map(p => p.updated)),
-      started: key in started, ...(started[key] ? { folder: started[key] } : {}), ...(missing.length ? { missing } : {}),
+      key, ...(task ? { task } : {}), title: p.title, column: reviewColumn(p), prs: [{ ...p, column: reviewColumn(p) }], updated: p.updated,
+      started: key in started, ...(started[key] ? { folder: started[key] } : {}), ...(known.has(p.repo.toLowerCase()) ? {} : { missing: [p.repo] }),
     };
   }).sort((a, b) => b.updated - a.updated);
 }

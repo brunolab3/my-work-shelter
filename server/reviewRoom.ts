@@ -1,18 +1,18 @@
 // The Review room: others' PRs that ask for the Overseer's review (shared/reviews.ts), read every minute with GitHub
-// connected (from the shared read, githubSnapshot.ts: those that request their review by name and those they have reviewed). Each review (a
-// task key, across repos, or a lone PR) starts when the Overseer opens it: a folder of its own in the room's folder with
-// one worktree per PR, detached at its head (fetched from `pull/<n>/head`, so forks work too; no local branch, nothing
-// to push), and one conversation there, which drafts the review and posts nothing without the Overseer's yes
-// (`reviewGate` in sessions.ts). The repos' rooms never see these worktrees (`hideWorktreesUnder` in repos.ts).
-// What changes later goes to that conversation: a new PR of the task (its worktree first), new commits (the worktree
-// follows them if nothing was changed in it), a request made again after a verdict, a PR that leaves. A PR leaves when
-// it is merged or closed, or no longer requested and never reviewed; a review with no PRs left retires with its folder
-// (waiting for an open conversation; asking the Overseer once if something was changed in a worktree).
+// connected (from the shared read, githubSnapshot.ts: those that request their review by name and those they have reviewed).
+// Each review (one PR) starts when the Overseer opens it: its worktree, detached at its head (fetched from
+// `pull/<n>/head`, so forks work too; no local branch, nothing to push), as a folder of its own in the room's folder,
+// and one conversation there, which drafts the review and posts nothing without the Overseer's yes (`reviewGate` in
+// sessions.ts). The repos' rooms never see these worktrees (`hideWorktreesUnder` in repos.ts).
+// What changes later goes to that conversation: new commits (the worktree follows them if nothing was changed in it), a
+// request made again after a verdict. A PR leaves when it is merged or closed, or no longer requested and never
+// reviewed; its review then retires with its folder (waiting for an open conversation; asking the Overseer once if
+// something was changed in the worktree).
 // Read-only towards GitHub: `git fetch` with the Overseer's own credentials, as when pulling.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { SessionSummary } from '../shared/protocol.ts';
-import { groupReviews, reviewColumn, reviewKey, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, type Review, type ReviewColumn, type ReviewPR } from '../shared/reviews.ts';
+import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewPRFolder, reviewPRsOfGitHub, type Review, type ReviewColumn, type ReviewPR } from '../shared/reviews.ts';
 import { isJiraKey } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
 
@@ -26,8 +26,25 @@ export const REVIEW_ROOM_FIELDS = `number title url isDraft updatedAt headRefNam
 
 export interface RepoRoom { id: string; path: string; repo?: string }
 export interface TaskContext { title?: string; status?: string; epic?: string; description?: string }
-/** A started review, as saved: its folder and, per PR (by URL), its worktree, the head it shows and its column */
-interface Started { folder: string; prs: Record<string, { dir?: string; head: string; column: ReviewColumn; number: number; repo: string }> }
+/** A started review, as saved: its conversation's folder, its worktree (the folder itself, or a subfolder in those
+ *  started when a review was a task across repos), the head it shows and its column */
+interface Started { folder: string; dir?: string; url: string; head: string; column: ReviewColumn; number: number; repo: string; title: string; task?: string }
+
+/** The saved reviews, with those of a task across repos (`{ folder, prs: { [url]: … } }`, before one review per PR)
+ *  as one per PR, each keeping its folder and worktree (and so its conversation) */
+export function startedOf(saved: Record<string, any>): Record<string, Started> {
+  const out: Record<string, Started> = {};
+  for (const [key, s] of Object.entries(saved ?? {})) {
+    if (typeof s?.folder !== 'string') continue;
+    if (!s.prs) { if (typeof s.url === 'string') out[key] = s; continue; }
+    for (const [url, p] of Object.entries<any>(s.prs)) {
+      if (!p?.repo || !p.number) continue;
+      out[reviewKey(p)] = { folder: s.folder, ...(p.dir ? { dir: p.dir } : {}), url, head: p.head ?? '', column: p.column ?? 'review', number: p.number, repo: p.repo,
+        title: '', ...(isJiraKey(key) ? { task: key } : {}) };
+    }
+  }
+  return out;
+}
 
 export interface CtxReviewRoom {
   connection(): Promise<{ real: boolean; token?: string }>;
@@ -64,7 +81,7 @@ export class ReviewRoom {
     try {
       if (existsSync(this.file)) {
         const j = JSON.parse(readFileSync(this.file, 'utf8'));
-        if (j?.started && typeof j.started === 'object') this.started = j.started;
+        if (j?.started && typeof j.started === 'object') this.started = startedOf(j.started);
         if (Array.isArray(j?.asked)) this.asked = j.asked.filter((x: unknown) => typeof x === 'string');
         if (Array.isArray(j?.approved)) this.approved = j.approved.filter((x: unknown) => typeof x === 'string');
       }
@@ -78,11 +95,8 @@ export class ReviewRoom {
     return groupReviews(this.prs, folders, this.repoRooms.map(r => r.repo).filter((r): r is string => !!r));
   }
   /** The started reviews (their holograms), also before GitHub answers */
-  startedReviews(): { key: string; folder: string; title: string; repos: string[] }[] {
-    return Object.entries(this.started).map(([key, s]) => {
-      const prs = this.prs.filter(p => s.prs[p.url]);
-      return { key, folder: s.folder, title: prs[0]?.title ?? '', repos: [...new Set(Object.values(s.prs).map(p => p.repo))] };
-    });
+  startedReviews(): { key: string; task?: string; folder: string; title: string; repos: string[] }[] {
+    return Object.entries(this.started).map(([key, s]) => ({ key, ...(s.task ? { task: s.task } : {}), folder: s.folder, title: s.title, repos: [s.repo] }));
   }
   private publish() { this.ctx.changed(this.reviews()); }
 
@@ -103,20 +117,17 @@ export class ReviewRoom {
     this.publish();
   }
 
-  /** Opens a review (the Overseer's click): its worktrees and its conversation. The conversation's id */
+  /** Opens a review (the Overseer's click): its worktree and its conversation. The conversation's id */
   async open(key: string): Promise<string | undefined> {
-    const prs = this.prs.filter(p => reviewKey(p) === key);
-    if (!prs.length && !this.started[key]) throw new Error(t('reviews.notFound', { key: key }));
-    if (!this.started[key]) {
-      const folder = path.join(this.ctx.root(), reviewFolderName(key));
-      mkdirSync(folder, { recursive: true });
-      this.started[key] = { folder, prs: {} };
-      for (const p of prs) await this.addPR(key, p).catch(e => this.ctx.notice(t('reviews.couldNotCheckOut', { number: p.number, repo: p.repo, error: String((e as Error).message).split('\n')[0].slice(0, 160) })));
+    const p = this.prs.find(x => reviewKey(x) === key);
+    if (!p && !this.started[key]) throw new Error(t('reviews.notFound', { key: key }));
+    if (!this.started[key] && p) {
+      await this.start(key, p).catch(e => this.ctx.notice(t('reviews.couldNotCheckOut', { number: p.number, repo: p.repo, error: String((e as Error).message).split('\n')[0].slice(0, 160) })));
       this.save();
       this.publish();
     }
     const s = this.started[key];
-    const context = isJiraKey(key) ? await this.ctx.jira(key).catch(() => undefined) : undefined;
+    const context = s.task && isJiraKey(s.task) ? await this.ctx.jira(s.task).catch(() => undefined) : undefined;
     return this.ctx.open(s.folder, this.prompt(key, context), false);
   }
 
@@ -130,65 +141,49 @@ export class ReviewRoom {
 
   private prompt(key: string, task?: TaskContext): string {
     const s = this.started[key];
-    const prs = this.prs.filter(p => s.prs[p.url]);
-    const lines = prs.map(p => t('reviews.promptPR', { repo: p.repo, number: p.number, title: p.title, author: p.author, url: p.url, base: p.base, branch: p.branch,
-      where: s.prs[p.url].dir ? path.relative(s.folder, s.prs[p.url].dir!) : t('reviews.promptNoWorktree') })
-      + (this.ctx.aiPage?.(p.url) ? t('reviews.promptAiPage', { page: this.ctx.aiPage(p.url)! }) : ''));
-    const jira = task?.title ? t('reviews.promptJira', { key: key, title: task.title, state: task.status ?? '—', epic: task.epic ?? '—', description: (task.description ?? '').slice(0, 6000) || '—' })
-      : isJiraKey(key) ? t('reviews.promptJiraRead', { key: key }) : t('reviews.promptNoTask');
-    return t('reviews.prompt', { key: key, prs: lines.join('\n'), jira });
+    const p = this.prs.find(x => x.url === s.url);
+    const pr = t('reviews.promptPR', { repo: s.repo, number: s.number, title: p?.title ?? s.title, author: p?.author ?? '—', url: s.url, base: p?.base ?? '—', branch: p?.branch ?? '—',
+      where: !s.dir ? t('reviews.promptNoWorktree') : s.dir === s.folder ? t('reviews.promptHere') : path.relative(s.folder, s.dir) })
+      + (this.ctx.aiPage?.(s.url) ? t('reviews.promptAiPage', { page: this.ctx.aiPage(s.url)! }) : '');
+    const jira = task?.title ? t('reviews.promptJira', { key: s.task!, title: task.title, state: task.status ?? '—', epic: task.epic ?? '—', description: (task.description ?? '').slice(0, 6000) || '—' })
+      : s.task && isJiraKey(s.task) ? t('reviews.promptJiraRead', { key: s.task }) : t('reviews.promptNoTask');
+    return t('reviews.prompt', { key: key, pr, jira });
   }
 
-  /** Its worktree for one PR: fetched from GitHub and detached at its head, in the review's folder */
-  private async addPR(key: string, p: ReviewPR) {
-    const s = this.started[key];
+  /** Starts a review: its folder is the PR's worktree, fetched from GitHub and detached at its head (a plain folder when
+   *  its repo has no room) */
+  private async start(key: string, p: ReviewPR) {
+    const folder = path.join(this.ctx.root(), reviewPRFolder(p.repo, p.number));
+    const task = reviewTask(p);
+    const s: Started = { folder, url: p.url, head: p.head, column: reviewColumn(p), number: p.number, repo: p.repo, title: p.title, ...(task ? { task } : {}) };
+    this.started[key] = s;
     const room = this.repoRooms.find(r => r.repo === p.repo.toLowerCase());
-    if (!room) { s.prs[p.url] = { head: p.head, column: reviewColumn(p), number: p.number, repo: p.repo }; return; }
-    const dir = path.join(s.folder, reviewPRFolder(p.repo, p.number));
-    if (!existsSync(dir)) {
-      await this.ctx.git(room.path, ['worktree', 'prune']).catch(() => '');
-      await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `pull/${p.number}/head`]);
-      await this.ctx.git(room.path, ['worktree', 'add', '--detach', dir, p.head]);
-    }
-    s.prs[p.url] = { dir, head: p.head, column: reviewColumn(p), number: p.number, repo: p.repo };
+    try {
+      if (room && !existsSync(path.join(folder, '.git'))) {
+        await this.ctx.git(room.path, ['worktree', 'prune']).catch(() => '');
+        await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `pull/${p.number}/head`]);
+        await this.ctx.git(room.path, ['worktree', 'add', '--detach', folder, p.head]);
+      }
+      if (room) s.dir = folder;
+    } finally { mkdirSync(folder, { recursive: true }); }
   }
 
-  /** What changed in a started review since the last round, to its worktrees and its conversation */
+  /** What changed in a started review since the last round, to its worktree and its conversation */
   private async follow(key: string): Promise<boolean> {
     const s = this.started[key];
-    const now = this.prs.filter(p => reviewKey(p) === key);
+    const p = this.prs.find(x => x.url === s.url);
+    if (!p) return this.retire(key, false);   // merged, closed, or no longer asking for this review
     const news: string[] = [];
     let changed = false;
-    for (const p of now) {
-      const was = s.prs[p.url];
-      const column = reviewColumn(p);
-      if (!was) {
-        await this.addPR(key, p).catch(e => {
-          s.prs[p.url] = { head: p.head, column, number: p.number, repo: p.repo };
-          this.ctx.notice(t('reviews.couldNotCheckOut', { number: p.number, repo: p.repo, error: String((e as Error).message).split('\n')[0].slice(0, 160) }));
-        });
-        news.push(t('reviews.newPR', { repo: p.repo, number: p.number, title: p.title, url: p.url, where: s.prs[p.url].dir ? path.relative(s.folder, s.prs[p.url].dir!) : t('reviews.promptNoWorktree') }));
-        changed = true;
-        continue;
-      }
-      if (was.head !== p.head) {
-        const moved = was.dir ? await this.moveTo(was.dir, was.head, p) : false;
-        news.push(t(moved || !was.dir ? 'reviews.newCommits' : 'reviews.newCommitsNotMoved', { repo: p.repo, number: p.number, before: was.head.slice(0, 7), now: p.head.slice(0, 7) }));
-        was.head = p.head; changed = true;
-      }
-      if (column === 'review' && was.column !== 'review' && p.requested) news.push(t('reviews.requestedAgain', { repo: p.repo, number: p.number, author: p.author }));
-      if (was.column !== column) { was.column = column; changed = true; }
+    const column = reviewColumn(p);
+    if (s.head !== p.head) {
+      const moved = s.dir ? await this.moveTo(s.dir, s.head, p) : false;
+      news.push(t(moved || !s.dir ? 'reviews.newCommits' : 'reviews.newCommitsNotMoved', { repo: p.repo, number: p.number, before: s.head.slice(0, 7), now: p.head.slice(0, 7) }));
+      s.head = p.head; changed = true;
     }
-    // the PRs that left: merged, closed, or no longer asking for this review
-    const gone = Object.entries(s.prs).filter(([url]) => !now.some(p => p.url === url));
-    if (gone.length === Object.keys(s.prs).length && gone.length) return await this.retire(key, false) || changed;
-    for (const [url, x] of gone) {
-      if (x.dir && !(await this.removable(x.dir, x.head, false))) continue;
-      if (x.dir) await this.removeDir(x.dir, x.repo);
-      delete s.prs[url];
-      news.push(t('reviews.prLeft', { repo: x.repo, number: x.number }));
-      changed = true;
-    }
+    if (column === 'review' && s.column !== 'review' && p.requested) news.push(t('reviews.requestedAgain', { repo: p.repo, number: p.number, author: p.author }));
+    if (s.column !== column) { s.column = column; changed = true; }
+    if (s.title !== p.title) { s.title = p.title; changed = true; }
     if (news.length) await this.ctx.tell(s.folder, t('reviews.update', { key: key, changes: news.map(n => `- ${n}`).join('\n') })).catch(() => false);
     return changed;
   }
@@ -228,19 +223,18 @@ export class ReviewRoom {
     else rmSync(dir, { recursive: true, force: true });
   }
 
-  /** Retires a review: its worktrees and its folder (what isn't git's goes to the Trash). With an open conversation it
-   *  waits; with work left in a worktree it asks the Overseer once */
+  /** Retires a review: its worktree and its folder (what isn't git's goes to the Trash; a folder shared with another
+   *  review, from when one was a task, stays for it). With an open conversation it waits; with work left in the
+   *  worktree it asks the Overseer once */
   private async retire(key: string, byHand: boolean): Promise<boolean> {
     const s = this.started[key];
     const approved = this.approved.includes(key);
     if (this.conversationIn(s.folder)) { if (byHand) this.ctx.notice(t('reviews.closeConversationFirst', { key: key })); return false; }
-    const dirty: string[] = [];
-    for (const x of Object.values(s.prs)) if (x.dir && !(await this.removable(x.dir, x.head, approved))) dirty.push(path.basename(x.dir));
-    if (dirty.length) {
-      const asked = `${key}|${dirty.join(',')}`;
+    if (s.dir && !(await this.removable(s.dir, s.head, approved))) {
+      const asked = `${key}|${path.basename(s.dir)}`;
       if (!byHand && this.asked.includes(asked)) return false;
       this.asked.push(asked);
-      this.ctx.ask(t('reviews.workLeft', { key: key, where: dirty.join(', ') }), async () => {
+      this.ctx.ask(t('reviews.workLeft', { key: key, where: path.basename(s.dir) }), async () => {
         if (!this.started[key]) return;
         this.approved.push(key);
         await this.retire(key, true);
@@ -249,11 +243,13 @@ export class ReviewRoom {
       });
       return true;
     }
-    for (const x of Object.values(s.prs)) if (x.dir) await this.removeDir(x.dir, x.repo);
-    const loose = existsSync(s.folder) ? readdirSync(s.folder).map(n => path.join(s.folder, n)) : [];
-    if (loose.length) await this.ctx.trash(loose);
-    rmSync(s.folder, { recursive: true, force: true });
+    if (s.dir) await this.removeDir(s.dir, s.repo);
     delete this.started[key];
+    if (!Object.values(this.started).some(x => x.folder === s.folder)) {
+      const loose = existsSync(s.folder) ? readdirSync(s.folder).map(n => path.join(s.folder, n)) : [];
+      if (loose.length) await this.ctx.trash(loose);
+      rmSync(s.folder, { recursive: true, force: true });
+    }
     this.approved = this.approved.filter(k => k !== key);
     this.ctx.notice(t('reviews.retired', { key: key }));
     return true;

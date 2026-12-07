@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, existsSync, realpathSync, rmSync } from 'no
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { ReviewRoom, type CtxReviewRoom } from './reviewRoom.ts';
+import { ReviewRoom, startedOf, type CtxReviewRoom } from './reviewRoom.ts';
 import { hideWorktreesUnder, worktreeList } from './repos.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 
@@ -58,37 +58,37 @@ function room(s: ReturnType<typeof setup>) {
   const r = new ReviewRoom(s.tmp, ctx);
   return { r, told, opened, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; } };
 }
+const K = 'acme/web#12';
 const empty = { data: { viewer: { login: 'me' }, requested: { nodes: [] }, reviewed: { nodes: [] } } };
 
 describe('ReviewRoom', () => {
   it('lists a requested PR without touching anything until the Overseer opens it', async () => {
     const s = setup(), x = room(s);
     await x.r.poll();
-    expect(x.r.reviews().map(v => [v.key, v.column, v.started])).toEqual([['ABC-1', 'review', false]]);
+    expect(x.r.reviews().map(v => [v.key, v.column, v.started])).toEqual([['acme/web#12', 'review', false]]);
     expect(existsSync(s.root)).toBe(false);
   });
 
-  it('opening it checks out each PR detached at its head, hidden from the repo room, and starts one conversation with the task', async () => {
+  it('opening it checks out the PR detached at its head as its folder, hidden from the repo room, and starts its conversation with the task', async () => {
     const s = setup(), x = room(s);
     await x.r.poll();
-    expect(await x.r.open('ABC-1')).toBe('sess-1');
-    const dir = path.join(s.root, 'ABC-1', 'web-12');
+    expect(await x.r.open(K)).toBe('sess-1');
+    const dir = path.join(s.root, 'web-12');
     expect(sh(dir, 'rev-parse', 'HEAD')).toBe(s.head);
     expect(sh(dir, 'branch', '--show-current')).toBe('');
     expect(x.opened[0]).toContain('acme/web#12');
-    expect(x.opened[0]).toContain('web-12');
     expect(x.opened[0]).toContain('Do the thing');
     hideWorktreesUnder([s.root]);
     expect((await worktreeList(s.clone)).map(w => w.path)).toEqual([s.clone]);
     hideWorktreesUnder([]);
     expect((await worktreeList(s.clone)).length).toBe(2);
-    expect(x.r.startedReviews()).toEqual([{ key: 'ABC-1', folder: path.join(s.root, 'ABC-1'), title: 'ABC-1 Thing', repos: ['acme/web'] }]);
+    expect(x.r.startedReviews()).toEqual([{ key: K, task: 'ABC-1', folder: dir, title: 'ABC-1 Thing', repos: ['acme/web'] }]);
   });
 
   it('follows new commits when nothing was changed in the copy, and says so when something was', async () => {
     const s = setup(), x = room(s);
-    await x.r.poll(); await x.r.open('ABC-1');
-    const dir = path.join(s.root, 'ABC-1', 'web-12');
+    await x.r.poll(); await x.r.open(K);
+    const dir = path.join(s.root, 'web-12');
     const second = push(s.origin);
     x.set({ data: { viewer: { login: 'me' }, requested: { nodes: [node(second)] }, reviewed: { nodes: [] } } });
     await x.r.poll();
@@ -104,7 +104,7 @@ describe('ReviewRoom', () => {
 
   it('a verdict moves the card; a request made again goes back to review and tells the conversation', async () => {
     const s = setup(), x = room(s);
-    await x.r.poll(); await x.r.open('ABC-1');
+    await x.r.poll(); await x.r.open(K);
     x.set({ data: { viewer: { login: 'me' }, requested: { nodes: [] }, reviewed: { nodes: [node(s.head, { latestOpinionatedReviews: { nodes: [{ state: 'CHANGES_REQUESTED', author: { login: 'me' } }] } })] } } });
     await x.r.poll();
     expect(x.r.reviews()[0].column).toBe('changes');
@@ -116,8 +116,8 @@ describe('ReviewRoom', () => {
 
   it('retires when no PR is left: waits for an open conversation, asks once with changes left, otherwise removes everything', async () => {
     const s = setup(), x = room(s);
-    await x.r.poll(); await x.r.open('ABC-1');
-    const folder = path.join(s.root, 'ABC-1'), dir = path.join(folder, 'web-12');
+    await x.r.poll(); await x.r.open(K);
+    const folder = path.join(s.root, 'web-12'), dir = folder;
     x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
     x.set(empty);
     await x.r.poll();
@@ -135,17 +135,44 @@ describe('ReviewRoom', () => {
 
   it('a failed read never retires anything', async () => {
     const s = setup(), x = room(s);
-    await x.r.poll(); await x.r.open('ABC-1');
+    await x.r.poll(); await x.r.open(K);
     x.set({ errors: [{ message: 'rate limited' }] });
     await expect(x.r.poll()).rejects.toThrow('rate limited');
-    expect(existsSync(path.join(s.root, 'ABC-1', 'web-12'))).toBe(true);
+    expect(existsSync(path.join(s.root, 'web-12'))).toBe(true);
   });
 
   it('«Done with this review» removes it now, and the PR stays on the board', async () => {
     const s = setup(), x = room(s);
-    await x.r.poll(); await x.r.open('ABC-1');
-    await x.r.finish('ABC-1');
-    expect(existsSync(path.join(s.root, 'ABC-1'))).toBe(false);
-    expect(x.r.reviews().map(v => [v.key, v.started])).toEqual([['ABC-1', false]]);
+    await x.r.poll(); await x.r.open(K);
+    await x.r.finish(K);
+    expect(existsSync(path.join(s.root, 'web-12'))).toBe(false);
+    expect(x.r.reviews().map(v => [v.key, v.started])).toEqual([[K, false]]);
+  });
+
+  it('a review of a task across repos, as saved before, becomes one per PR keeping its folder and worktree', () => {
+    const old = { 'ABC-1': { folder: '/r/ABC-1', prs: {
+      'https://github.com/acme/web/pull/12': { dir: '/r/ABC-1/web-12', head: 'h1', column: 'review', number: 12, repo: 'acme/web' },
+      'https://github.com/acme/api/pull/3': { head: 'h2', column: 'changes', number: 3, repo: 'Acme/Api' } } } };
+    expect(startedOf(old)).toEqual({
+      'acme/web#12': { folder: '/r/ABC-1', dir: '/r/ABC-1/web-12', url: 'https://github.com/acme/web/pull/12', head: 'h1', column: 'review', number: 12, repo: 'acme/web', title: '', task: 'ABC-1' },
+      'acme/api#3': { folder: '/r/ABC-1', url: 'https://github.com/acme/api/pull/3', head: 'h2', column: 'changes', number: 3, repo: 'Acme/Api', title: '', task: 'ABC-1' },
+    });
+    const now = startedOf(old);
+    expect(startedOf(now)).toEqual(now);
+  });
+
+  it('retiring a migrated review leaves the folder it shares with another one', async () => {
+    const s = setup();
+    const folder = path.join(s.root, 'ABC-1'), dir = path.join(folder, 'web-12');
+    sh(s.clone, 'fetch', '-q', 'origin', 'pull/12/head'); sh(s.clone, 'worktree', 'add', '-q', '--detach', dir, s.head);
+    writeFileSync(path.join(s.tmp, 'reviews.json'), JSON.stringify({ started: { 'ABC-1': { folder, prs: {
+      'https://github.com/acme/web/pull/12': { dir, head: s.head, column: 'review', number: 12, repo: 'acme/web' },
+      'https://github.com/acme/api/pull/3': { head: 'h2', column: 'review', number: 3, repo: 'acme/api' } } } } }));
+    const y = room(s);
+    await y.r.poll();
+    expect(existsSync(folder)).toBe(true);   // acme/web#12 is still asked for; acme/api#3 left and retired
+    expect(y.r.startedReviews().map(r => r.key)).toEqual([K]);
+    await y.r.finish(K);
+    expect(existsSync(folder)).toBe(false);
   });
 });
