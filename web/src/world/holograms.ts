@@ -560,7 +560,7 @@ export class Holograms {
         bio: t('world.holoCopyBio', { name: name, nickname: tIs(a?.nickname ?? ''), branch: f.w.branch || f.path }),
         room: f.room.id, nameRoom: f.room.name, path: f.path, folder: f.path, state: f.ready ? f.state : 'idle', detail: f.detail, sessionId: f.sessionId,
         robot: author?.p.look?.especie === 'robot',
-        copy: { path: f.path, branch: f.w.branch, authorId: f.authorId, nameAuthor: name, nicknameAuthor: a?.nickname ?? '', changes: f.w.changes, advanced: f.w.advanced, ...(f.w.review ? { review: f.w.review } : {}) },
+        copy: { path: f.path, branch: f.w.branch, authorId: f.authorId, nameAuthor: name, nicknameAuthor: a?.nickname ?? '', changes: f.w.changes, advanced: f.w.advanced, ...(f.w.moved ? { moved: f.w.moved } : {}), ...(f.w.review ? { review: f.w.review } : {}) },
       };
     });
   }

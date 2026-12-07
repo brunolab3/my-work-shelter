@@ -335,14 +335,15 @@ function TalkerBust({ x }: { x: DwellerSummary }) {
   return <span className={'console-who-photo' + (x.copy ? ' holo' : '')} style={tone ? { '--tone': tone } as React.CSSProperties : undefined} aria-hidden>{url && <img src={url} alt="" draggable={false} />}</span>;
 }
 
-// The room's talkers (its dwellers, robot-looking ones too, and its worktrees' holographic copies; by state, then most recent conversation first
-// (talkerFirst), those without one last, dwellers before holograms), each with its intercom panel's open conversations
-// and the most urgent one: the selector above the portrait and the bar's hover lists (Bar.tsx) show one row each, with
-// its most urgent conversation's state and when the latest of them last moved, and how many of them are marked as pending
+// The room's talkers (its dwellers, robot-looking ones too, and its worktrees' holographic copies; by state, then last
+// seen first (talkerFirst), those never seen last, dwellers before holograms), each with its intercom panel's open
+// conversations and the most urgent one: the selector above the portrait and the bar's hover lists (Bar.tsx) show one row
+// each, with its most urgent conversation's state and when it was last seen, and how many of them are marked as pending
 // (⚑, flags: shared/flagged.ts); the conversations themselves are the tabs
 /** A talker as the lists name them: a dweller by name, a hologram by its task (or branch) and its author */
 const talkerName = (x: DwellerSummary) => x.copy ? `◇ ${copyCaption(x.copy, copyTask(x.copy) ?? branchCaption(x.copy.branch))} · ${x.copy.nameAuthor}` : x.name;
-/** `last`: when the talker's latest conversation was used, open or closed (a closed tab keeps it as its resume's `modified`) */
+/** `last`: when the talker was last seen: its latest conversation used, open or closed (a closed tab keeps it as its
+ *  resume's `modified`), or, a hologram without any, when its worktree's HEAD last moved */
 export type Talker = { x: DwellerSummary; sess: SessionSummary[]; first?: SessionSummary; state?: TabState; name: string; draft: boolean; flagged: number; last?: number };
 export function roomTalkers(room: string, dwellers: DwellerSummary[], copies: DwellerSummary[], list: WindowCom[], sessions: Record<string, SessionSummary>, flags: Set<string>): Talker[] {
   return [...dwellers.filter(x => x.room === room), ...copies.filter(c => c.room === room)].map(x => {
@@ -350,9 +351,9 @@ export function roomTalkers(room: string, dwellers: DwellerSummary[], copies: Dw
     const sess = tabs.map(p => p.view.type === 'session' ? sessions[p.view.sessionId] : undefined).filter(Boolean) as SessionSummary[];
     const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
     const name = talkerName(x);
-    const last = lastUsed(sess, tabs);
+    const last = lastUsed(sess, tabs) || x.copy?.moved;
     return { x, sess, first, state: tabState(first), name, draft: tabs.some(withText), flagged: flaggedInIntercom(tabs, sessions, flags), last: last || undefined };
-  }).map(q => ({ q, r: { state: q.state, when: Math.max(0, ...q.sess.map(s => s.updated)), name: q.name, id: q.x.id } }))
+  }).map(q => ({ q, r: { state: q.state, when: q.last ?? 0, name: q.name, id: q.x.id } }))
     .sort((a, b) => talkerFirst(a.r, b.r))
     .map(y => y.q);
 }

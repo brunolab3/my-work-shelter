@@ -24,11 +24,11 @@ describe('nthTab and nextTab follow the visible order', () => {
 
 describe('talkerFirst', () => {
   const MIN = 60_000;
-  const q = (id: string, state?: TabState, minute = 0, name = id) => ({ id, state, when: state ? 1_000 * MIN + minute * MIN : 0, name });
-  it('orders by state (waiting, unread, failed, working, ready), then by the minute, then by name; those without a conversation last, as given', () => {
+  const q = (id: string, state?: TabState, minute?: number, name = id) => ({ id, state, when: minute === undefined ? 0 : 1_000 * MIN + minute * MIN, name });
+  it('orders by state (waiting, failed, unread, working, the rest), then last seen by the minute, then by name; those never seen last, as given', () => {
     const l = [q('zeta'), q('lista', 'idle', 9), q('obrera', 'working', 1), q('alfa'), q('wait', 'waiting', 0), q('rota', 'error', 5),
-      q('nueva', 'unread', 2), q('b-vieja', 'idle', 3), q('a-vieja', 'idle', 3), q('urge', 'waiting', 4)];
-    expect(ids([...l].sort(talkerFirst))).toBe('urge wait nueva rota obrera lista a-vieja b-vieja zeta alfa');
+      q('nueva', 'unread', 2), q('b-vieja', 'idle', 3), q('a-vieja', 'idle', 3), q('urge', 'waiting', 4), q('copia', undefined, 6)];
+    expect(ids([...l].sort(talkerFirst))).toBe('urge wait rota nueva obrera lista copia a-vieja b-vieja zeta alfa');
   });
 });
 

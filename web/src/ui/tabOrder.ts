@@ -2,7 +2,8 @@
 import { recentFirst, type Recency } from '@shared/recent';
 
 export type TabState = 'waiting' | 'unread' | 'error' | 'working' | 'idle';
-const RANK: Record<TabState, number> = { waiting: 0, unread: 1, error: 2, working: 3, idle: 4 };
+// as the holograms' urgency (web/src/world/holograms.ts): waiting, failed, unread, working, the rest
+const RANK: Record<TabState, number> = { waiting: 0, error: 1, unread: 2, working: 3, idle: 4 };
 
 /** With «group by room», each group where its first tab is, keeping the order inside it (by `grupo`, or by `clave`). */
 export function groupTabs<T extends { group?: string }>(items: T[], key: (x: T) => string = x => x.group ?? ''): T[] {
@@ -10,11 +11,12 @@ export function groupTabs<T extends { group?: string }>(items: T[], key: (x: T) 
   for (const x of items) if (!groups.has(key(x))) groups.set(key(x), groups.size);
   return [...items].sort((a, b) => groups.get(key(a))! - groups.get(key(b))!);
 }
-/** Lists of talkers (the intercom's selector, the bar's hover list): by their most urgent conversation's state as the
- *  tabs (waiting, unread, failed, working, ready), then by recency (`recentFirst`: by the minute, then by name). Those
- *  without a conversation go last, in the order given (a stable sort keeps dwellers before holograms). */
+/** Lists of talkers (the intercom's selector, the bar's hover list): by their most urgent conversation's state (waiting,
+ *  failed, unread, working; ready and those without a conversation alike), then by when they were last seen
+ *  (`recentFirst`: by the minute, then by name). Those never seen go last, in the order given (a stable sort keeps
+ *  dwellers before holograms). */
 export const talkerFirst = (a: Recency & { state?: TabState }, b: Recency & { state?: TabState }) =>
-  (a.state ? RANK[a.state] : 5) - (b.state ? RANK[b.state] : 5) || (a.state && b.state ? recentFirst(a, b) : 0);
+  (a.state ? RANK[a.state] : 4) - (b.state ? RANK[b.state] : 4) || (a.when && b.when ? recentFirst(a, b) : b.when - a.when);
 
 /** The bar's COM row when its chips don't all fit in `cabe` beside the «+N» chip of width `mas`: which are left out,
  *  sticky so that switching conversations doesn't reshuffle it. Those left out before (`antes`) stay out and the rest

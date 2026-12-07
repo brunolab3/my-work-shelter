@@ -87,6 +87,8 @@ export async function worktrees(filePath: string): Promise<InfoWorktree[]> {
   const main = list[0]?.branch;
   await Promise.all(list.map(async w => {
     w.changes = (await git(w.path, ['status', '--porcelain'])).split('\n').filter(Boolean).length;
+    const moved = /@\{(\d+)\}/.exec(await git(w.path, ['reflog', '-1', '--date=unix', '--format=%gd']))?.[1];
+    if (moved) w.moved = Number(moved) * 1000;
     if (!w.main && main) w.advanced = parseInt((await git(filePath, ['rev-list', '--count', `${main}..${w.branch}`])).trim() || '0', 10) || 0;
     w.external = !w.main && !w.path.includes(path.join(filePath, '.claude', 'worktrees')) && !w.path.startsWith(filePath);
   }));

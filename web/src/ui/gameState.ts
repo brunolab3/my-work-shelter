@@ -8,7 +8,7 @@ export interface DwellerSummary { id: string; name: string; nickname: string; ty
 
 // una copia holográfica (worktree) habla con su propio intercomunicador; trabaja como su autor, dentro del worktree
 import type { ReviewCopy } from '@shared/protocol';
-export interface CopyData { path: string; branch: string; authorId: string; nameAuthor: string; nicknameAuthor: string; changes: number; advanced: number; review?: ReviewCopy }
+export interface CopyData { path: string; branch: string; authorId: string; nameAuthor: string; nicknameAuthor: string; changes: number; advanced: number; moved?: number; review?: ReviewCopy }
 
 export interface StateUI {
   shelter: string;
