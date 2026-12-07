@@ -1,6 +1,6 @@
 // The Review room's board (shared/reviews.ts, server/reviewRoom.ts): others' PRs that ask for the Overseer's review in
 // three columns, one card per review (one PR, in its task's colour). Enter opens the review: its copy and its
-// conversation, where its hologram stands in the room; X retires it (the PR stays on the board).
+// conversation, where its hologram stands in the room; C opens the PR's compare page; X retires it (the PR stays on the board).
 import React, { useState } from 'react';
 import { live, client } from '../net/client';
 import { juego } from './gameState';
@@ -57,6 +57,12 @@ export function PanelReview() {
     SFX.click(); setNotice(t('reviewer.reviewing'));
     client.action('review.aiReview', { url: p.url }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); });
   };
+  // «Compare»: the PR's compare page from its review's copy (server/prAiReview.ts), the AI review's page if it has one
+  const compare = (p?: ReviewPRCard) => {
+    if (!p) return;
+    SFX.click(); setNotice(t('reviews.reading'));
+    client.action<{ path: string }>('review.compare', { url: p.url }).then(r => { setNotice(''); openAiPage(r.path); }).catch(e => { setNotice(e.message); SFX.notAllowed(); });
+  };
   const done = (r?: Review) => { if (!r?.started) return; SFX.click(); client.action('review.finish', { key: r.key }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
   useKeys(e => {
     if (e.code === 'Escape') closePanel();
@@ -66,6 +72,7 @@ export function PanelReview() {
     else if (e.code === 'ArrowUp' || e.code === 'KeyW') { setI(x => Math.max(0, x - 1)); SFX.tick(); }
     else if (e.code === 'Enter' || e.code === 'KeyE') open(sel);
     else if (e.code === 'KeyX') done(sel);
+    else if (e.code === 'KeyC' && sel) compare(sel.prs.find(p => aiReviewable(sel, p)));
     else if (e.code === 'KeyI' && sel) aiReview(sel.prs.find(p => aiReviewable(sel, p)));
     else if (/^Digit[1-9]$/.test(e.code) && sel?.prs[+e.code.slice(5) - 1]) openLink(sel.prs[+e.code.slice(5) - 1].url);
   }, [columns, col, i, sel]);
@@ -98,9 +105,10 @@ export function PanelReview() {
         <button className="button-workshop" onClick={() => open(sel)} title={t('reviews.openHint')}>{sel.started ? t('reviews.continue') : t('reviews.open')}</button>
         {sel.started && <button className="button-workshop" onClick={() => done(sel)} title={t('reviews.doneHint')}>X · {t('reviews.done')}</button>}
         {sel.prs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openLink(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}
+        {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'cmp' + p.url} className="button-workshop" onClick={() => compare(p)} title={t('reviews.compareHint')}>C · {t('reviews.compare')} · {p.repo.split('/').pop()}#{p.number}</button>)}
         {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'ai' + p.url} className="button-workshop" onClick={() => aiReview(p)} title={t('reviewer.aiReviewHint')}>🔍 {p.ai ? aiText(p.ai) : t('reviewer.aiReview')} · {p.repo.split('/').pop()}#{p.number}</button>)}
       </div>}
-      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>Enter</kbd>{t('reviews.open')} {sel?.started && <><kbd>X</kbd>{t('reviews.done')} </>}{sel && <><kbd>1–{Math.min(9, sel.prs.length)}</kbd>{t('reviews.openPR')} </>}{sel?.prs.some(p => aiReviewable(sel, p)) && <><kbd>I</kbd>{t('reviewer.aiReview')} </>}<kbd>Esc</kbd>{t('menu.close')}</Keys>
+      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>Enter</kbd>{t('reviews.open')} {sel?.started && <><kbd>X</kbd>{t('reviews.done')} </>}{sel && <><kbd>1–{Math.min(9, sel.prs.length)}</kbd>{t('reviews.openPR')} </>}{sel?.prs.some(p => aiReviewable(sel, p)) && <><kbd>C</kbd>{t('reviews.compare')} <kbd>I</kbd>{t('reviewer.aiReview')} </>}<kbd>Esc</kbd>{t('menu.close')}</Keys>
     </Device>
   );
 }

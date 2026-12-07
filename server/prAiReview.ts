@@ -20,7 +20,7 @@ export const PR_REVIEWER_MODEL = 'opus', PR_REVIEWER_EFFORT = 'medium';
 
 /** One PR's AI review, as saved: its review's copy, its page and its conversation. `state` mirrors the page's review */
 export interface PRAi {
-  pr: PRRef; branch: string; base: string; roomId: string; author?: string;
+  pr: PRRef; branch: string; base: string; roomId: string;
   folder: string; file: string; head: string; state: CompareReview['state']; findings: number;
   sessionId?: string; claudeId?: string;
 }
@@ -32,14 +32,14 @@ export interface CtxPRAiReview {
   /** the Claude Code id of the last conversation in a folder, if any */
   last(folder: string): Promise<string | undefined>;
   git(cwd: string, args: string[]): Promise<string>;   // throws if the command fails
-  /** the repo room of a GitHub repo (owner/name), its main copy and its dweller (whose look the hologram takes) */
-  room(repo: string): { id: string; path: string; author?: string } | undefined;
+  /** the repo room of a GitHub repo (owner/name) and its main copy */
+  room(repo: string): { id: string; path: string } | undefined;
   /** the PR's compare page, made from its worktree: its file */
   build(worktree: string, o: { base: string; name: string; title: string; pr: PRRef }): Promise<string>;
   jira(key: string): Promise<{ title?: string; description?: string } | undefined>;
-  /** its conversation in `folder`: read-only on `file` (`review`) or drafting; resuming `resume` (a Claude Code
+  /** its conversation in `folder`, the Review room dweller's (the hologram keeps the repo room dweller's look): read-only on `file` (`review`) or drafting; resuming `resume` (a Claude Code
    *  conversation id) after closing those in `close`. Returns the game's session id */
-  start(o: { folder: string; author?: string; prompt: string; file: string; mode: 'review' | 'draft'; resume?: string; close: string[] }): Promise<string>;
+  start(o: { folder: string; prompt: string; file: string; mode: 'review' | 'draft'; resume?: string; close: string[] }): Promise<string>;
   session(id: string): SessionSummary | undefined;
   sessions(): SessionSummary[];
   changed(): void;                                     // the Review room's holograms and board
@@ -50,6 +50,7 @@ const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWi
 const busy = (s?: SessionSummary) => !!s && ['starting', 'working', 'waiting'].includes(s.state);
 const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 300);
 const label = (pr: PRRef) => `${pr.repo}#${pr.number}`;
+const pageNameOf = (pr: PRRef) => `pr-${pr.repo}-${pr.number}`;   // one compare page per PR: its AI review's and «Compare»'s
 // before the AI review shared the PR's review, it had a copy of its own (`ai-<repo>-<n>`): retired on the next round
 const ownCopy = (e: PRAi) => path.basename(e.folder).startsWith('ai-');
 
@@ -95,13 +96,24 @@ export class PRAiReviews {
     // one with a copy of its own (before) starts over in the review's: its conversation was in that other folder
     const e: PRAi = was && !ownCopy(was) ? was : {
       pr: { repo: p.repo, number: p.number, url: p.url, title: p.title, author: p.author }, branch: p.branch, base: p.base,
-      roomId: room.id, author: room.author, folder, file: was?.file ?? '', head: '', state: 'queued', findings: 0,
+      roomId: room.id, folder, file: was?.file ?? '', head: '', state: 'queued', findings: 0,
     };
     if (was && ownCopy(was)) await this.retireOwnCopy(was);
-    Object.assign(e, { pr: { ...e.pr, title: p.title }, branch: p.branch, base: p.base, author: room.author ?? e.author, folder });
+    Object.assign(e, { pr: { ...e.pr, title: p.title }, branch: p.branch, base: p.base, folder });
     this.list_[p.url] = e;
     await this.review(e).catch(async err => { await this.fail(e, firstLine(err)); throw err; });
     return this.ofPR(p.url)!;
+  }
+
+  /** «Compare» on the board: the PR's compare page from its review's copy (started if it wasn't), the same page its AI
+   *  review uses (its findings stay). Its file */
+  async compare(p: ReviewPR): Promise<string> {
+    const room = this.ctx.room(p.repo.toLowerCase());
+    if (!room) throw new Error(t('reviewer.prNoRoom', { repo: p.repo }));
+    const folder = await this.ctx.prepare(p);
+    await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `+refs/heads/${p.base}:refs/remotes/origin/${p.base}`]);
+    const pr: PRRef = { repo: p.repo, number: p.number, url: p.url, title: p.title, author: p.author };
+    return this.ctx.build(folder, { base: `origin/${p.base}`, name: pageNameOf(pr), title: `${label(pr)} · ${pr.title} (${pr.author})`, pr });
   }
 
   /** Reviews the copy's head (where the Review room left it) in the PR's review conversation, read-only: the first
@@ -112,7 +124,7 @@ export class PRAiReviews {
     await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `+refs/heads/${e.base}:refs/remotes/origin/${e.base}`]);
     const head = (await this.ctx.git(e.folder, ['rev-parse', 'HEAD'])).trim();
     const base = `origin/${e.base}`;
-    e.file = await this.ctx.build(e.folder, { base, name: `pr-${e.pr.repo}-${e.pr.number}`, title: `${label(e.pr)} · ${e.pr.title} (${e.pr.author})`, pr: e.pr });
+    e.file = await this.ctx.build(e.folder, { base, name: pageNameOf(e.pr), title: `${label(e.pr)} · ${e.pr.title} (${e.pr.author})`, pr: e.pr });
     const s = await readSidecar(e.file);
     const mergeBase = (await this.ctx.git(e.folder, ['merge-base', base, head]).catch(() => base)).trim() || base;
     const reviewed = s?.review?.reviewed;
@@ -136,7 +148,7 @@ export class PRAiReviews {
     const open = this.conversationsIn(e);
     const resume = open.map(s => s.claudeId).find(Boolean) ?? e.claudeId ?? await this.ctx.last(e.folder);
     e.sessionId = undefined;
-    const id = await this.ctx.start({ folder: e.folder, author: e.author, prompt, file: e.file, mode: 'review', resume, close: open.map(s => s.id) });
+    const id = await this.ctx.start({ folder: e.folder, prompt, file: e.file, mode: 'review', resume, close: open.map(s => s.id) });
     e.sessionId = id;
     await this.write(e, { ...review, sessionId: id });
   }
@@ -195,7 +207,7 @@ export class PRAiReviews {
     const intro = e.state === 'waiting' ? t('reviewer.prDraft', { repo: e.pr.repo, number: e.pr.number, url: e.pr.url, head: e.head.slice(0, 12), page: e.file }) + '\n\n' : '';
     const s = await readSidecar(e.file);
     e.sessionId = undefined;
-    const id = await this.ctx.start({ folder: e.folder, author: e.author, prompt: intro + text, file: e.file, mode: 'draft', resume: this.ctx.session(sessionId)?.claudeId ?? e.claudeId, close: [sessionId] });
+    const id = await this.ctx.start({ folder: e.folder, prompt: intro + text, file: e.file, mode: 'draft', resume: this.ctx.session(sessionId)?.claudeId ?? e.claudeId, close: [sessionId] });
     e.sessionId = id;
     if (s?.review) await this.write(e, { ...s.review, state: e.state === 'sent' ? 'sent' : 'drafting', sessionId: id });
     this.publish(true);

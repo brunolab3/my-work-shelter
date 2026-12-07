@@ -4,7 +4,7 @@
 // once the Review room moves the copy, the PR leaving, and a copy of its own from before retired
 import { describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCompare, readSidecar } from './compare.ts';
@@ -45,7 +45,7 @@ function setupIn(data: string, room: string) {
       if (!existsSync(folder)) { await git(room, ['fetch', '-q', 'origin', `pull/${p.number}/head`]); await git(room, ['worktree', 'add', '--detach', folder, p.head]); }
       return folder;
     },
-    last: async () => 'c-plain', room: repo => (repo === 'acme/web' ? { id: 'web', path: room, author: 'h1' } : undefined),
+    last: async () => 'c-plain', room: repo => (repo === 'acme/web' ? { id: 'web', path: room } : undefined),
     build: async (w, o) => (await buildCompare(w, { ...o, uncommitted: false }, pages)).file,
     jira: async () => ({ title: 'Do the thing', description: 'desc' }),
     start: async o => { started.push(o); return 's' + started.length; },
@@ -58,6 +58,17 @@ function setupIn(data: string, room: string) {
 const move = async (room: string, folder: string, head: string) => { await git(room, ['fetch', '-q', 'origin', 'pull/1/head']); await git(folder, ['checkout', '-q', '--detach', head]); };
 
 describe('AI review of a PR', { timeout: 90_000 }, () => {
+  it('«Compare» makes the PR\'s page from its review\'s copy without starting a conversation, the same page its AI review uses', async () => {
+    const { room, head } = origin();
+    const { reviews, started, root, prepared } = setup(room);
+    const pr = prOf(head);
+    const page = await reviews.compare(pr);
+    expect(prepared).toEqual([pr.url]);
+    expect(started).toHaveLength(0);
+    expect(await readSidecar(page)).toMatchObject({ pr: { number: 1 }, parts: [{ worktree: realpathSync(path.join(root, 'web-1')), head, base: 'origin/main' }] });
+    await reviews.start(pr);
+    expect(started[0].file).toBe(page);
+  });
   it('reviews read-only in the PR\'s review conversation, waits for the Overseer, drafts with their notes, and reviews new commits there once the copy moves', async () => {
     const { o, g, room, head } = origin();
     const { reviews, started, notices, open, root, prepared } = setup(room);
@@ -66,7 +77,7 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     const e = started[0];
     // the review's copy and its last conversation, resumed read-only with the full first-pass prompt
     expect(prepared).toEqual([pr.url]);
-    expect(e).toMatchObject({ mode: 'review', author: 'h1', resume: 'c-plain', close: [], folder: path.join(root, 'web-1') });
+    expect(e).toMatchObject({ mode: 'review', resume: 'c-plain', close: [], folder: path.join(root, 'web-1') });
     expect(execFileSync('git', ['-C', e.folder, 'rev-parse', 'HEAD']).toString().trim()).toBe(head);
     expect(e.prompt).toContain('acme/web');
     expect(e.prompt).toContain('Do the thing');

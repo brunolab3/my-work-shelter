@@ -937,7 +937,7 @@ const repoRoomOf = (repo: string) => {
   const s = store.state.rooms.find(x => x.type === 'repo' && x.path && remote.get(x.path)?.toLowerCase() === repo.toLowerCase());
   return s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
 };
-// a started review looks like the dweller of its PRs' repo room when they are all in one; otherwise like the Review room's
+// a started review's hologram (only its look: its conversations are the Review room dweller's) looks like the dweller of its PRs' repo room when they are all in one; otherwise like the Review room's
 const reviewAuthor = (repos: string[]) => {
   const rooms = [...new Set(repos.map(r => repoRoomOf(r)?.author))];
   return (rooms.length === 1 ? rooms[0] : undefined) ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
@@ -1002,7 +1002,7 @@ const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   start: async o => {
     for (const id of o.close) await closed(id);
     reviewCopies(); broadcast({ t: 'repos', repos });
-    const dwellerId = o.author ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+    const dwellerId = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;   // Lupe's intercom; the look is the hologram's
     if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
     return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt: o.prompt, options: { cwd: o.folder, model: PR_REVIEWER_MODEL, effort: PR_REVIEWER_EFFORT, resume: o.resume,
       ...o.mode === 'review' ? { permissions: 'dontAsk', reviewer: o.file } : { permissions: 'auto' } } });
@@ -1027,9 +1027,11 @@ const reviewRoom = new ReviewRoom(DATA, {
     if (o) { if (tell) ctxPlan.notify(o.id, text); return o.id; }
     const resumed = await resumeInFolder(REVIEW_ROOM, folder, text, 'auto');
     if (resumed) return resumed;
-    const dwellerId = reviewAuthor(reviewRoom.startedReviews().find(r => r.folder === folder)?.repos ?? []);
+    // the Review room dweller's conversation (in Lupe's intercom), through its hologram, which keeps the repo room
+    // dweller's look (reviewAuthor)
+    const dwellerId = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
     if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
-    reviewCopies();   // its hologram (and look) first: a dweller of another room may only talk there through it
+    reviewCopies();   // its hologram first, so the conversation is the hologram's
     return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt: text, options: { cwd: folder, permissions: 'auto' } });
   },
   tell: async (folder, text) => {
@@ -1371,6 +1373,12 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'review.board': return reviewBoard();
     case 'review.open': { const k = String(d.key ?? ''); if (!k) throw new Error(t('reviews.notFound', { key: '—' })); return reviewRoom.open(k); }
     case 'review.finish': return reviewRoom.finish(String(d.key ?? ''));
+    // «Compare» on a review's card: the PR's compare page from its review's copy (prAiReview.ts)
+    case 'review.compare': {
+      const p = reviewRoom.reviews().flatMap(r => r.prs).find(x => x.url === d.url);
+      if (!p) throw new Error(t('reviews.notFound', { key: String(d.url ?? '—') }));
+      return { path: await prAiReviews.compare(p) };
+    }
     case 'review.aiReview': {
       const p = reviewRoom.reviews().flatMap(r => r.prs).find(x => x.url === d.url);
       if (!p) throw new Error(t('reviews.notFound', { key: String(d.url ?? '—') }));
