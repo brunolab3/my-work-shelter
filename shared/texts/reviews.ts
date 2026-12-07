@@ -112,7 +112,7 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviewer.dismissedN': { es: '{n} descartados', en: '{n} dismissed' },
   'reviewer.notInDiff': { es: 'fuera del diff', en: 'outside the diff' },
   'reviewer.doneNotice': { es: '🔍 Revisión de {branch}: {n} hallazgos en {link}', en: '🔍 Review of {branch}: {n} findings on {link}' },
-  // the AI review of someone else's PR (server/prAiReview.ts, web/src/ui/Review.tsx)
+  // the AI review of someone else's PR, in its review's conversation (server/prAiReview.ts, web/src/ui/Review.tsx)
   'reviews.promptAiPage': { es: '. Su revisión con IA (hallazgos sugeridos): {page}', en: '. Its AI review (suggested findings): {page}' },
   'reviewer.promptPR': {
     es: `Eres el revisor de código de {repo}: el Supervisor tiene que revisar el PR #{number} «{title}», de {author} ({url}), y te pide una primera pasada. Tus hallazgos le llegan como notas sugeridas en una página de comparación del PR: él decide cuáles valen.
@@ -135,11 +135,13 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviewer.prDraft': {
     es: `El Supervisor ha mirado tus hallazgos en la página del PR ({page}) y te manda sus notas abajo: son lo que comparte (lo que descartó no va). Ya no eres de solo lectura. Redacta la revisión de GitHub de {repo}#{number} ({url}) en {head}: un resumen, los comentarios en línea (archivo:línea, con el porqué y una propuesta) y el veredicto (aprobar, pedir cambios o comentar). Esta carpeta puede moverse a otra cabeza: lee el código con \`git show {head}:<ruta>\` o \`gh pr diff {number} -R {repo}\`. Enséñasela y pregúntale con AskUserQuestion antes de publicar: no publiques sin su sí.`,
     en: `The Overseer looked at your findings on the PR's page ({page}) and sends their notes below: they are what they agree with (what they dismissed is out). You are no longer read-only. Draft the GitHub review of {repo}#{number} ({url}) at {head}: a summary, the inline comments (file:line, with the why and a suggestion) and the verdict (approve, request changes or comment). This folder may move to another head: read the code with \`git show {head}:<path>\` or \`gh pr diff {number} -R {repo}\`. Show it to them and ask with AskUserQuestion before posting: don't post without their yes.` },
+  'reviewer.prBusy': { es: 'La conversación de la revisión de {pr} está trabajando: pide la revisión con IA cuando pare.', en: 'The review conversation of {pr} is working: ask for the AI review once it stops.' },
+  'reviewer.prSharedFolder': { es: '{pr} comparte carpeta con otra revisión (de cuando eran por tarea): termina esa revisión (X) y vuelve a pedirla.', en: '{pr} shares its folder with another review (from when they were per task): finish that review (X) and ask again.' },
   'reviewer.prNoRoom': { es: '{repo} no tiene sala en el refugio: sin copia no hay revisión con IA.', en: '{repo} has no room in the shelter: no copy, no AI review.' },
   'reviewer.prReportSaved': { es: 'Guardados {n} hallazgos en la página del PR. Ahora espera las notas del Supervisor: no hagas nada más.', en: 'Saved {n} findings on the PR\'s page. Now wait for the Overseer\'s notes: do nothing else.' },
   'reviewer.prDoneNotice': { es: '🔍 {pr}: {n} sugerencias esperan tu revisión en {link}', en: '🔍 {pr}: {n} suggestions await your review on {link}' },
   'reviewer.aiReview': { es: 'Revisar con IA', en: 'AI review' },
-  'reviewer.aiReviewHint': { es: 'Un revisor (Opus, en una copia del PR) deja sugerencias en una página del PR; con tus notas redacta la revisión de GitHub. Revisa solo los commits nuevos cuando el autor sube más', en: 'A reviewer (Opus, in a copy of the PR) leaves suggestions on a page of the PR; with your notes it drafts the GitHub review. It reviews only the new commits when the author pushes more' },
+  'reviewer.aiReviewHint': { es: 'La conversación de la revisión del PR (en su copia, que empieza si no estaba) hace una primera pasada de solo lectura con Opus y deja sugerencias en una página del PR; con tus notas redacta la revisión de GitHub. Revisa solo los commits nuevos cuando el autor sube más', en: 'The PR\'s review conversation (in its copy, started if it wasn\'t) makes a read-only first pass on Opus and leaves suggestions on a page of the PR; with your notes it drafts the GitHub review. It reviews only the new commits when the author pushes more' },
   'reviewer.waiting': { es: '⏳ {n} sugerencias, te espera', en: '⏳ {n} suggestions, waiting for you' },
   'reviewer.drafting': { es: 'redactando la revisión', en: 'drafting the review' },
   'reviewer.sent': { es: 'revisión publicada', en: 'review posted' },

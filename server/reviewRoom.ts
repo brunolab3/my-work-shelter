@@ -60,6 +60,7 @@ export interface CtxReviewRoom {
   tell(folder: string, text: string): Promise<boolean>;
   jira(key: string): Promise<TaskContext | undefined>;
   aiPage?(url: string): string | undefined;                 // the compare page of a PR's AI review, if it has one (prAiReview.ts)
+  aiFollows?(url: string): boolean;                          // its AI review tells its conversation of new commits itself
   trash(paths: string[]): Promise<void>;
   ask(text: string, yes: () => Promise<void>): void;         // a yes/no notice to the Overseer
   notice(text: string): void;
@@ -131,6 +132,19 @@ export class ReviewRoom {
     return this.ctx.open(s.folder, this.prompt(key, context), false);
   }
 
+  /** The copy of a PR's review, starting the review (without its conversation) if it wasn't: for its AI review
+   *  (prAiReview.ts), which runs in that review's conversation */
+  async prepare(url: string): Promise<string> {
+    const p = this.prs.find(x => x.url === url);
+    if (!p) throw new Error(t('reviews.notFound', { key: url }));
+    const key = reviewKey(p);
+    if (!this.started[key]) { try { await this.start(key, p); } finally { this.save(); this.publish(); } }
+    const s = this.started[key];
+    if (!s.dir) throw new Error(t('reviewer.prNoRoom', { repo: p.repo }));
+    if (s.dir !== s.folder) throw new Error(t('reviewer.prSharedFolder', { pr: key }));
+    return s.dir;
+  }
+
   /** «Done with this review»: retires its worktrees and folder now (asking first if something was changed in them) */
   async finish(key: string) {
     if (!this.started[key]) return;
@@ -178,7 +192,8 @@ export class ReviewRoom {
     const column = reviewColumn(p);
     if (s.head !== p.head) {
       const moved = s.dir ? await this.moveTo(s.dir, s.head, p) : false;
-      news.push(t(moved || !s.dir ? 'reviews.newCommits' : 'reviews.newCommitsNotMoved', { repo: p.repo, number: p.number, before: s.head.slice(0, 7), now: p.head.slice(0, 7) }));
+      // a copy moved under an AI review: it reviews the new commits in that same conversation (prAiReview.ts)
+      if (!moved || !this.ctx.aiFollows?.(s.url)) news.push(t(moved || !s.dir ? 'reviews.newCommits' : 'reviews.newCommitsNotMoved', { repo: p.repo, number: p.number, before: s.head.slice(0, 7), now: p.head.slice(0, 7) }));
       s.head = p.head; changed = true;
     }
     if (column === 'review' && s.column !== 'review' && p.requested) news.push(t('reviews.requestedAgain', { repo: p.repo, number: p.number, author: p.author }));

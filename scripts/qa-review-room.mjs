@@ -7,7 +7,8 @@
 // - ⌘K «PRs to review (n)» opens the board: three columns, the cards, the buttons; Enter on a card asks the server to
 //   open that review (`revision.abrir`, captured), X is only offered once started;
 // - a started review's hologram (the server publishes it as the Review room's worktree) stands in the Review room, its
-//   tag with the task, title and repos, and none appears in the repo's room.
+//   tag with the task, title and repos, and none appears in the repo's room; while its AI review (in that same copy and
+//   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳.
 // Needs the built client (npx vite build). Usage: node scripts/qa-review-room.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -93,10 +94,11 @@ try {
   await pg.evaluate(() => window.__game.set({ panel: null, panelData: null }));
 
   // ---- the started review's hologram, in the Review room and not in the repo's
-  const publish = async () => pg.evaluate(([bd, folder]) => {
+  let waiting = false;
+  const publish = async () => pg.evaluate(([bd, folder, waiting]) => {
     window.__live.set({ reviews: bd });
-    window.__live.set(e => ({ repos: { ...e.repos, review: { path: folder.replace(/\/web-12$/, ''), exists: true, isGit: false, changes: 0, type: 'generic', worktrees: [{ path: folder, branch: '', main: false, changes: 0, advanced: 0, review: { key: 'QA-7', title: 'Cart totals with taxes', repos: ['acme/web'] } }] } } }));
-  }, [board(true), FOLDER]);
+    window.__live.set(e => ({ repos: { ...e.repos, review: { path: folder.replace(/\/web-12$/, ''), exists: true, isGit: false, changes: 0, type: 'generic', worktrees: [{ path: folder, branch: '', main: false, changes: 0, advanced: 0, review: { key: 'QA-7', title: 'Cart totals with taxes', repos: ['acme/web'], ...waiting ? { waiting: true } : {} } }] } } }));
+  }, [board(true), FOLDER, waiting]);
   await publish();
   const copy = () => pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'holo:' + f), FOLDER);
   check(await until(async () => { await publish(); return !!(await copy()); }), 'the started review gets its hologram');
@@ -112,6 +114,14 @@ try {
   await publish();
   await until(async () => { await publish(); return !!(await copy()); });
   await sleep(6000); await publish();
+  // its AI review waits for the Overseer: the same hologram (the only one for the PR) shows ⏳
+  waiting = true; await publish();
+  // (the server's own repos come every few seconds and rebuild it: publish and sync in one step, then read what its
+  // tag shows ⏳ from, `review.waiting` of its worktree, web/src/world/holograms.ts)
+  const mark = async () => { await publish(); return pg.evaluate(f => { window.__shelter.syncHolograms(); return !!window.__shelter.holograms.figures.get(f)?.w.review?.waiting; }, FOLDER); };
+  check(await until(mark), "a waiting AI review marks the review's own hologram (⏳)");
+  await publish();
+  check(await pg.evaluate(f => { window.__shelter.syncHolograms(); return [...window.__shelter.holograms.figures.values()].filter(x => x.room.id === 'review' && !x.leaving).map(x => x.path).join() === f; }, FOLDER), 'one hologram for the PR');
   await pg.screenshot({ path: path.join(dir, 'review-room.png'), animations: 'disabled', timeout: 15000 }).catch(() => console.log('(no room screenshot: timed out)'));
 
   check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);

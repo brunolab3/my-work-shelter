@@ -646,9 +646,12 @@ const openInFolder = (roomId: string, cwd: string) => sessions.list().find(x => 
 // or none if there is no such conversation
 async function resumeInFolder(roomId: string, cwd: string, text: string, permissions: 'plan' | 'auto'): Promise<string | undefined> {
   const h = store.state.dwellers.find(x => x.roomId === roomId); if (!h) return undefined;
+  const previous = await lastInFolder(cwd);
+  return previous && startWork(undefined, { t: 'start', dwellerId: h.id, roomId, prompt: text, options: { cwd: path.resolve(cwd), permissions, resume: previous.claudeId } });
+}
+async function lastInFolder(cwd: string) {
   const dir = path.resolve(cwd), outside = outsideOpen();
-  const previous = (await sessions.history(dir).catch(() => [])).filter(x => (!x.cwd || path.resolve(x.cwd) === dir) && !x.fork && !outside.has(x.claudeId.toLowerCase())).sort((a, b) => b.modified - a.modified)[0];
-  return previous && startWork(undefined, { t: 'start', dwellerId: h.id, roomId, prompt: text, options: { cwd: dir, permissions, resume: previous.claudeId } });
+  return (await sessions.history(dir).catch(() => [])).filter(x => (!x.cwd || path.resolve(x.cwd) === dir) && !x.fork && !outside.has(x.claudeId.toLowerCase())).sort((a, b) => b.modified - a.modified)[0];
 }
 
 // las revisiones de tus PR (prReviews.ts), cada minuto con GitHub conectado: a la conversación de la rama del PR
@@ -943,13 +946,12 @@ function reviewCopies() {
   const lupe = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
   repos[REVIEW_ROOM] = { path: reviewsRoot(), exists: true, isGit: false, changes: 0, type: 'generic',
     worktrees: [
-      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.repos), review: { key: r.task ?? r.key, title: r.title, repos: r.repos } })),
+      // ⏳ while its AI review waits for the Overseer's notes (prAiReview.ts, in that review's conversation)
+      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.repos),
+        review: { key: r.task ?? r.key, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo] } })),
-      // the AI review of each PR, while it reviews or waits for the Overseer (prAiReview.ts)
-      ...prAiReviews.holograms().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
-        review: { key: `ai:${r.pr.repo}#${r.pr.number}`, title: r.pr.title, repos: [r.pr.repo], ...r.waiting ? { waiting: true } : {} } })),
     ] };
 }
 const gitIn = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 120_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o))));
@@ -982,7 +984,7 @@ const compareReviewer = new CompareReviewer(DATA, {
 sessions.on('session', (s: SessionSummary) => { if (!busyState(s.state) && compareReviewer.isReviewer(s.id)) compareReviewer.ended(s.id, s.error).catch(() => {}); });
 setTimeout(() => { compareReviewer.resume().catch(() => {}); }, 3_000).unref();
 setInterval(() => { compareReviewer.prune().catch(() => {}); }, 10 * 60_000).unref();
-// the AI review of others' PRs, one per PR with its worktree and kept conversation (prAiReview.ts)
+// the AI review of others' PRs, in each PR's review: its copy and its conversation (prAiReview.ts)
 const firstLineOf = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 200);
 const closed = async (id?: string) => {
   if (!id || !sessions.get(id)) return;
@@ -991,12 +993,14 @@ const closed = async (id?: string) => {
 };
 const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   root: reviewsRoot,
+  prepare: p => reviewRoom.prepare(p.url),
+  last: async folder => (await lastInFolder(folder))?.claudeId,
   git: gitIn,
   room: repoRoomOf,
   build: async (worktree, o) => (await buildCompare(worktree, { ...o, uncommitted: false })).file,
   jira: jiraContext,
   start: async o => {
-    await closed(o.close);
+    for (const id of o.close) await closed(id);
     reviewCopies(); broadcast({ t: 'repos', repos });
     const dwellerId = o.author ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
     if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
@@ -1035,6 +1039,7 @@ const reviewRoom = new ReviewRoom(DATA, {
   },
   jira: jiraContext,
   aiPage: url => prAiReviews.page(url),
+  aiFollows: url => prAiReviews.follows(url),
   trash: async paths => (await import('./files.ts')).toTrash(paths),
   ask: (text, yes) => ask(text, { si: t('reviews.removeAnyway'), no: t('reviews.keep') }, async si => { if (si) await yes().catch(e => broadcast({ t: 'notice', level: 'error', text: String((e as Error).message).split('\n')[0] })); }),
   notice: text => broadcast({ t: 'notice', level: 'info', text }),
@@ -1623,7 +1628,7 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   const cwd = m.options.cwd ? path.resolve(m.options.cwd) : folder;
   if (cwd !== folder && pathRoom(cwd) !== room.id) throw new Error(t('server.thatFolderDoesNotBelong3'));
   // (a hologram of another room's dweller: the Review room's compare reviewers, compareReview.ts)
-  if (!e.dwellers.some(h => h.id === m.dwellerId && (h.roomId === room.id || (repos[room.id]?.worktrees ?? []).some(w => w.author === h.id && (cwd === w.path || cwd.startsWith(w.path + path.sep))) || (room.id === REVIEW_ROOM && prAiReviews.allows(h.id, cwd)))))
+  if (!e.dwellers.some(h => h.id === m.dwellerId && (h.roomId === room.id || (repos[room.id]?.worktrees ?? []).some(w => w.author === h.id && (cwd === w.path || cwd.startsWith(w.path + path.sep))))))
     throw new Error(t('server.thatDwellerDoesNotLive'));
   // retomar una conversación que ya está abierta no la duplica: se vuelve a ella
   const open = m.options.resume ? sessions.list().find(p => p.claudeId === m.options.resume && p.state !== 'closed') : undefined;

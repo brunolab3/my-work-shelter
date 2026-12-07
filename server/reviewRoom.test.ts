@@ -39,7 +39,7 @@ const node = (head: string, o: any = {}) => ({ number: 12, url: 'https://github.
 function room(s: ReturnType<typeof setup>) {
   const told: string[] = [], opened: string[] = [], asked: { text: string; yes: () => Promise<void> }[] = [], notices: string[] = [];
   let answer: any = { data: { viewer: { login: 'me' }, requested: { nodes: [node(s.head)] }, reviewed: { nodes: [] } } };
-  let sessions: SessionSummary[] = [];
+  let sessions: SessionSummary[] = [], ai = false;
   const ctx: CtxReviewRoom = {
     connection: async () => ({ real: true }),
     query: async () => answer,
@@ -54,9 +54,10 @@ function room(s: ReturnType<typeof setup>) {
     ask: (text, yes) => { asked.push({ text, yes }); },
     notice: text => { notices.push(text); },
     changed: () => {},
+    aiFollows: () => ai,
   };
   const r = new ReviewRoom(s.tmp, ctx);
-  return { r, told, opened, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; } };
+  return { r, told, opened, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; }, setAi: (x: boolean) => { ai = x; } };
 }
 const K = 'acme/web#12';
 const empty = { data: { viewer: { login: 'me' }, requested: { nodes: [] }, reviewed: { nodes: [] } } };
@@ -100,6 +101,29 @@ describe('ReviewRoom', () => {
     await x.r.poll();
     expect(sh(dir, 'rev-parse', 'HEAD')).toBe(second);
     expect(x.told.length).toBe(2);
+  });
+
+  it('an AI review prepares the copy without a conversation, and tells the new commits itself once the copy moves', async () => {
+    const s = setup(), x = room(s);
+    await x.r.poll();
+    const dir = path.join(s.root, 'web-12');
+    expect(await x.r.prepare('https://github.com/acme/web/pull/12')).toBe(dir);
+    expect(sh(dir, 'rev-parse', 'HEAD')).toBe(s.head);
+    expect(x.opened).toEqual([]);
+    expect(x.r.reviews()[0].started).toBe(true);
+    expect(await x.r.prepare('https://github.com/acme/web/pull/12')).toBe(dir);   // the same copy again
+    await expect(x.r.prepare('https://github.com/acme/web/pull/99')).rejects.toThrow();
+    x.setAi(true);
+    const second = push(s.origin);
+    x.set({ data: { viewer: { login: 'me' }, requested: { nodes: [node(second)] }, reviewed: { nodes: [] } } });
+    await x.r.poll();
+    expect(sh(dir, 'rev-parse', 'HEAD')).toBe(second);   // moved once, here
+    expect(x.told).toEqual([]);
+    writeFileSync(path.join(dir, 'a.txt'), 'mine\n');
+    const third = push(s.origin);
+    x.set({ data: { viewer: { login: 'me' }, requested: { nodes: [node(third)] }, reviewed: { nodes: [] } } });
+    await x.r.poll();
+    expect(x.told.length).toBe(1);   // not moved: the conversation hears it from the room
   });
 
   it('a verdict moves the card; a request made again goes back to review and tells the conversation', async () => {
