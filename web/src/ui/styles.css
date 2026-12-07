@@ -875,8 +875,7 @@ span.vt-list-mark { cursor: default; }
 /* ---------- teletipos, carga, bienvenida ---------- */
 /* top left, under the regleta: away from the intercom and terminal inputs (right and bottom); only the notices take clicks */
 .teletypes { position: fixed; left: calc(var(--u) * 0.8); top: calc(var(--u) * 4); display: flex; flex-direction: column; gap: .4em; align-items: flex-start; z-index: 250000; pointer-events: none; }
-/* a maximized window covers the whole screen: one line each, in the middle of its title bar, which holds no input */
-#ui:has(.maximized) .teletypes:not(.has-question) { left: 30vw; right: 12em; top: 3px; flex-direction: row; justify-content: center; align-items: flex-start; overflow: hidden; }
+/* a maximized window: the notices stay on the top-left edge, each one line */
 #ui:has(.maximized) .teletypes:not(.has-question) .teletypes-group .list { max-width: 40vw; }
 #ui:has(.maximized) .teletypes:not(.has-question) .teletype:not(.question) { flex: 0 1 auto; min-width: 6em; padding: .15em .6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .teletype { pointer-events: auto; max-width: min(30vw, 28em); font: 500 calc(var(--u) * 0.8) var(--t-mono); color: var(--phosphor); background: #06120c; border: 1px solid rgba(157,255,184,.4); border-left: 4px solid var(--phosphor); padding: .45em .7em; border-radius: 2px; box-shadow: 0 6px 18px rgba(0,0,0,.6); animation: enter-teletype .25s ease-out; cursor: pointer; text-shadow: 0 0 6px rgba(157,255,184,.35); }
