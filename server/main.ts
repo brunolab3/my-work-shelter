@@ -929,11 +929,21 @@ let reviewState: { state: ReviewBoard['state']; error?: string } = { state: 'rea
 const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.state === 'ok'
   ? reviewRoom.reviews().map(r => ({ ...r, prs: r.prs.map(p => { const ai = prAiReviews.ofPR(p.url); return ai ? { ...p, ai } : p; }) })) : [] });
 // the started reviews stand in the Review room as holograms: their folders, as that room's worktrees
+// the repo room of a GitHub repo (owner/name), with its dweller
+const repoRoomOf = (repo: string) => {
+  const s = store.state.rooms.find(x => x.type === 'repo' && x.path && remote.get(x.path)?.toLowerCase() === repo.toLowerCase());
+  return s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
+};
+// a started review looks like the dweller of its PRs' repo room when they are all in one; otherwise like the Review room's
+const reviewAuthor = (repos: string[]) => {
+  const rooms = [...new Set(repos.map(r => repoRoomOf(r)?.author))];
+  return (rooms.length === 1 ? rooms[0] : undefined) ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+};
 function reviewCopies() {
   const lupe = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
   repos[REVIEW_ROOM] = { path: reviewsRoot(), exists: true, isGit: false, changes: 0, type: 'generic',
     worktrees: [
-      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: lupe, review: { key: r.key, title: r.title, repos: r.repos } })),
+      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.repos), review: { key: r.key, title: r.title, repos: r.repos } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo] } })),
@@ -982,10 +992,7 @@ const closed = async (id?: string) => {
 const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   root: reviewsRoot,
   git: gitIn,
-  room: repo => {
-    const s = store.state.rooms.find(x => x.type === 'repo' && x.path && remote.get(x.path)?.toLowerCase() === repo);
-    return s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
-  },
+  room: repoRoomOf,
   build: async (worktree, o) => (await buildCompare(worktree, { ...o, uncommitted: false })).file,
   jira: jiraContext,
   start: async o => {
@@ -1016,9 +1023,10 @@ const reviewRoom = new ReviewRoom(DATA, {
     if (o) { if (tell) ctxPlan.notify(o.id, text); return o.id; }
     const resumed = await resumeInFolder(REVIEW_ROOM, folder, text, 'auto');
     if (resumed) return resumed;
-    const h = store.state.dwellers.find(x => x.roomId === REVIEW_ROOM);
-    if (!h) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
-    return startWork(undefined, { t: 'start', dwellerId: h.id, roomId: REVIEW_ROOM, prompt: text, options: { cwd: folder, permissions: 'auto' } });
+    const dwellerId = reviewAuthor(reviewRoom.startedReviews().find(r => r.folder === folder)?.repos ?? []);
+    if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
+    reviewCopies();   // its hologram (and look) first: a dweller of another room may only talk there through it
+    return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt: text, options: { cwd: folder, permissions: 'auto' } });
   },
   tell: async (folder, text) => {
     const o = openInFolder(REVIEW_ROOM, folder);

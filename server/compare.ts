@@ -206,14 +206,30 @@ export async function buildCompare(cwd: string, o: { base?: string; uncommitted?
   return { file, base, branch, head, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
 }
 
-/** Otra copia (worktree) del mismo repo que la conversación: solo esas, nunca una carpeta cualquiera */
+/** Another copy (worktree) of the same repo as the conversation: only those, never just any folder. A conversation
+ *  outside any repo (a review's folder in the Review room, with one copy per PR below it) may name a copy below it */
 export async function sameRepoWorktree(cwd: string, folder: string): Promise<string> {
   const real = (d: string) => fs.realpath(d).catch(() => path.resolve(d));   // /var → /private/var
   const requested = await real(path.resolve(cwd, folder));
+  if (!(await gitOr(cwd, ['rev-parse', '--git-dir']))) {
+    if (inside(await real(cwd), requested) && await real(await gitOr(requested, ['rev-parse', '--show-toplevel']) || '/') === requested) return requested;
+    throw new Error(t('tool.compare.notAWorktree', { folder: requested }));
+  }
   const list = await gitOr(cwd, ['worktree', 'list', '--porcelain']);
   const copies = await Promise.all(list.split('\n').filter(l => l.startsWith('worktree ')).map(l => real(l.slice(9))));
   if (!copies.includes(requested)) throw new Error(t('tool.compare.notAWorktree', { folder: requested }));
   return requested;
+}
+const inside = (dir: string, p: string) => p !== dir && p.startsWith(dir + path.sep);
+
+/** What `compare_changes` compares: the folder asked for, or the conversation's own; outside any repo, the only copy
+ *  in a subfolder of it (a review of one PR), or which ones there are */
+export async function compareFolder(cwd: string, folder?: string): Promise<string> {
+  if (folder) return sameRepoWorktree(cwd, folder);
+  if (await gitOr(cwd, ['rev-parse', '--git-dir'])) return cwd;
+  const subs = (await fs.readdir(cwd, { withFileTypes: true }).catch(() => [])).filter(d => d.isDirectory() && existsSync(path.join(cwd, d.name, '.git')));
+  if (subs.length === 1) return sameRepoWorktree(cwd, subs[0].name);
+  throw new Error(subs.length ? t('tool.compare.pickCopy', { copies: subs.map(d => path.join(cwd, d.name)).join(', ') }) : t('tool.compare.notARepo'));
 }
 
 /** La herramienta del habitante, en la carpeta de su conversación (la del worktree, si trabaja en uno) */
@@ -235,7 +251,7 @@ export function mcpReview(cwd: () => string, preflight?: { state(cwd: string): P
           folder: z.string().optional().describe(t('tool.compare.paramFolder')) },
         async ({ folder, base, uncommitted, head, title }) => {
           try {
-            const r = await buildCompare(folder ? await sameRepoWorktree(cwd(), folder) : cwd(), { base, uncommitted, head, title });
+            const r = await buildCompare(await compareFolder(cwd(), folder), { base, uncommitted, head, title });
             return { content: [{ type: 'text', text: t('tool.compare.ready', { link: pageLink(r.file), branch: r.branch, base: r.base, n: r.files, more: r.more, less: r.deletions }) }] };
           } catch (e) { return { content: [{ type: 'text', text: t('tool.compare.failed', { error: (e as Error).message }) }], isError: true }; }
         }),

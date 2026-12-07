@@ -1,6 +1,6 @@
 // La página de comparación para revisar cambios con notas (compare.ts): con un repo de verdad
 import { describe, expect, it } from 'vitest';
-import { buildCompare, cleanCompares, parseDiff, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
+import { buildCompare, cleanCompares, compareFolder, parseDiff, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -46,6 +46,20 @@ describe('comparación de cambios', () => {
     await expect(sameRepoWorktree(d, os.tmpdir())).rejects.toThrow();
     await expect(sameRepoWorktree(copy, d)).resolves.toBe(realpathSync(d));
     expect((await buildCompare(await sameRepoWorktree(d, copy))).branch).toBe('other');
+  });
+  it('from a folder outside any repo (a review in the Review room): a copy below it, the only one by itself, never one elsewhere', async () => {
+    const d = repo();
+    const review = mkdtempSync(path.join(os.tmpdir(), 'review-'));
+    const copy = path.join(review, 'web-12');
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', copy, 'tarea'], { cwd: d });
+    expect(await sameRepoWorktree(review, copy)).toBe(realpathSync(copy));
+    expect(await compareFolder(review)).toBe(realpathSync(copy));
+    await expect(sameRepoWorktree(review, d)).rejects.toThrow();
+    expect((await buildCompare(await compareFolder(review), { base: 'main' })).files).toBe(2);
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', path.join(review, 'web-13'), 'main'], { cwd: d });
+    await expect(compareFolder(review)).rejects.toThrow(/web-12.*web-13|web-13.*web-12/);
+    await expect(compareFolder(mkdtempSync(path.join(os.tmpdir(), 'empty-')))).rejects.toThrow();
+    expect(await compareFolder(d)).toBe(d);
   });
   it('another branch or commit of the same repo as head, from a copy on another branch: only its commits, named by itself in the sidecar', async () => {
     const d = repo();

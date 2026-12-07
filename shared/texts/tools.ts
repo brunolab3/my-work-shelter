@@ -155,6 +155,8 @@ export const TOOLS: Record<string, LocalizedText> = {
   'tool.compare.paramFolder': { es: 'Otro worktree del mismo repo que comparar (ruta absoluta); si no, la carpeta de esta conversación', en: 'Another worktree of the same repo to compare (absolute path); otherwise, this conversation\'s folder' },
   'tool.compare.notAWorktree': { es: '«{folder}» no es un worktree de este repo (git worktree list).', en: '“{folder}” is not a worktree of this repo (git worktree list).' },
   'tool.compare.noSuchBase': { es: 'No existe «{base}» en este repo.', en: '“{base}” does not exist in this repo.' },
+  'tool.compare.pickCopy': { es: 'Esta carpeta no es un repo y tiene varias copias: di cuál con `folder` ({copies}).', en: 'This folder is not a repo and holds several copies: say which one with `folder` ({copies}).' },
+  'tool.compare.notARepo': { es: 'Esta carpeta no es un repo ni tiene copias dentro: di cuál comparar con `folder`.', en: 'This folder is not a repo and holds no copies: say which one to compare with `folder`.' },
   'tool.compare.noBase': { es: 'No encuentro con qué comparar: dime la base (una rama o un commit).', en: 'I cannot find what to compare against: tell me the base (a branch or a commit).' },
   'tool.compare.binary': { es: 'Archivo binario.', en: 'Binary file.' },
   'tool.compare.truncated': { es: 'Diff recortado: es muy largo para la página.', en: 'Diff truncated: it is too long for the page.' },
