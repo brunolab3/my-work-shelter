@@ -23,7 +23,8 @@ export async function openReview(key: string): Promise<void> {
   closePanel();
   for (let k = 0; k < 60; k++) {
     const folder = live.get().reviews.reviews.find(r => r.key === key)?.folder;
-    if (folder && juego.get().copies.some(c => c.id === idCopy(folder))) { goA(REVIEW_ROOM, idCopy(folder), true); return; }
+    const copy = folder ? juego.get().copies.find(c => c.id === idCopy(folder)) : undefined;   // in its PR's repo room, or here
+    if (copy) { goA(copy.room, copy.id, true); return; }
     await new Promise(r => setTimeout(r, 150));
   }
   goA(REVIEW_ROOM);
