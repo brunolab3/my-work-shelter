@@ -59,6 +59,15 @@ export function groupReviews(prs: ReviewPR[], started: Record<string, string> = 
   }).sort((a, b) => b.updated - a.updated);
 }
 
+/** The PR a Review room conversation reviews: the started review whose folder holds the conversation (its worktree or
+ *  its folder); none for other rooms' conversations */
+export function reviewOfSession(reviews: Review[], s: { roomId: string; cwd: string; worktree?: string }): { review: Review; pr: ReviewPRCard } | undefined {
+  if (s.roomId !== 'review') return undefined;
+  const dir = (s.worktree ?? s.cwd).replace(/\/+$/, '');
+  const review = reviews.find(r => r.folder && (dir === r.folder.replace(/\/+$/, '') || dir.startsWith(r.folder.replace(/\/+$/, '') + '/')));
+  return review?.prs[0] ? { review, pr: review.prs[0] } : undefined;
+}
+
 /** PRs read from GitHub's GraphQL answer to REVIEW_ROOM_QUERY (server/reviewRoom.ts): requested ones and reviewed ones,
  *  without repeats and without the Overseer's own */
 export function reviewPRsOfGitHub(j: any): { me: string; prs: ReviewPR[] } {

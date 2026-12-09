@@ -23,6 +23,7 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.openPR': { es: 'Abrir PR', en: 'Open PR' },
   'reviews.compare': { es: 'Comparar', en: 'Compare' },
   'reviews.compareHint': { es: 'La página de comparación del PR desde la copia de su revisión (que empieza si no estaba), la misma que usa su revisión con IA', en: 'The PR\'s compare page from its review\'s copy (started if it wasn\'t), the same one its AI review uses' },
+  'reviews.intercomPRHint': { es: 'El PR de esta revisión, en GitHub', en: 'This review\'s PR, on GitHub' },
   'reviews.draft': { es: 'borrador', en: 'draft' },
   'reviews.byAuthor': { es: 'de {author}', en: 'by {author}' },
   'reviews.noRoom': { es: 'Sin sala en el refugio: se revisa solo con el diff', en: 'No room in the shelter: reviewed from the diff only' },

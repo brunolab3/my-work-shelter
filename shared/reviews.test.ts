@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, type ReviewPR } from './reviews';
+import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, reviewOfSession, type ReviewPR } from './reviews';
 
 const pr = (o: Partial<ReviewPR> = {}): ReviewPR => ({
   repo: 'acme/web', number: 1, url: `https://github.com/${o.repo ?? 'acme/web'}/pull/${o.number ?? 1}`, title: 'Something', author: 'ana', draft: false,
@@ -62,5 +62,13 @@ describe('Review room', () => {
     for (const c of ['gh pr view 12 --comments', 'gh pr diff 12', 'gh api repos/a/b/pulls/12/reviews', 'gh api repos/a/b/pulls/12/comments --paginate',
       'gh api graphql -f query=\'query { viewer { login } }\'', 'gh pr checks 12', 'git commit -m "gh pr review"'])
       expect(reviewPostOf(c), c).toBeNull();
+  });
+
+  it('a Review room conversation shows the PR of the started review whose folder holds it; no other room\'s', () => {
+    const g = groupReviews([pr({ number: 1 }), pr({ number: 2 })], { 'acme/web#1': '/r/web-1', 'acme/web#2': '/r/web-2' }, ['acme/web']);
+    expect(reviewOfSession(g, { roomId: 'review', cwd: '/r/web-2' })?.pr.number).toBe(2);
+    expect(reviewOfSession(g, { roomId: 'review', cwd: '/r', worktree: '/r/web-1/sub' })?.pr.number).toBe(1);
+    expect(reviewOfSession(g, { roomId: 'review', cwd: '/r/web-10' })).toBeUndefined();
+    expect(reviewOfSession(g, { roomId: 'web', cwd: '/r/web-1' })).toBeUndefined();
   });
 });

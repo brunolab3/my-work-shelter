@@ -44,6 +44,7 @@ import { directionMark, scheduledSender } from './scheduledSender';
 import { AFTER_TURN, byPlace, describeWhen, describeWhenShort, localInput, ofConversationView, ofPlace, scheduledDirection, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
 import type { PRBoard } from '@shared/board';
 import { worktreePRs, taskColor, sessionTask } from '@shared/tasks';
+import { reviewOfSession } from '@shared/reviews';
 import { lookOf, lookSignature } from '@shared/appearance';
 import { thumbnail } from '../world/figure/studio';
 import { openPreflight, PRSize } from './Preflight';
@@ -641,6 +642,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
               {s ? <PagesMenu key={s.id} s={s} /> : view.type === 'new' && view.resume ? <ResumePages key={view.resume.claudeId} roomId={h.room} claudeId={view.resume.claudeId} task={copy ? copyTask(copy) : undefined} />
                 : copy && copyTask(copy) && !copy.review ? <TaskPages key={copyTask(copy)} task={copyTask(copy)!} /> : null}
               <FlagButton c={conversation} flags={flags} />
+              {s ? <ReviewPR s={s} /> : null}
               {copy ? <WorktreePRs copy={copy} roomId={h.room} /> : null}
               {copy ? <PreflightButton copy={copy} /> : null}
               {/* with `key`: each conversation with its own list (nothing from the previous tab while its own arrives) */}
@@ -1258,6 +1260,25 @@ function FlagButton({ c, flags }: { c?: Flaggable; flags: Set<string> }) {
   if (on === undefined) return null;
   return <span className="pages-session marca-conversacion">
     <button className={'console-x button-mark' + (on ? ' checked' : '')} aria-pressed={on} title={t(on ? 'windows.flag.clear' : 'windows.flag.set', { shortcut: FLAG_SHORTCUT })} onClick={() => toggleFlag(c)}>⚑ {t(on ? 'windows.flag.buttonOn' : 'windows.flag.button')}</button>
+  </span>;
+}
+
+// a Review room conversation's PR (shared/reviews.ts): its link and «Compare», the same page as its card's (Review.tsx)
+function ReviewPR({ s }: { s: SessionSummary }) {
+  const reviews = live.use(e => e.reviews.reviews);
+  const of = useMemo(() => reviewOfSession(reviews, s), [reviews, s.roomId, s.cwd, s.worktree]);
+  if (!of) return null;
+  const { pr } = of;
+  const compare = () => {
+    SFX.click();
+    client.action<{ path: string }>('review.compare', { url: pr.url })
+      .then(r => client.action<any>('link.local', { path: r.path }))
+      .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); })
+      .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });
+  };
+  return <span className="pages-session pr-review">
+    <button className="console-x" title={`${t('reviews.intercomPRHint')}\n${pr.title}`} onClick={() => { SFX.click(); openLink(pr.url); }}>⑂ {pr.repo}#{pr.number} {pr.title.length > 60 ? pr.title.slice(0, 59) + '…' : pr.title}</button>
+    <button className="console-x" title={t('reviews.compareHint')} onClick={compare}>{t('reviews.compare')}</button>
   </span>;
 }
 
