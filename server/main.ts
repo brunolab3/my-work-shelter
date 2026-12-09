@@ -43,7 +43,7 @@ import type { JiraTransition, PRBoard } from '../shared/board.ts';
 import { blockersBetween, pRKey } from '../shared/deploy.ts';
 import { TasksCleanup, orphanedConversations, scheduledIn } from './taskCleanup.ts';
 import { WorktreeCleanup } from './worktreeCleanup.ts';
-import { ReviewRoom, REVIEW_ROOM, reviewHome } from './reviewRoom.ts';
+import { ReviewRoom, REVIEW_ROOM } from './reviewRoom.ts';
 import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
 import { PRAiReviews, PR_REVIEWER_MODEL, PR_REVIEWER_EFFORT } from './prAiReview.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
@@ -933,26 +933,24 @@ hideWorktreesUnder([reviewsRoot()]);
 let reviewState: { state: ReviewBoard['state']; error?: string } = { state: 'reading' };
 const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.state === 'ok'
   ? reviewRoom.reviews().map(r => ({ ...r, prs: r.prs.map(p => { const ai = prAiReviews.ofPR(p.url); return ai ? { ...p, ai } : p; }) })) : [] });
-// the started reviews as holograms: their folders, listed as the Review room's worktrees (so no repo room's task
-// cleanup, log or preflight takes them), each standing in its PRs' repo room (review.room) or, without one, there
+// the started reviews stand in the Review room as holograms: their folders, as that room's worktrees
 // the repo room of a GitHub repo (owner/name), with its dweller
 const repoRoomOf = (repo: string) => {
   const s = store.state.rooms.find(x => x.type === 'repo' && x.path && remote.get(x.path)?.toLowerCase() === repo.toLowerCase());
   return s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
 };
-// a started review's hologram (only its place and look: its conversations are the Review room dweller's) stands in
-// its PRs' repo room and looks like its dweller when they are all in one; otherwise in the Review room, like Lupe
-const reviewHomeOf = (repos: string[]) => reviewHome(repos, r => repoRoomOf(r)?.id);
-const reviewAuthor = (home: string | undefined) =>
-  (home && store.state.dwellers.find(h => h.roomId === home)?.id) ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+// a started review's hologram (only its look: its conversations are the Review room dweller's) looks like the dweller of its PRs' repo room when they are all in one; otherwise like the Review room's
+const reviewAuthor = (repos: string[]) => {
+  const rooms = [...new Set(repos.map(r => repoRoomOf(r)?.author))];
+  return (rooms.length === 1 ? rooms[0] : undefined) ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+};
 function reviewCopies() {
   const lupe = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
   repos[REVIEW_ROOM] = { path: reviewsRoot(), exists: true, isGit: false, changes: 0, type: 'generic',
     worktrees: [
       // ⏳ while its AI review waits for the Overseer's notes (prAiReview.ts, in that review's conversation)
-      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => { const home = reviewHomeOf(r.repos);
-        return { path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(home),
-          review: { key: r.task ?? r.key, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {}, ...home ? { room: home } : {} } }; }),
+      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.repos),
+        review: { key: r.task ?? r.key, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo] } })),

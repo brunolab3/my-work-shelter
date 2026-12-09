@@ -25,11 +25,6 @@ export const REVIEW_ROOM_FIELDS = `number title url isDraft updatedAt headRefNam
     latestReviews(first: 30) { nodes { state author { login } } }`;
 
 export interface RepoRoom { id: string; path: string; repo?: string }
-/** The room a review's hologram stands in: the one repo room all its PRs' repos (owner/name) have, or none */
-export function reviewHome(repos: string[], roomOf: (repo: string) => string | undefined): string | undefined {
-  const rooms = new Set(repos.map(roomOf));
-  return rooms.size === 1 ? [...rooms][0] : undefined;
-}
 export interface TaskContext { title?: string; status?: string; epic?: string; description?: string }
 /** A started review, as saved: its conversation's folder, its worktree (the folder itself, or a subfolder in those
  *  started when a review was a task across repos), the head it shows and its column */

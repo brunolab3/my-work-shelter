@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, existsSync, realpathSync, rmSync } from 'no
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { ReviewRoom, reviewHome, startedOf, type CtxReviewRoom } from './reviewRoom.ts';
+import { ReviewRoom, startedOf, type CtxReviewRoom } from './reviewRoom.ts';
 import { hideWorktreesUnder, worktreeList } from './repos.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 
@@ -201,17 +201,3 @@ describe('ReviewRoom', () => {
   });
 });
 
-describe('reviewHome', () => {
-  const rooms: Record<string, string> = { 'feverup/fever2': 'fever2', 'feverup/webclient3': 'webclient3' };
-  const roomOf = (repo: string) => rooms[repo.toLowerCase()];
-  it('stands in the repo room of its PR origin', () => {
-    expect(reviewHome(['Feverup/fever2'], roomOf)).toBe('fever2');
-    expect(reviewHome(['Feverup/fever2', 'feverup/FEVER2'], roomOf)).toBe('fever2');
-  });
-  it('stays in the Review room when the repo has no room or the PRs span rooms', () => {
-    expect(reviewHome(['someone/else'], roomOf)).toBeUndefined();
-    expect(reviewHome(['Feverup/fever2', 'Feverup/webclient3'], roomOf)).toBeUndefined();
-    expect(reviewHome(['Feverup/fever2', 'someone/else'], roomOf)).toBeUndefined();
-    expect(reviewHome([], roomOf)).toBeUndefined();
-  });
-});

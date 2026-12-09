@@ -141,8 +141,7 @@ export class Holograms {
   private worktrees() {
     const repos = live.get().repos ?? {};
     const out: { w: InfoWorktree; room: Room }[] = [];
-    // a review's hologram, listed in the Review room, stands in its PR's repo room (server/main.ts reviewCopies)
-    for (const s of this.r.rooms) for (const w of repos[s.id]?.worktrees ?? []) if (!w.main) out.push({ w, room: this.r.rooms.find(x => x.id === w.review?.room) ?? s });
+    for (const s of this.r.rooms) for (const w of repos[s.id]?.worktrees ?? []) if (!w.main) out.push({ w, room: s });
     const all = out.map(x => x.w);
     for (const s of Object.values(live.get().sessions) as SessionSummary[]) {
       if (s.state === 'closed') continue;
