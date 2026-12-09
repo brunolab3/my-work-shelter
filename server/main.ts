@@ -549,7 +549,9 @@ async function takeRoot() {
 }
 async function refreshRepos() {
   const rooms = store.state.rooms.filter(s => s.path);
-  await Promise.all(rooms.map(async s => { repos[s.id] = await infoRepo(s.path!); }));
+  // with each repo room's GitHub remote read too: a review's hologram is placed and looks by it (reviewCopies), and
+  // with the remote still unread it would first stand in the Review room as Lupe and then swap to its repo room dweller
+  await Promise.all(rooms.map(async s => { [repos[s.id]] = await Promise.all([infoRepo(s.path!), s.type === 'repo' ? roomRepo(s.path!) : undefined]); }));
   reviewCopies();
   // quién trabaja dentro de cada worktree (no se puede desechar con alguien dentro) y quién lo creó
   const authors = authorsWorktree();
