@@ -1031,6 +1031,7 @@ span.vt-list-mark { cursor: default; }
 .row-pr-review { display: block; margin-top: .2em; }
 .row-pr-review a { color: var(--amber, #ffb000); text-decoration: none; }
 .row-pr-review a:hover { text-decoration: underline; }
+.row-pr-review .button-workshop { margin-left: .5em; padding: .1em .6em; font-size: calc(var(--u) * 0.7); }
 .badge-pr { font: 600 .78em var(--t-mono); padding: .05em .45em; border-radius: 2px; border: 1px solid currentColor; white-space: nowrap; }
 .badge-pr.pr-open { color: var(--phosphor); } .badge-pr.pr-draft { color: #9a9486; } .badge-pr.pr-merged { color: #b48cff; } .badge-pr.pr-closed { color: var(--red); }
 .badge-pr.pr-changes { color: #ffb000; } .badge-pr.pr-ci-bad { background: rgba(255,90,74,.15); }

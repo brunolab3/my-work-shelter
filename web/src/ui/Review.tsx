@@ -1,6 +1,7 @@
 // The Review room's board (shared/reviews.ts, server/reviewRoom.ts): others' PRs that ask for the Overseer's review in
 // three columns, one card per review (one PR, in its task's colour). Enter opens the review: its copy and its
 // conversation, where its hologram stands in the room; C opens the PR's compare page; X retires it (the PR stays on the board).
+// Each PR row has a «Review» button: it starts the PR's AI review, or opens the review's conversation once under way.
 import React, { useState } from 'react';
 import { live, client } from '../net/client';
 import { juego } from './gameState';
@@ -14,8 +15,10 @@ import { openLink, openPage } from './Browsers';
 import { goA } from './Panels';
 import { idCopy } from './copies';
 import { useColorsTasks } from './tasks';
+import { cardReview } from './reviewCard';
 
 export const REVIEW_ROOM = 'review';
+const CARD_REVIEW = { conversation: 'reviews.cardConversation', start: 'reviews.cardReview', open: 'reviews.open' } as const;
 
 /** Opens a review (its copy and conversation) and goes to talk to its hologram once it stands in the room */
 export async function openReview(key: string): Promise<void> {
@@ -64,6 +67,8 @@ export function PanelReview() {
     SFX.click(); setNotice(t('reviews.reading'));
     client.action<{ path: string }>('review.compare', { url: p.url }).then(r => { setNotice(''); openAiPage(r.path); }).catch(e => { setNotice(e.message); SFX.notAllowed(); });
   };
+  // «Review» on a PR row (reviewCard.ts): the review's conversation once under way, else it starts its AI review
+  const review = (r: Review, p: ReviewPRCard) => { const a = cardReview(r, p); if (a === 'start') aiReview(p); else open(r); };
   const done = (r?: Review) => { if (!r?.started) return; SFX.click(); client.action('review.finish', { key: r.key }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
   useKeys(e => {
     if (e.code === 'Escape') closePanel();
@@ -95,6 +100,8 @@ export function PanelReview() {
                   <small key={p.url} className="dim row-pr-review">
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
                     {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
+                    <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
+                      title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>
                   </small>))}
                 {r.missing && <small className="dim">{t('reviews.noRoom')}: {r.missing.join(', ')}</small>}
               </div>))}
