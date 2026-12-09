@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupTabs, nthTab, nextTab, overflowChips, talkerFirst, type TabState } from './tabOrder';
+import { groupTabs, nthTab, nextTab, overflowChips, talkerFirst, talksIn, type TabState } from './tabOrder';
 
 const tab = (id: string, state?: TabState, group?: string) => ({ id, state, group });
 const ids = (l: { id: string }[]) => l.map(x => x.id).join(' ');
@@ -56,5 +56,18 @@ describe('overflowChips', () => {
   });
   it('a room closing makes room for the hidden ones, by rank', () => {
     expect(overflowChips([10, 10, 10, 12], [3, 3, 1, 3], 40, 8, [2, 3], 0)).toEqual([3]);
+  });
+});
+
+describe('talksIn', () => {
+  const copy = (room: string, review?: object) => ({ room, copy: review ? { review } : {} });
+  it('lists a worktree hologram and a dweller in their own room only', () => {
+    expect(talksIn(copy('app'), 'app')).toBe(true);
+    expect(talksIn({ room: 'app' }, 'app')).toBe(true);
+    expect(talksIn(copy('app'), 'web')).toBe(false);
+  });
+  it('lists a review hologram only in the Review room', () => {
+    expect(talksIn(copy('review', { key: 'k' }), 'review')).toBe(true);
+    expect(talksIn(copy('app', { key: 'k' }), 'app')).toBe(false);
   });
 });

@@ -51,7 +51,8 @@ import { openPreflight, PRSize } from './Preflight';
 import { outsized } from '@shared/deploy';
 import { taskHasPRs } from '@shared/preflight';
 import { recentFirst } from '@shared/recent';
-import { groupTabs, talkerFirst } from './tabOrder';
+import { groupTabs, talkerFirst, talksIn } from './tabOrder';
+import { REVIEW_ROOM } from './Review';
 import { byRoomOrder, moveRoom, roomOrderOf } from '@shared/roomOrder';
 import { jiraBoard, knowTasks, myPRs, useColorsTasks } from './tasks';
 import { type AttachmentLocal, uploadFiles, chooseFiles, uploading, listsPaths, AttachmentsTray, SentAttachments, useDictation, InputButtons, DictationStrip, attachShortcut } from './inputLine';
@@ -345,7 +346,7 @@ const talkerName = (x: DwellerSummary) => x.copy ? `◇ ${copyCaption(x.copy, co
  *  resume's `modified`), or, a hologram without any, when its worktree's HEAD last moved */
 export type Talker = { x: DwellerSummary; sess: SessionSummary[]; first?: SessionSummary; state?: TabState; name: string; draft: boolean; flagged: number; last?: number };
 export function roomTalkers(room: string, dwellers: DwellerSummary[], copies: DwellerSummary[], list: WindowCom[], sessions: Record<string, SessionSummary>, flags: Set<string>): Talker[] {
-  return [...dwellers.filter(x => x.room === room), ...copies.filter(c => c.room === room)].map(x => {
+  return [...dwellers.filter(x => x.room === room), ...copies.filter(c => talksIn(c, room, REVIEW_ROOM))].map(x => {
     const tabs = list.find(w => w.dwellerId === x.id)?.tabs ?? [];
     const sess = tabs.map(p => p.view.type === 'session' ? sessions[p.view.sessionId] : undefined).filter(Boolean) as SessionSummary[];
     const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];

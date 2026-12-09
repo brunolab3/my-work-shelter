@@ -18,6 +18,11 @@ export function groupTabs<T extends { group?: string }>(items: T[], key: (x: T) 
 export const talkerFirst = (a: Recency & { state?: TabState }, b: Recency & { state?: TabState }) =>
   (a.state ? RANK[a.state] : 4) - (b.state ? RANK[b.state] : 4) || (a.when && b.when ? recentFirst(a, b) : b.when - a.when);
 
+/** Whether a talker belongs in `room`'s lists: in its own room, but a review's hologram (`copy.review`) only in the
+ *  Review room (`review`), never in a repo room's even if it were placed there */
+export const talksIn = (x: { room: string; copy?: { review?: unknown } }, room: string, review = 'review') =>
+  x.room === room && (!x.copy?.review || room === review);
+
 /** The bar's COM row when its chips don't all fit in `cabe` beside the «+N» chip of width `mas`: which are left out,
  *  sticky so that switching conversations doesn't reshuffle it. Those left out before (`antes`) stay out and the rest
  *  stay in, but the one in front (`delante`, -1 for none) always shows; while they don't fit, the least relevant leave
