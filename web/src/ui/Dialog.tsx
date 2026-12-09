@@ -25,7 +25,7 @@ import { MODELS, EFFORTS, PERMISSION_MODES } from '@shared/protocol';
 import { confirmsFirst, modeChangeable, modeRows } from './modeMenu';
 import { t, tIs, trBio } from '@shared/language';
 import { juego, type DwellerSummary } from './gameState';
-import { live, client, loadLog, loadOlder, trimLog, addNotice } from '../net/client';
+import { live, client, loadLog, loadOlder, trimLog, addNotice, loadHistory } from '../net/client';
 import { scrollAfterPrepend } from '@shared/logPages';
 import { markdown, markdownLine } from './markdown';
 import { RequestView, ToolText } from './plainText';
@@ -790,7 +790,7 @@ export function ago(when: number) {
 function HistoryView({ h, goBack, pick }: { h: DwellerSummary; goBack: () => void; pick: (el: HistoryElement) => void }) {
   const [list, setList] = useState<HistoryElement[] | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { client.ask<HistoryElement[]>({ t: 'history', roomId: h.room, cwd: h.copy?.path }).then(setList).catch(e => setError(e.message)); }, [h.room, h.copy?.path]);
+  useEffect(() => { loadHistory(h.room, h.copy?.path).then(r => { setList(r.list); setError(r.error ?? ''); }); }, [h.room, h.copy?.path]);
   const flags = useFlags();
   const items = [...(list ?? []).map(el => ({ text: (flags.has(el.claudeId) ? t('windows.flag.mark') + ' ' : '') + (el.outside ? '↗ ' : '') + el.title, hint: `${ago(el.modified)}${el.branch ? ' · ' + el.branch : ''}${el.inProgress ? ` · ${t('windows.inProgress')}` : ''}${el.outside ? ` · ${t('windows.openOnYourDesktop')}` : ''}` })), { text: t('windows.back'), hint: 'Esc' }];
   // la que sigue abierta en tu escritorio no se retoma aquí a la vez (se corrompería): primero /exit allí o, si la

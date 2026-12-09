@@ -1,5 +1,5 @@
 // Conexión con el servidor local del refugio: WebSocket con reconexión, peticiones con respuesta y almacén de datos vivos.
-import type { ClientMessage, ServerMessage, SessionSummary, LogInput, InfoRepo, Visitor, MusicState, NoticeQuestion } from '@shared/protocol';
+import type { ClientMessage, ServerMessage, SessionSummary, LogInput, HistoryElement, InfoRepo, Visitor, MusicState, NoticeQuestion } from '@shared/protocol';
 import type { ScheduledMessage } from '@shared/scheduled';
 import type { VerificationSummary } from '@shared/verification';
 import type { PlanLimits } from '@shared/planLimits';
@@ -170,6 +170,10 @@ export function loadLog(id: string) {
     .then(p => live.set(e => ({ entries: { ...e.entries, [id]: withLatest(p.entries, e.entries[id] ?? []) }, older: { ...e.older, [id]: p.more } })))
     .catch(() => wholeLogs.delete(id));
 }
+/** A folder's archive of conversations (the intercom's «Resume a previous job»): it always ends, with the list or, when the
+ *  server fails or doesn't answer, an empty one and why */
+export const loadHistory = (roomId: string, cwd?: string): Promise<{ list: HistoryElement[]; error?: string }> =>
+  client.ask<HistoryElement[]>({ t: 'history', roomId, cwd }).then(list => ({ list: Array.isArray(list) ? list : [] }), (e: Error) => ({ list: [], error: e.message }));
 /** ⌘F in a conversation: the matches in its whole log, not only the entries held (Sessions.find on the server) */
 export const findInLog = (id: string, query: string) => client.ask<LogHits>({ t: 'logFind', sessionId: id, query });
 const loadingOlder = new Set<string>();

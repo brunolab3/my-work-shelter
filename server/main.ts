@@ -1800,7 +1800,11 @@ wss.on('connection', ws => {
     try { m = JSON.parse(String(raw)); } catch { return; }
     // a tab still running the client from before the English message names greets in Spanish: make it reload
     if ((m as { t: string }).t === LEGACY_WIRE.hello) { ws.send(JSON.stringify({ t: LEGACY_WIRE.reload })); return; }
-    try { await handle(ws, m); } catch (err) { send(ws, { t: 'notice', level: 'error', text: (err as Error).message }); }
+    // a request always gets its answer (the client would wait on it: the archive «searching…», a preview «loading…»)
+    try { await handle(ws, m); } catch (err) {
+      const request = (m as { request?: unknown }).request;
+      send(ws, typeof request === 'string' && request ? { t: 'response', request, error: (err as Error).message } : { t: 'notice', level: 'error', text: (err as Error).message });
+    }
   });
   ws.on('close', () => {
     clients.delete(ws); inUse.delete(ws); terminals.drop(outputOf(ws)); dictations.drop(ws);

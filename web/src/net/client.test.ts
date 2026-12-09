@@ -1,7 +1,7 @@
 // The intercom holds a page of each open conversation's log: older pages above it, the latest one again back at the
 // bottom, and nothing of a conversation once it closes (reopened, it is read again from disk)
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { live, client, loadLog, loadOlder, trimLog, logPageSize } from './client';
+import { live, client, loadLog, loadOlder, trimLog, logPageSize, loadHistory } from './client';
 
 const entry = (i: number) => ({ id: `e${i}`, ts: 1000 + i, type: 'asistente' as const, text: `m${i}` });
 const disk = Array.from({ length: 250 }, (_, i) => entry(i));
@@ -44,5 +44,15 @@ describe('a conversation log held by pages', () => {
     live.set({ entries: { s1: [] }, older: {} });
     receive({ t: 'entries', sessionId: 's1', entries: Array.from({ length: 1600 }, (_, i) => entry(i)) });
     expect([live.get().entries.s1.length, live.get().older.s1]).toEqual([1500, true]);
+  });
+});
+
+describe("a folder's archive of conversations", () => {
+  it('always ends: the list, or an empty one with why when the server fails or never answers', async () => {
+    const el = { claudeId: 'c1', title: 'one', modified: 1 } as any;
+    vi.spyOn(client, 'ask').mockResolvedValueOnce([el]);
+    await expect(loadHistory('room')).resolves.toEqual({ list: [el] });
+    vi.spyOn(client, 'ask').mockRejectedValueOnce(new Error('no answer'));
+    await expect(loadHistory('room', '/wt')).resolves.toEqual({ list: [], error: 'no answer' });
   });
 });
