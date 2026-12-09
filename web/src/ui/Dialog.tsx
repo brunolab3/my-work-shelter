@@ -38,7 +38,7 @@ import { CMD, MAC, nextZ, windowShortcut, WindowButtons, Tabs, TabList, DraftMar
 import { sessionOwner, interlocutor, branchCaption, copyCaption, copyTask, pathWorktree, worktreesKnown } from './copies';
 import { Usage, tokensShort } from './usage';
 import { takeASurface, toClaudeApp } from './surface';
-import { openLink, openPage, pageForSession, pageAnswers, pageNotes, validatePage, makeRoomForIntercom, answerPage, carryPageAnswers, pageViews, viewedAt, pageTask } from './Browsers';
+import { openLink, openPage, pageAnswers, pageNotes, validatePage, makeRoomForIntercom, answerPage, carryPageAnswers, pageViews, viewedAt, pageTask } from './Browsers';
 import { sessionPages, pendingPages, samePage, livePages, questionInput, taskAnswersKey, carryAnswers } from '@shared/sessionPages';
 import { directionMark, scheduledSender } from './scheduledSender';
 import { AFTER_TURN, byPlace, describeWhen, describeWhenShort, localInput, ofConversationView, ofPlace, scheduledDirection, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
@@ -132,8 +132,6 @@ function openIntercom(hid: string) {
   if (win(hid)) update(hid, { maximized: maximized });
   if (!maximized) makeRoomForIntercom();
   openIntercomWindow(hid, maximized);
-  const v = win(hid), p = v?.tabs.find(x => x.id === v.active);
-  pageForSession(p && sessionOf(p)?.id);
 }
 // al hablar con un habitante: su ventana, con una pestaña por cada trabajo suyo (la más urgente delante)
 function openIntercomWindow(hid: string, maximized: boolean) {
@@ -168,8 +166,6 @@ function newTab(hid: string, view: View = { type: 'menu' }) {
 }
 function activate(hid: string, pid: string) {
   update(hid, { active: pid }); SFX.tick();
-  const p = win(hid)?.tabs.find(x => x.id === pid);
-  pageForSession(p && sessionOf(p)?.id);   // la ventana «Página», con la de esta conversación (o fuera)
 }
 function goView(hid: string, pid: string, view: View) { setTab(hid, pid, { view, draft: undefined, attachments: undefined }); }
 // los adjuntos que esperan en la pestaña (se suben solos: la pestaña puede minimizarse mientras tanto)
@@ -192,13 +188,15 @@ function exit(hid: string) {
   if (v?.tabs.some(p => sessionOf(p) || withText(p))) minimizeIntercom();
   else { intercoms.set(e => ({ list: e.list.filter(x => x.dwellerId !== hid) })); minimizeIntercom(); }
 }
-// desde la barra: se vuelve con el habitante (viaje rápido) y la ventana aparece como estaba
-export function restoreIntercom(hid: string) {
+// The intercom shows that dweller's window as it was. Switching conversation (an intercom or a panel already open)
+// leaves the view where it is; from the shelter, or with `travel` (⌘K), it fast-travels to the dweller
+export function restoreIntercom(hid: string, travel = false) {
   const h = interlocutor(hid); if (!h) return;
-  window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: hid, talk: true } }));
+  const j = juego.get(), stay = !travel && (!!j.talkingWith || !!j.panel);
+  window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: hid, talk: true, stay } }));
 }
 // Desde el buscador (⌘K): una conversación abierta, en su pestaña y con su habitante a la vista
-export function openConversation(sessionId: string) {
+export function openConversation(sessionId: string, travel = false) {
   const s = live.get().sessions[sessionId]; if (!s || s.state === 'closed') return;
   const hid = sessionOwner(s);
   sync();   // la ventana y la pestaña de cada trabajo vivo existen siempre
@@ -206,12 +204,12 @@ export function openConversation(sessionId: string) {
   const t = v?.tabs.find(p => p.view.type === 'session' && p.view.sessionId === sessionId);
   if (v && t) update(hid, { active: t.id, z: nextZ() });
   else if (v) newTab(hid, { type: 'session', sessionId });
-  restoreIntercom(hid);
+  restoreIntercom(hid, travel);
 }
 // …o una del archivo: si sigue viva, a ella; si no, a una pestaña para retomarla (Enter y sigue)
-export function resumeConversation(hid: string, el: HistoryElement) {
+export function resumeConversation(hid: string, el: HistoryElement, travel = false) {
   const alive = Object.values(live.get().sessions).find(x => x.claudeId === el.claudeId && x.state !== 'closed');
-  if (alive) { openConversation(alive.id); return; }
+  if (alive) { openConversation(alive.id, travel); return; }
   if (win(hid)) newTab(hid, { type: 'new', resume: el });
   else {
     // la ventana nueva lleva también los trabajos vivos del habitante, pero delante la que se retoma
@@ -219,7 +217,7 @@ export function resumeConversation(hid: string, el: HistoryElement) {
     const tabs: TabCom[] = [...sess.map(x => ({ id: newId(), view: { type: 'session' as const, sessionId: x.id } })), { id, view: { type: 'new', resume: el } }];
     intercoms.set(e => ({ list: [...e.list, { dwellerId: hid, tabs, active: id, maximized: false, z: nextZ(), known: sess.map(x => x.id) }] }));
   }
-  restoreIntercom(hid);
+  restoreIntercom(hid, travel);
 }
 // El visitante de una sala (sus sesiones abiertas fuera del refugio): al intercomunicador de su habitante, con la lista
 // de esas sesiones (la más reciente arriba); cada una se retoma ahí (la de un worktree pasa sola a su holograma)

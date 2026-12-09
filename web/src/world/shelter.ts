@@ -120,10 +120,12 @@ export class Shelter {
       this.changeSupervisor(lookOf({ type: e.supervisor?.character ?? 'Protagonist_B', look: e.supervisor?.look }));
       this.dressDwellers();
     });
-    // viaje rápido desde el plano o la lista de ocupados; con `hablar`, abre el diálogo con ese habitante
+    // viaje rápido desde el plano o la lista de ocupados; con `hablar`, abre el diálogo con ese habitante; with `stay`
+    // (switching the intercom's conversation) only the chat changes: the Overseer and the camera stay where they are
     window.addEventListener('shelter:go', (ev: any) => {
-      const { roomId, dwellerId, talk } = ev.detail ?? {};
-      if (isCopy(dwellerId)) { this.goACopy(dwellerId, talk); return; }
+      const { roomId, dwellerId, talk, stay } = ev.detail ?? {};
+      if (isCopy(dwellerId)) { this.goACopy(dwellerId, talk, stay); return; }
+      if (stay) { const h = this.dwellers.find(x => x.id.id === dwellerId); if (h && talk) this.interact(h, false, true); return; }
       this.goARoom(roomId);
       const h = this.dwellers.find(x => x.id.id === dwellerId);
       if (h) {
@@ -667,10 +669,11 @@ export class Shelter {
   }
 
   // viaje rápido hasta una copia holográfica (y, con `hablar`, su intercomunicador); si aún se está materializando, se espera
-  private goACopy(id: string, talk: boolean, attempts = 0) {
+  private goACopy(id: string, talk: boolean, stay = false, attempts = 0) {
     const f = this.holograms.ofId(id);
     if (!f) return;
-    if (!f.ready) { if (attempts < 40) setTimeout(() => this.goACopy(id, talk, attempts + 1), 150); return; }
+    if (!f.ready) { if (attempts < 40) setTimeout(() => this.goACopy(id, talk, stay, attempts + 1), 150); return; }
+    if (stay) { if (talk) this.interactCopy(f, false, true); return; }
     if (!this.focused && !this.copyFocused) this.goARoom(f.room.id);
     const fp = f.p.root.position, sp = this.supervisor.root.position;
     if (Math.abs(sp.y - fp.y) > 1 || Math.hypot(sp.x - fp.x, sp.z - fp.z) > 2.2) {
@@ -694,8 +697,9 @@ export class Shelter {
     if (h) { h.waitingAfterChat = 3; h.chatting = false; }
   }
 
-  // con `andando` (un clic) la charla se abre ya y el Supervisor va hasta su sitio caminando mientras tanto
-  interact(h: Dweller, walking = false) {
+  // con `andando` (un clic) la charla se abre ya y el Supervisor va hasta su sitio caminando mientras tanto; with `stay`
+  // nobody moves and the camera stays
+  interact(h: Dweller, walking = false, stay = false) {
     SFX.open();
     if (this.focused !== h) this.dropChat();
     // a quien duerme se le despierta: se levanta de la litera para hablar (de tumbado no hay retrato ni encuadre)
@@ -706,6 +710,7 @@ export class Shelter {
     Dweller.still = true;
     juego.set({ talkingWith: h.id.id, hint: null });
     h.p.stop();
+    if (stay) return;
     const sp = this.supervisor.root.position;
     const sideH = h.pos.x - 1.3 > h.room.group.position.x - h.room.width / 2 + 0.6 ? -1 : 1;
     if (walking) this.goAChat(new THREE.Vector3(h.pos.x + sideH * 1.3, h.pos.y, Math.min(1.7, Math.max(h.pos.z + 0.35, 1.2))), h.pos);
@@ -744,7 +749,7 @@ export class Shelter {
   }
 
   // hablar con una copia holográfica: su propio intercomunicador, con su retrato en holograma
-  interactCopy(f: Copy, walking = false) {
+  interactCopy(f: Copy, walking = false, stay = false) {
     SFX.open();
     if (this.copyFocused !== f) this.dropChat();
     this.copyFocused = f;
@@ -755,8 +760,9 @@ export class Shelter {
     const sp = this.supervisor.root.position;
     const sideC = fp.x - 1.3 > room.group.position.x - room.width / 2 + 0.6 ? -1 : 1;
     if (walking) this.goAChat(new THREE.Vector3(fp.x + sideC * 1.3, room.group.position.y, Math.min(1.7, Math.max(fp.z + 0.35, 1.2))), fp);
-    else if (Math.abs(sp.y - fp.y) < 1) { this.supervisor.stop(); sp.x = fp.x + sideC * 1.3; sp.z = Math.min(1.7, Math.max(fp.z + 0.35, 1.2)); }
+    else if (!stay && Math.abs(sp.y - fp.y) < 1) { this.supervisor.stop(); sp.x = fp.x + sideC * 1.3; sp.z = Math.min(1.7, Math.max(fp.z + 0.35, 1.2)); }
     this.holograms.startChat(f, sp);
+    if (stay) { juego.set({ talkingWith: idCopy(f.path), hint: null }); return; }
     // los habitantes que estorban en el encuadre se apartan
     for (const o of this.dwellers) {
       if (o.room !== room || o.fixed || Math.abs(o.pos.x - fp.x) > 2.6) continue;

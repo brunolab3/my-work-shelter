@@ -196,7 +196,6 @@ export function openBrowser(spotId: string, url?: string) {
  *  /pagina/…) o una que sirve una herramienta en local (http://127.0.0.1:<puerto>/…, como una página de revisión con
  *  notas). Con `sesion`, la ventana puede avisar a esa conversación de que tiene notas que aplicar. */
 export function openPage(url: string, title: string, session?: string, path?: string) {
-  if (session) lastPage.set(session, { url, title, path });
   if (path) pageViews.set(x => ({ ...x, [path]: Date.now() }));
   // a la izquierda, al lado del intercomunicador (a la derecha): si este estaba ampliado, deja sitio
   dispatchEvent(new CustomEvent('shelter:page-beside'));
@@ -209,17 +208,6 @@ export function openPage(url: string, title: string, session?: string, path?: st
   create('page', url, false, false, title);
   update('page', { session, path });
   SFX.open();
-}
-// la última página que abrió cada conversación: al volver a su pestaña, vuelve la suya
-const lastPage = new Map<string, { url: string; title: string; path?: string }>();
-/** Cambia la conversación a la vista (otra pestaña u otro intercomunicador): la ventana «Página» solo enseña páginas de
- *  esa conversación. Si tenía una abierta, vuelve esa; si la de la ventana es de otra, se minimiza (no se pierde: está
- *  en la barra y en «📄 Páginas»). Una página abierta sin conversación se queda como está. */
-export function pageForSession(session?: string) {
-  const v = win('page'); if (!v || v.minimized || !v.session || v.session === session) return;
-  const theirs = session ? lastPage.get(session) : undefined;
-  if (theirs && theirs.url !== v.url) update('page', { ...theirs, session });
-  else { dropFocus('page'); update('page', { minimized: true }); }
 }
 /** Al abrir un intercomunicador sin ampliar: lo ampliado que lo taparía deja sitio. La ventana «Página» vuelve a su
  *  sitio de la izquierda (se ven las dos); un navegador ampliado se minimiza */

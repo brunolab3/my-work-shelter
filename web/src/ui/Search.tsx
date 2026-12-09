@@ -167,7 +167,7 @@ function Window() {
     for (const s of openSessions as SessionSummary[]) {
       const h = nameOf(sessionOwner(s));
       const p = score(words, s.title, `${h?.name ?? ''} ${h?.nameRoom ?? ''} conversacion chat`);
-      if (p) out.push({ id: 'sess:' + s.id, section: t('panels.searchOpenConversations'), text: s.title || t('windows.conversation'), hint: `${h?.name ?? '?'} · ${h?.nameRoom ?? ''}`, state: s.state, f: () => openConversation(s.id), p: p + 2 });
+      if (p) out.push({ id: 'sess:' + s.id, section: t('panels.searchOpenConversations'), text: s.title || t('windows.conversation'), hint: `${h?.name ?? '?'} · ${h?.nameRoom ?? ''}`, state: s.state, f: () => openConversation(s.id, true), p: p + 2 });
     }
     // recientes del archivo (las que no están abiertas ya)
     const liveIds = new Set(openSessions.map(s => s.claudeId).filter(Boolean));
@@ -179,7 +179,7 @@ function Window() {
       if (!p || (!searching && n >= 6)) continue;
       n++;
       out.push({ id: 'rec:' + r.claudeId, section: t('panels.searchRecentConversations'), text: r.title, hint: `${h?.name ?? ''} · ${h?.nameRoom ?? ''} · ${ago(r.modified)}${r.outside ? ' · ' + t('windows.openOnYourDesktop') : ''}`,
-        f: () => { if (r.outside) { SFX.notAllowed(); addNotice('warning', t('panels.thatConversationIsStillOpen')); return; } onShelter(); resumeConversation(r.dwellerId, r); }, p });
+        f: () => { if (r.outside) { SFX.notAllowed(); addNotice('warning', t('panels.thatConversationIsStillOpen')); return; } onShelter(); resumeConversation(r.dwellerId, r, true); }, p });
     }
     // mensajes programados (server/scheduled.ts): cuándo, quién y a dónde; Enter abre la conversación que lo
     // programó si sigue abierta o, si no, lleva con su habitante (cancelarlos o cambiarlos, en su intercomunicador)
@@ -190,7 +190,7 @@ function Window() {
       const open = Object.values(sessions).find(y => y.state !== 'closed' && ((x.origin.claudeId && y.claudeId === x.origin.claudeId) || y.id === x.origin.sessionId));
       out.push({ id: 'prog:' + x.id, section: t('panels.scheduledMessages'), text: x.message.replace(/\s+/g, ' ').slice(0, 140),
         hint: t('panels.scheduledFor', { when: describeWhenShort(x.when), dweller: h?.name ?? '?', room: room?.name ?? x.origin.roomId }) + (x.target.type === 'room' ? ' ' + t('panels.scheduledToRoom', { room: x.target.room }) : ''),
-        f: () => { if (open) openConversation(open.id); else if (h) { onShelter(); goA(h.room, h.id, true); } }, p: p + 1 });
+        f: () => { if (open) openConversation(open.id, true); else if (h) { onShelter(); goA(h.room, h.id, true); } }, p: p + 1 });
     }
     // acciones: sin escribir, las recurrentes (las que más usas) delante
     const u = uses();
