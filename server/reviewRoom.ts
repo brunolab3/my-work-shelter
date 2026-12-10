@@ -140,6 +140,12 @@ export class ReviewRoom {
     const key = reviewKey(p);
     if (!this.started[key]) { try { await this.start(key, p); } finally { this.save(); this.publish(); } }
     const s = this.started[key];
+    // started without a copy (its room's remote wasn't read yet, or the room came later): the rooms again, and its copy
+    // if the folder is still empty (nothing of the Overseer's in it)
+    if (!s.dir && (!existsSync(s.folder) || !readdirSync(s.folder).length)) {
+      this.repoRooms = await this.ctx.rooms();
+      try { await this.copy(s, p); } finally { this.save(); this.publish(); }
+    }
     if (!s.dir) throw new Error(t('reviewer.prNoRoom', { repo: p.repo }));
     if (s.dir !== s.folder) throw new Error(t('reviewer.prSharedFolder', { pr: key }));
     return s.dir;
@@ -171,15 +177,18 @@ export class ReviewRoom {
     const task = reviewTask(p);
     const s: Started = { folder, url: p.url, head: p.head, column: reviewColumn(p), number: p.number, repo: p.repo, title: p.title, ...(task ? { task } : {}) };
     this.started[key] = s;
+    try { await this.copy(s, p); } finally { mkdirSync(folder, { recursive: true }); }
+  }
+  /** The PR's worktree in a started review's folder, when its repo has a room */
+  private async copy(s: Started, p: ReviewPR) {
     const room = this.repoRooms.find(r => r.repo === p.repo.toLowerCase());
-    try {
-      if (room && !existsSync(path.join(folder, '.git'))) {
-        await this.ctx.git(room.path, ['worktree', 'prune']).catch(() => '');
-        await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `pull/${p.number}/head`]);
-        await this.ctx.git(room.path, ['worktree', 'add', '--detach', folder, p.head]);
-      }
-      if (room) s.dir = folder;
-    } finally { mkdirSync(folder, { recursive: true }); }
+    if (!room) return;
+    if (!existsSync(path.join(s.folder, '.git'))) {
+      await this.ctx.git(room.path, ['worktree', 'prune']).catch(() => '');
+      await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `pull/${p.number}/head`]);
+      await this.ctx.git(room.path, ['worktree', 'add', '--detach', s.folder, p.head]);
+    }
+    s.dir = s.folder;
   }
 
   /** What changed in a started review since the last round, to its worktree and its conversation */

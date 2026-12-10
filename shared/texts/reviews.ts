@@ -145,6 +145,8 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviewer.prBusy': { es: 'La conversación de la revisión de {pr} está trabajando: pide la revisión con IA cuando pare.', en: 'The review conversation of {pr} is working: ask for the AI review once it stops.' },
   'reviewer.prSharedFolder': { es: '{pr} comparte carpeta con otra revisión (de cuando eran por tarea): termina esa revisión (X) y vuelve a pedirla.', en: '{pr} shares its folder with another review (from when they were per task): finish that review (X) and ask again.' },
   'reviewer.prNoRoom': { es: '{repo} no tiene sala en el refugio: sin copia no hay revisión con IA.', en: '{repo} has no room in the shelter: no copy, no AI review.' },
+  'reviewer.prRoomOtherOrigin': { es: '{repo} no tiene sala en el refugio: el origin de la sala {room} es {origin}. Sin copia no hay revisión con IA.', en: '{repo} has no room in the shelter: the {room} room\'s origin is {origin}. No copy, no AI review.' },
+  'reviewer.originUnreadable': { es: 'ilegible (git remote get-url origin falló)', en: 'unreadable (git remote get-url origin failed)' },
   'reviewer.prReportSaved': { es: 'Guardados {n} hallazgos en la página del PR. Ahora espera las notas del Supervisor: no hagas nada más.', en: 'Saved {n} findings on the PR\'s page. Now wait for the Overseer\'s notes: do nothing else.' },
   'reviewer.prDoneNotice': { es: '🔍 {pr}: {n} sugerencias esperan tu revisión en {link}', en: '🔍 {pr}: {n} suggestions await your review on {link}' },
   'reviewer.aiReview': { es: 'Revisar con IA', en: 'AI review' },

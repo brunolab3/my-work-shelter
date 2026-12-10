@@ -62,9 +62,10 @@ export function reviewsOfGitHub(j: any): { me: string; prs: PRWithReview[] } {
   return { me, prs };
 }
 
-/** owner/nombre de un remoto de GitHub (ssh o https), en minúsculas; undefined si no es de GitHub */
+/** owner/name of a GitHub remote (ssh, also through a host alias like github.com-work, or https), lowercase; undefined
+ *  if it isn't GitHub's */
 export function remoteRepo(url: string): string | undefined {
-  const m = /github\.com[:/]+([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(url.trim());
+  const m = /github\.com(?:-[\w.-]+)?[:/]+([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(url.trim());
   return m ? m[1].toLowerCase() : undefined;
 }
 /** La clave de Jira de una rama (feature/ABC-123-algo → ABC-123) */

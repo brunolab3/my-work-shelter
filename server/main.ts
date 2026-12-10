@@ -560,7 +560,8 @@ async function refreshRepos() {
   for (const info of Object.values(repos)) for (const w of info.worktrees) {
     const s = sessions.list().find(x => x.state !== 'closed' && (x.cwd === w.path || x.cwd.startsWith(w.path + path.sep)));
     w.busy = s ? store.state.dwellers.find(h => h.id === s.dwellerId)?.name ?? 'alguien' : undefined;
-    if (!w.main) w.author = authors[w.path] ?? s?.dwellerId;
+    // a review's hologram keeps the look reviewCopies gave it (its conversations are Lupe's: it would flip to her)
+    if (!w.main && !w.review) w.author = authors[w.path] ?? s?.dwellerId;
   }
   broadcast({ t: 'repos', repos });
 }
@@ -934,14 +935,26 @@ let reviewState: { state: ReviewBoard['state']; error?: string } = { state: 'rea
 const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.state === 'ok'
   ? reviewRoom.reviews().map(r => ({ ...r, prs: r.prs.map(p => { const ai = prAiReviews.ofPR(p.url); return ai ? { ...p, ai } : p; }) })) : [] });
 // the started reviews stand in the Review room as holograms: their folders, as that room's worktrees
-// the repo room of a GitHub repo (owner/name), with its dweller
-const repoRoomOf = (repo: string) => {
-  const s = store.state.rooms.find(x => x.type === 'repo' && x.path && remote.get(x.path)?.toLowerCase() === repo.toLowerCase());
-  return s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
+// the repo room of a GitHub repo (owner/name), with its dweller, by the remotes already read (reviewAuthor) or, async,
+// reading the ones still unread or that failed
+const repoRoomList = () => store.state.rooms.filter(x => x.type === 'repo' && x.path);
+const roomOfRepo = (s?: (typeof store.state.rooms)[number]) => s && { id: s.id, path: s.path!, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
+const knownRepoRoomOf = (repo: string) => roomOfRepo(repoRoomList().find(x => remote.get(x.path!) === repo.toLowerCase()));
+const repoRoomOf = async (repo: string) => {
+  const rooms = repoRoomList(), origins = await Promise.all(rooms.map(x => roomRepo(x.path!)));
+  return roomOfRepo(rooms.find((_, i) => origins[i] === repo.toLowerCase()));
 };
+// why a GitHub repo has no room: a repo room named like it whose origin is another repo (a fork, a rename) or unreadable
+async function noRoomFor(repo: string) {
+  const name = repo.split('/').pop()!.toLowerCase();
+  const s = repoRoomList().find(x => x.name.toLowerCase() === name || path.basename(x.path!).toLowerCase() === name);
+  if (!s) return t('reviewer.prNoRoom', { repo });
+  const origin = await gitIn(s.path!, ['remote', 'get-url', 'origin']).then(o => o.trim().replace(/\/\/[^@/]+@/, '//'), () => t('reviewer.originUnreadable'));
+  return t('reviewer.prRoomOtherOrigin', { repo, room: s.name, origin });
+}
 // a started review's hologram (only its look: its conversations are the Review room dweller's) looks like the dweller of its PRs' repo room when they are all in one; otherwise like the Review room's
 const reviewAuthor = (repos: string[]) => {
-  const rooms = [...new Set(repos.map(r => repoRoomOf(r)?.author))];
+  const rooms = [...new Set(repos.map(r => knownRepoRoomOf(r)?.author))];
   return (rooms.length === 1 ? rooms[0] : undefined) ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
 };
 function reviewCopies() {
@@ -999,6 +1012,7 @@ const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   last: async folder => (await lastInFolder(folder))?.claudeId,
   git: gitIn,
   room: repoRoomOf,
+  noRoom: noRoomFor,
   build: async (worktree, o) => (await buildCompare(worktree, { ...o, uncommitted: false })).file,
   jira: jiraContext,
   start: async o => {

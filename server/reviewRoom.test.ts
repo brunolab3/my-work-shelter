@@ -36,14 +36,14 @@ const node = (head: string, o: any = {}) => ({ number: 12, url: 'https://github.
   headRefName: 'ABC-1-thing', headRefOid: head, baseRefName: 'main', author: { login: 'ana' }, repository: { nameWithOwner: 'acme/web' },
   reviewRequests: { nodes: [] }, latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, ...o });
 
-function room(s: ReturnType<typeof setup>) {
+function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: 'acme/web' }) {
   const told: string[] = [], opened: string[] = [], asked: { text: string; yes: () => Promise<void> }[] = [], notices: string[] = [];
   let answer: any = { data: { viewer: { login: 'me' }, requested: { nodes: [node(s.head)] }, reviewed: { nodes: [] } } };
   let sessions: SessionSummary[] = [], ai = false;
   const ctx: CtxReviewRoom = {
     connection: async () => ({ real: true }),
     query: async () => answer,
-    rooms: async () => [{ id: 'web', path: s.clone, repo: 'acme/web' }],
+    rooms: async () => [{ id: 'web', path: s.clone, repo: remote.repo }],
     root: () => s.root,
     git: async (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: ENV, stdio: 'pipe' }),
     sessions: () => sessions,
@@ -101,6 +101,16 @@ describe('ReviewRoom', () => {
     await x.r.poll();
     expect(sh(dir, 'rev-parse', 'HEAD')).toBe(second);
     expect(x.told.length).toBe(2);
+  });
+
+  it('a review started before its room\'s remote was read gets its copy once the remote is known', async () => {
+    const s = setup(), remote: { repo?: string } = {}, x = room(s, remote);
+    await x.r.poll();
+    await expect(x.r.prepare('https://github.com/acme/web/pull/12')).rejects.toThrow();   // no room yet: no copy
+    remote.repo = 'acme/web';
+    const dir = path.join(s.root, 'web-12');
+    expect(await x.r.prepare('https://github.com/acme/web/pull/12')).toBe(dir);
+    expect(sh(dir, 'rev-parse', 'HEAD')).toBe(s.head);
   });
 
   it('an AI review prepares the copy without a conversation, and tells the new commits itself once the copy moves', async () => {

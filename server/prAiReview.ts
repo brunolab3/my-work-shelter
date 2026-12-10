@@ -33,7 +33,9 @@ export interface CtxPRAiReview {
   last(folder: string): Promise<string | undefined>;
   git(cwd: string, args: string[]): Promise<string>;   // throws if the command fails
   /** the repo room of a GitHub repo (owner/name) and its main copy */
-  room(repo: string): { id: string; path: string } | undefined;
+  room(repo: string): Promise<{ id: string; path: string } | undefined>;
+  /** why a GitHub repo has no repo room (a room whose origin is another repo, or unreadable): the notice */
+  noRoom?(repo: string): Promise<string>;
   /** the PR's compare page, made from its worktree: its file */
   build(worktree: string, o: { base: string; name: string; title: string; pr: PRRef }): Promise<string>;
   jira(key: string): Promise<{ title?: string; description?: string } | undefined>;
@@ -88,8 +90,7 @@ export class PRAiReviews {
   async start(p: ReviewPR): Promise<PRAiReview> {
     const was = this.list_[p.url];
     if (was && !ownCopy(was) && (was.state === 'reviewing' || busy(was.sessionId ? this.ctx.session(was.sessionId) : undefined))) return this.ofPR(p.url)!;
-    const room = this.ctx.room(p.repo.toLowerCase());
-    if (!room) throw new Error(t('reviewer.prNoRoom', { repo: p.repo }));
+    const room = await this.roomOf(p.repo);
     const folder = await this.ctx.prepare(p);
     if (!inside(this.ctx.root(), folder)) throw new Error(t('reviewer.prNoRoom', { repo: p.repo }));
     if (this.ctx.sessions().some(s => busy(s) && inside(folder, s.worktree ?? s.cwd))) throw new Error(t('reviewer.prBusy', { pr: label(p) }));
@@ -108,19 +109,23 @@ export class PRAiReviews {
   /** «Compare» on the board: the PR's compare page from its review's copy (started if it wasn't), the same page its AI
    *  review uses (its findings stay). Its file */
   async compare(p: ReviewPR): Promise<string> {
-    const room = this.ctx.room(p.repo.toLowerCase());
-    if (!room) throw new Error(t('reviewer.prNoRoom', { repo: p.repo }));
+    const room = await this.roomOf(p.repo);
     const folder = await this.ctx.prepare(p);
     await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `+refs/heads/${p.base}:refs/remotes/origin/${p.base}`]);
     const pr: PRRef = { repo: p.repo, number: p.number, url: p.url, title: p.title, author: p.author };
     return this.ctx.build(folder, { base: `origin/${p.base}`, name: pageNameOf(pr), title: `${label(pr)} · ${pr.title} (${pr.author})`, pr });
   }
 
+  private async roomOf(repo: string) {
+    const room = await this.ctx.room(repo.toLowerCase());
+    if (!room) throw new Error(await this.ctx.noRoom?.(repo) ?? t('reviewer.prNoRoom', { repo }));
+    return room;
+  }
+
   /** Reviews the copy's head (where the Review room left it) in the PR's review conversation, read-only: the first
    *  time it resumes the review's last conversation (or starts one), then the same one again for new commits */
   private async review(e: PRAi) {
-    const room = this.ctx.room(e.pr.repo.toLowerCase());
-    if (!room) throw new Error(t('reviewer.prNoRoom', { repo: e.pr.repo }));
+    const room = await this.roomOf(e.pr.repo);
     await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `+refs/heads/${e.base}:refs/remotes/origin/${e.base}`]);
     const head = (await this.ctx.git(e.folder, ['rev-parse', 'HEAD'])).trim();
     const base = `origin/${e.base}`;
@@ -254,7 +259,7 @@ export class PRAiReviews {
   /** The copy of its own an AI review had before sharing the PR's review: its worktree goes */
   private async retireOwnCopy(e: PRAi) {
     if (!existsSync(e.folder) || !inside(this.ctx.root(), e.folder)) return;
-    const room = this.ctx.room(e.pr.repo.toLowerCase());
+    const room = await this.ctx.room(e.pr.repo.toLowerCase());
     if (room) await this.ctx.git(room.path, ['worktree', 'remove', '--force', e.folder]).catch(() => '');
     if (existsSync(e.folder)) await fs.rm(e.folder, { recursive: true, force: true }).catch(() => {});
   }

@@ -71,6 +71,7 @@ describe('revisiones de PR', () => {
   it('saca el repo del remoto y la clave de la rama', () => {
     expect(remoteRepo('git@github.com:Refugio/Express.git\n')).toBe('refugio/express');
     expect(remoteRepo('https://github.com/refugio/express')).toBe('refugio/express');
+    expect(remoteRepo('git@github.com-work:Refugio/Express.git')).toBe('refugio/express');
     expect(remoteRepo('https://gitlab.example/refugio/express.git')).toBeUndefined();
     expect(branchKey('feature/ref-212-barra-final')).toBe('REF-212');
     expect(branchKey('sin-clave')).toBeUndefined();

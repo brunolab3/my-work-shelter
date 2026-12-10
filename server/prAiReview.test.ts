@@ -45,7 +45,7 @@ function setupIn(data: string, room: string) {
       if (!existsSync(folder)) { await git(room, ['fetch', '-q', 'origin', `pull/${p.number}/head`]); await git(room, ['worktree', 'add', '--detach', folder, p.head]); }
       return folder;
     },
-    last: async () => 'c-plain', room: repo => (repo === 'acme/web' ? { id: 'web', path: room } : undefined),
+    last: async () => 'c-plain', room: async repo => (repo === 'acme/web' ? { id: 'web', path: room } : undefined),
     build: async (w, o) => (await buildCompare(w, { ...o, uncommitted: false }, pages)).file,
     jira: async () => ({ title: 'Do the thing', description: 'desc' }),
     start: async o => { started.push(o); return 's' + started.length; },
