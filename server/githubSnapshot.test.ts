@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GitHubSnapshot, CYCLE, searchView, reviewRoomView, SNAPSHOT_SEARCH, heavyQuery } from './githubSnapshot.ts';
+import { GitHubSnapshot, CYCLE, searchView, reviewRoomView, SNAPSHOT_SEARCH, heavyQuery, pagesQuery } from './githubSnapshot.ts';
 import { awaitingOf } from './prThreads.ts';
 
 type PR = { id: string; list: 'open' | 'recent' | 'requested' | 'reviewed'; updatedAt?: string; state?: string; checks?: string };
@@ -87,8 +87,34 @@ describe('GitHubSnapshot: one shared read of GitHub', () => {
     expect([r.data.viewer.login, r.data.requested.nodes.map((n: any) => n.id), r.data.reviewed.nodes.map((n: any) => n.id)]).toEqual(['me', ['X2'], ['X3']]);
   });
 
+  it('pages every search past its first page, the pending ones in one query; a failed page keeps that search\'s last list', async () => {
+    // reviewed has two pages, requested one: page 2 is asked with `after:` and only for reviewed
+    const node = (id: string) => ({ id, updatedAt: 'u1', state: 'OPEN', commits: { nodes: [] } });
+    const empty = { pageInfo: { hasNextPage: false }, nodes: [] };
+    let reviewed = [['R1', 'R2'], ['R3']], failPage = false;
+    const searches: string[] = [];
+    const run = async (query: string) => {
+      if (query.includes('nodes(ids:')) return { data: { nodes: JSON.parse(/nodes\(ids: (\[.*?\])\)/.exec(query)![1]).map((id: string) => ({ id })) } };
+      searches.push(query);
+      if (!query.includes('after:')) return { data: { viewer: { login: 'me' }, open: empty, recent: empty, requested: { pageInfo: { hasNextPage: false }, nodes: [node('Q1')] },
+        reviewed: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: reviewed[0].map(node) } } };
+      if (failPage) throw new Error('secondary rate limit');
+      return { data: { reviewed: { pageInfo: { hasNextPage: false }, nodes: reviewed[1].map(node) } } };
+    };
+    const c = clock(), s = new GitHubSnapshot(run, c.now);
+    const first = await s.get({});
+    expect([first.reviewed, first.requested, searches.length]).toEqual([['R1', 'R2', 'R3'], ['Q1'], 2]);
+    expect(searches[1]).toContain('reviewed: search(');
+    expect(searches[1]).toContain('after: "c1"');
+    expect(searches[1]).not.toContain('requested:');
+    reviewed = [['R4', 'R1'], []]; failPage = true; c.t += CYCLE;
+    const second = await s.get({});
+    expect(second.reviewed).toEqual(['R4', 'R1', 'R2', 'R3']);   // the fresh first page, then the last list's rest
+    expect([...second.nodes.keys()]).toEqual(expect.arrayContaining(['R2', 'R3', 'R4']));
+  });
+
   it('its queries close every brace they open (GitHub rejects them otherwise)', () => {
-    for (const q of [SNAPSHOT_SEARCH('2026-11-20'), heavyQuery(['X'])]) {
+    for (const q of [SNAPSHOT_SEARCH('2026-11-20'), pagesQuery('2026-11-20', { reviewed: 'c1', open: 'c2' }), heavyQuery(['X'])]) {
       let depth = 0;
       for (const ch of q) { depth += ch === '{' ? 1 : ch === '}' ? -1 : 0; expect(depth).toBeGreaterThanOrEqual(0); }
       expect(depth).toBe(0);

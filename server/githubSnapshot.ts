@@ -1,7 +1,7 @@
 // The one shared read of GitHub: every poller (the PR board and pre-flight, the review sweep, the CI poll, the Review
 // room, task cleanup) reads this snapshot instead of asking GitHub on its own. A round is one cheap search (ids, last
 // update and a few scalars of your open PRs, your PRs of the last two weeks, and others' PRs that request or have your
-// review) and, in batches, the heavy part (prReviews' PR_FIELDS, the CI's checks, the Review room's fields) only for the
+// review), one more per further page of the searches that have one, and, in batches, the heavy part (prReviews' PR_FIELDS, the CI's checks, the Review room's fields) only for the
 // PRs whose cheap fields changed or whose read is older than TTL. At most one round per cycle, whoever asks; a failed
 // round keeps the last snapshot. Each consumer gets its old answer's shape from the views below.
 import { PR_FIELDS } from './prReviews.ts';
@@ -13,13 +13,24 @@ export const CYCLE = 60_000;
 const TTL = 10 * 60_000, TTL_PENDING = 2 * 60_000, BATCH = 20;
 
 const CHEAP = `... on PullRequest { id updatedAt state reviewDecision mergeable headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }`;
-const search = (alias: string, q: string, n: number) => `${alias}: search(query: "${q}", type: ISSUE, first: ${n}) { nodes { ${CHEAP} } }`;
+type Alias = 'open' | 'recent' | 'requested' | 'reviewed';
+// each search's query and first page; the next pages (up to CAP PRs, GitHub's own search limit) ask PAGE at a time
+const SEARCHES = (since: string): Record<Alias, [string, number]> => ({
+  open: ['is:pr is:open author:@me archived:false sort:updated-desc', 100],
+  recent: [`is:pr author:@me archived:false updated:>=${since} sort:updated-desc`, 60],
+  requested: ['is:pr is:open archived:false -author:@me user-review-requested:@me sort:updated-desc', 50],
+  reviewed: ['is:pr is:open archived:false -author:@me reviewed-by:@me sort:updated-desc', 50],
+});
+const PAGE = 100, CAP = 1000;
+const search = (alias: string, q: string, n: number, after?: string) =>
+  `${alias}: search(query: "${q}", type: ISSUE, first: ${n}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { ${CHEAP} } }`;
 export const SNAPSHOT_SEARCH = (since: string) => `query {
   viewer { login }
-  ${search('open', 'is:pr is:open author:@me archived:false sort:updated-desc', 100)}
-  ${search('recent', `is:pr author:@me archived:false updated:>=${since} sort:updated-desc`, 60)}
-  ${search('requested', 'is:pr is:open archived:false -author:@me user-review-requested:@me sort:updated-desc', 50)}
-  ${search('reviewed', 'is:pr is:open archived:false -author:@me reviewed-by:@me sort:updated-desc', 50)}
+  ${Object.entries(SEARCHES(since)).map(([a, [q, n]]) => search(a, q, n)).join('\n  ')}
+}`;
+/** The next page of every search that has one, in one query */
+export const pagesQuery = (since: string, after: Partial<Record<Alias, string>>) => `query {
+  ${Object.entries(after).map(([a, c]) => search(a, SEARCHES(since)[a as Alias][0], PAGE, c)).join('\n  ')}
 }`;
 const HEAVY = `id state body mergedAt reviewDecision mergeable additions deletions changedFiles
     ${REVIEW_ROOM_FIELDS}
@@ -64,9 +75,35 @@ export class GitHubSnapshot {
     const since = new Date(now - 14 * 86_400_000).toISOString().slice(0, 10);
     const j = await this.run(SNAPSHOT_SEARCH(since), token);
     if (!j?.data || j.errors?.length) throw new Error(String(j?.errors?.[0]?.message ?? 'GitHub'));
-    const lists: Record<'open' | 'recent' | 'requested' | 'reviewed', string[]> = { open: [], recent: [], requested: [], reviewed: [] };
+    const lists: Record<Alias, string[]> = { open: [], recent: [], requested: [], reviewed: [] };
     const cheap = new Map<string, any>();
-    for (const k of Object.keys(lists) as (keyof typeof lists)[]) for (const n of j.data[k]?.nodes ?? []) if (n?.id) { lists[k].push(n.id); cheap.set(n.id, n); }
+    let after: Partial<Record<Alias, string>> = {};
+    const take = (data: any, aliases: Alias[]) => {
+      for (const k of aliases) {
+        for (const n of data[k]?.nodes ?? []) if (n?.id) { lists[k].push(n.id); cheap.set(n.id, n); }
+        const p = data[k]?.pageInfo;
+        if (p?.hasNextPage && p.endCursor) {
+          if (lists[k].length < CAP) after[k] = p.endCursor;
+          else console.warn(`[githubSnapshot] the "${k}" search has more than ${CAP} PRs: the rest are left out`);
+        }
+      }
+    };
+    take(j.data, Object.keys(lists) as Alias[]);
+    // the next pages, every search that has one in the same query; a failed page keeps that search's last list
+    const kept = new Set<Alias>();
+    while (Object.keys(after).length) {
+      const asked = Object.keys(after) as Alias[], q = pagesQuery(since, after);
+      after = {};
+      try {
+        const p = await this.run(q, token);
+        if (!p?.data || p.errors?.length) throw new Error(String(p?.errors?.[0]?.message ?? 'GitHub'));
+        take(p.data, asked);
+      } catch (e) {
+        if (!this.snap) throw e;
+        for (const k of asked) { kept.add(k); lists[k].push(...this.snap[k].filter(id => !lists[k].includes(id))); }
+      }
+    }
+    const keep = new Set([...kept].flatMap(k => lists[k]).filter(id => !cheap.has(id) && this.reads.has(id)));
     const stale = [...cheap.values()].filter(n => {
       const r = this.reads.get(n.id);
       const ttl = n.state !== 'OPEN' ? Infinity : n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state === 'PENDING' ? TTL_PENDING : TTL;
@@ -82,7 +119,7 @@ export class GitHubSnapshot {
         }
       } catch (e) { failed = e; }   // these keep their last read, and are asked again next round
     }
-    for (const id of [...this.reads.keys()]) if (!cheap.has(id)) this.reads.delete(id);
+    for (const id of [...this.reads.keys()]) if (!cheap.has(id) && !keep.has(id)) this.reads.delete(id);
     // a PR listed but never read would look gone (a task finished, a review retired): the round fails instead
     if ([...cheap.keys()].some(id => !this.reads.has(id))) throw failed ?? new Error('GitHub');
     return { at: now, viewer: String(j.data.viewer?.login ?? ''), nodes: new Map([...this.reads].map(([id, r]) => [id, r.node])), ...lists };
