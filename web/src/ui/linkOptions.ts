@@ -2,7 +2,7 @@
 // server/page/notes.js) opens it the first of its ways (shared/linkOptions.ts), inside the game whenever it can; a
 // right click opens a small list at it with all of them: the first is marked and taken with Enter, ↑↓ move, Esc or a
 // click elsewhere closes it.
-import { client } from '../net/client';
+import { client, addNotice } from '../net/client';
 import { SFX } from '../audio/sound';
 import { t } from '@shared/language';
 import { webLinkOptions, fileLinkOptions, copyText, type LinkOption, type LinkAction, type LocalKind } from '@shared/linkOptions';
@@ -28,7 +28,7 @@ function runWeb(action: LinkAction, u: URL, session?: string) {
   else openWeb(u.href);
 }
 function copy(text: string) {
-  navigator.clipboard?.writeText(text).then(() => SFX.click(), () => SFX.notAllowed());
+  navigator.clipboard?.writeText(text).then(() => { SFX.shortSuccess(); addNotice('info', t('windows.linkCopied', { text })); }, () => SFX.notAllowed());
 }
 
 const webOptions = (u: URL) => webLinkOptions(u.href, { inside: isLocalServer(u) || canOpenInside(u.href), spot: urlSpot(u.href)?.name });
@@ -89,6 +89,12 @@ export function followLink(target: { path: string } | { href: string }, o: { x: 
   let u: URL; try { u = new URL(target.href, location.href); } catch { return; }
   pick(webOptions(u), copyText(u.href), x => runWeb(x, u, session));
 }
+
+/** onContextMenu for a row or button that opens a web address (a PR in a list): the link's list of ways at the pointer */
+export const linkMenu = (href: string) => (e: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number; currentTarget: EventTarget }) => {
+  e.preventDefault(); e.stopPropagation();
+  followLink({ href }, { x: e.clientX, y: e.clientY, menu: true, anchor: e.currentTarget as HTMLElement });
+};
 
 /** A click on a link of a reply opens it its first way; a right click (`menu`) shows them all. True if it was one of those links */
 export function linkClick(e: MouseEvent, menu = false): boolean {

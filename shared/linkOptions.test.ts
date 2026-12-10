@@ -23,6 +23,12 @@ describe("a link's options", () => {
     expect(copyText('file:///Users/ana/mi%20plan.html')).toBe('/Users/ana/mi plan.html');
     expect(copyText('~/plan.md')).toBe('~/plan.md');
   });
+  it("a PR's link (its list's right click) offers «Copy link», which copies its GitHub URL as is", () => {
+    const pr = 'https://github.com/feverup/fever2/pull/123';
+    const copy = webLinkOptions(pr, { inside: true }).find(o => o.action === 'copy');
+    expect(copy?.text).toMatch(/Copy link|Copiar el enlace/);
+    expect(copyText(pr)).toBe(pr);
+  });
   it("a page's link: files of the Mac (relative ones next to the page), webs and mail; nothing else", () => {
     const P = '/Users/ana/plans/mi plan.html';
     expect(pageLinkTarget('/Users/ana/x.html', P)).toEqual({ path: '/Users/ana/x.html' });

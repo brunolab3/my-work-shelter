@@ -7,6 +7,7 @@ import { SFX } from '../audio/sound';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
 import { openLink } from './Browsers';
+import { linkMenu } from './linkOptions';
 import { openPreflight } from './Preflight';
 import { taskColor } from '@shared/tasks';
 import { knowTasks, useColorsTasks } from './tasks';
@@ -91,7 +92,7 @@ export function WorkLog({ goBack, onBoard }: { goBack: () => void; onBoard: () =
                   {r.repos.length > 0 && <span className="dim work-log-repos">{r.repos.map(x => x.split('/').pop()).join(', ')}</span>}
                 </div>
                 {expanded && <ul className="work-log-detail">
-                  {r.prs.map(p => <li key={p.ref} onClick={e => { e.stopPropagation(); openLink(p.url); }} className="link">
+                  {r.prs.map(p => <li key={p.ref} onClick={e => { e.stopPropagation(); openLink(p.url); }} onContextMenu={linkMenu(p.url)} className="link">
                     ⇄ {p.repo.split('/').pop()}#{p.number} {p.title} — {p.mergedAt ? t('worklog.mergedOn', { date: day(p.mergedAt) }) : prStateText(p.state)} · {day(p.updated)}</li>)}
                   {r.worktrees.map(w => <li key={w.path}>⎇ {w.roomId} · {w.branch ?? w.path.split('/').pop()} — {w.goneAt ? t('worklog.worktreeGone', { date: day(w.goneAt) }) : t('worklog.worktreeLive')}</li>)}
                   {r.conversations.map(c => <li key={c.claudeId}>💬 {c.title || c.claudeId.slice(0, 8)} · {c.roomId} · {day(c.last)}</li>)}

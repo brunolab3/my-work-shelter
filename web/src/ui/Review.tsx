@@ -16,6 +16,7 @@ import { goA } from './Panels';
 import { idCopy } from './copies';
 import { useColorsTasks } from './tasks';
 import { cardReview } from './reviewCard';
+import { linkMenu } from './linkOptions';
 
 export const REVIEW_ROOM = 'review';
 const CARD_REVIEW = { conversation: 'reviews.cardConversation', start: 'reviews.cardReview', open: 'reviews.open' } as const;
@@ -98,7 +99,7 @@ export function PanelReview() {
                 <span className="mark-task" />{r.started && <span title={t('reviews.hologram')}>◉ </span>}<span className="ident">{r.task ?? ''}</span> {r.title}
                 {r.prs.map(p => (
                   <small key={p.url} className="dim row-pr-review">
-                    <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
+                    <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }} onContextMenu={linkMenu(p.url)}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
                     {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
                     <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
                       title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>
@@ -112,7 +113,7 @@ export function PanelReview() {
       {sel && <div className="button-bar">
         <button className="button-workshop" onClick={() => open(sel)} title={t('reviews.openHint')}>{sel.started ? t('reviews.continue') : t('reviews.open')}</button>
         {sel.started && <button className="button-workshop" onClick={() => done(sel)} title={t('reviews.doneHint')}>X · {t('reviews.done')}</button>}
-        {sel.prs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openLink(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}
+        {sel.prs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openLink(p.url)} onContextMenu={linkMenu(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}
         {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'cmp' + p.url} className="button-workshop" onClick={() => compare(p)} title={t('reviews.compareHint')}>C · {t('reviews.compare')} · {p.repo.split('/').pop()}#{p.number}</button>)}
         {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'ai' + p.url} className="button-workshop" onClick={() => aiReview(p)} title={t('reviewer.aiReviewHint')}>🔍 {p.ai ? aiText(p.ai) : t('reviewer.aiReview')} · {p.repo.split('/').pop()}#{p.number}</button>)}
       </div>}

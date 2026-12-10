@@ -9,6 +9,7 @@ import { t, tIs } from '@shared/language';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
 import { openLink } from './Browsers';
+import { linkMenu } from './linkOptions';
 import { type PRBoard } from '@shared/board';
 import { trTextPR } from './Operations';
 import { openPreflight, PRSize } from './Preflight';
@@ -183,7 +184,7 @@ export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: ()
               const cardProps = {
                 'data-pr': p.url, style: { '--task': taskColor(pRTask(p)) } as React.CSSProperties,
                 className: 'card-issue card-pr with-task' + (compact ? ' card-pr-compact' : '') + (ci === col && k === Math.min(i, c.prs.length - 1) ? ' sel' : '') + relation(p.url) + (marking === p.url ? ' marking' : '') + (pending.length ? ' blocked' : ''),
-                onMouseEnter: () => { setCol(ci); setI(k); }, onClick: () => { if (marking) mark(marking, p.url); }, onDoubleClick: () => !marking && openLink(p.url),
+                onMouseEnter: () => { setCol(ci); setI(k); }, onClick: () => { if (marking) mark(marking, p.url); }, onDoubleClick: () => !marking && openLink(p.url), onContextMenu: linkMenu(p.url),
               };
               if (compact) return (
                 <div key={p.url} {...cardProps} title={`${refPR(p)} · ${p.title} · ${trTextPR(p)}` + (sizeText(p) ? `\n${sizeTitle(p, outsized(p, prs))}` : '')}>

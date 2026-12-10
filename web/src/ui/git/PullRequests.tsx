@@ -9,6 +9,7 @@ import { taskColor, pRTask } from '@shared/tasks';
 import { aimColors, knowTasks, useColorsTasks } from '../tasks';
 import { TaskMark } from '../windows';
 import { openLink, openPRsGitHub } from '../Browsers';
+import { linkMenu } from '../linkOptions';
 import { t } from '@shared/language';
 
 interface PRReview { number: number; title: string; url: string; repo: string; draft: boolean; updated: number }
@@ -54,7 +55,7 @@ export function PullRequests({ notify }: { notify: (t: string, error?: boolean) 
               <h4>{t('windows.awaitingYourReview')} <span className="dim">({toReview?.total ?? '…'})</span></h4>
               <ul>
                 {(toReview?.list ?? []).map(p => (
-                  <li key={p.url} onClick={() => openLink(p.url)} title={p.url}>
+                  <li key={p.url} onClick={() => openLink(p.url)} onContextMenu={linkMenu(p.url)} title={p.url}>
                     <span className="gg-pr-text"><span className="gg-pr-title">{p.title}</span><span className="gg-pr-repo">{p.repo}#{p.number}</span></span>
                     {p.draft && <span className="gg-pr-state dim">{t('windows.draft')}</span>}
                     <span className="gg-pr-when dim">{ago(p.updated)}</span>
@@ -81,7 +82,7 @@ function List({ title, list, empty }: { title: string; list: PRWithTask[]; empty
           const fail = p.review === 'CHANGES_REQUESTED' || p.checks === 'FAILURE' || p.checks === 'ERROR';
           const good = p.state === 'open' && p.review === 'APPROVED' && p.checks !== 'FAILURE' && p.checks !== 'ERROR';
           return (
-            <li key={p.url} onClick={() => openLink(p.url)} title={p.url}>
+            <li key={p.url} onClick={() => openLink(p.url)} onContextMenu={linkMenu(p.url)} title={p.url}>
               <TaskMark taskKey={pRTask(p)} /><span className="gg-pr-text"><span className="gg-pr-title">{p.title}</span><span className="gg-pr-repo">{p.repo}#{p.number}{p.base && p.base !== 'main' && p.base !== 'master' ? <> · {t('windows.intoBase', { base: p.base })}</> : null}</span></span>
               {p.tareas.map(t => <button key={t.key} className="gg-pr-task" style={{ color: taskColor(t.key), borderColor: taskColor(t.key) + '88' }} onClick={e => { e.stopPropagation(); openLink(t.url); }} title={`${t.title} · ${t.state}`}>{t.key}</button>)}
               <span className={'gg-pr-state ' + (fail ? 'bad' : good ? 'ok' : STATE[p.state])}>{prText(p)}</span>

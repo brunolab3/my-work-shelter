@@ -38,6 +38,7 @@ import { CMD, MAC, nextZ, windowShortcut, WindowButtons, Tabs, TabList, DraftMar
 import { sessionOwner, interlocutor, branchCaption, copyCaption, copyTask, pathWorktree, worktreesKnown } from './copies';
 import { Usage, tokensShort } from './usage';
 import { takeASurface, toClaudeApp } from './surface';
+import { linkMenu } from './linkOptions';
 import { openLink, openPage, pageAnswers, pageNotes, validatePage, makeRoomForIntercom, answerPage, carryPageAnswers, pageViews, viewedAt, pageTask } from './Browsers';
 import { sessionPages, pendingPages, samePage, livePages, questionInput, taskAnswersKey, carryAnswers } from '@shared/sessionPages';
 import { directionMark, scheduledSender } from './scheduledSender';
@@ -1244,7 +1245,7 @@ function WorktreePRs({ copy, roomId }: { copy: { path: string; branch: string };
     </button>
     {open && <ul ref={list} className="pages-list">{prs.map(p => <li key={p.url} className={'pr-' + p.state}>
       <span className="pr-brand" title={prStateName(p.state)}>{PR_STATE[p.state]}</span>
-      <button className="page-name" title={`${p.repo}#${p.number} · ${p.branch}\n${p.title}`} onClick={() => { openLink(p.url); setOpen(false); }}>#{p.number} {p.title}</button>
+      <button className="page-name" title={`${p.repo}#${p.number} · ${p.branch}\n${p.title}`} onClick={() => { openLink(p.url); setOpen(false); }} onContextMenu={linkMenu(p.url)}>#{p.number} {p.title}</button>
       <span className="dim">{prStateName(p.state)}</span>
       <PRSize p={p} prs={all} />
       {p.checks === 'FAILURE' || p.checks === 'ERROR' ? <span className="pr-bad">✕ CI</span> : null}
@@ -1278,7 +1279,7 @@ function ReviewPR({ s }: { s: SessionSummary }) {
       .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });
   };
   return <span className="pages-session pr-review">
-    <button className="console-x" title={`${t('reviews.intercomPRHint')}\n${pr.title}`} onClick={() => { SFX.click(); openLink(pr.url); }}>⑂ {pr.repo}#{pr.number} {pr.title.length > 60 ? pr.title.slice(0, 59) + '…' : pr.title}</button>
+    <button className="console-x" title={`${t('reviews.intercomPRHint')}\n${pr.title}`} onClick={() => { SFX.click(); openLink(pr.url); }} onContextMenu={linkMenu(pr.url)}>⑂ {pr.repo}#{pr.number} {pr.title.length > 60 ? pr.title.slice(0, 59) + '…' : pr.title}</button>
     <button className="console-x" title={t('reviews.compareHint')} onClick={compare}>{t('reviews.compare')}</button>
   </span>;
 }
