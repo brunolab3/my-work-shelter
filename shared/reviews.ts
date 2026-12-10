@@ -1,6 +1,6 @@
 // The Review room: others' PRs that ask for the Overseer's review, in three columns, one review per PR (with its task's
 // Jira key when it has one). Pure: used by the client, the server and the tests.
-import { branchTask, textKey } from './tasks.ts';
+import { branchTask, byPRNumber, textKey } from './tasks.ts';
 import type { PRAiReview } from './compareReview.ts';
 
 export type ReviewColumn = 'review' | 'changes' | 'approved';
@@ -45,7 +45,7 @@ export const reviewFolderName = (key: string) => key.replace(/[^A-Za-z0-9._-]+/g
 /** A PR's folder: the repo's name and the PR's number (`webclient-1234`) */
 export const reviewPRFolder = (repo: string, number: number) => reviewFolderName(`${repo.split('/').pop() ?? repo}-${number}`);
 
-/** The reviews of a set of PRs: one per PR, most recently updated first */
+/** The reviews of a set of PRs: one per PR, by repo and number (`byPRNumber`), never moved by updates */
 export function groupReviews(prs: ReviewPR[], started: Record<string, string> = {}, rooms: string[] = []): Review[] {
   const by = new Map<string, ReviewPR>();
   for (const p of prs) if (!by.has(reviewKey(p))) by.set(reviewKey(p), p);
@@ -56,7 +56,7 @@ export function groupReviews(prs: ReviewPR[], started: Record<string, string> = 
       key, ...(task ? { task } : {}), title: p.title, column: reviewColumn(p), prs: [{ ...p, column: reviewColumn(p) }], updated: p.updated,
       started: key in started, ...(started[key] ? { folder: started[key] } : {}), ...(known.has(p.repo.toLowerCase()) ? {} : { missing: [p.repo] }),
     };
-  }).sort((a, b) => b.updated - a.updated);
+  }).sort((a, b) => byPRNumber(a.prs[0], b.prs[0]));
 }
 
 /** The PR a Review room conversation reviews: the started review whose folder holds the conversation (its worktree or

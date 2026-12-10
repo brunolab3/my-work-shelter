@@ -62,7 +62,11 @@ export function worktreeHasTask(w: { path: string; branch?: string }, key: strin
 /** Los PR de la tarea de un worktree en el repo de su sala, el más reciente primero: los de su rama y los de su misma
  *  tarea (todas las ramas de la tarea). El repo sale de los PR de su rama y, si no hay o hay varios, del nombre de la
  *  carpeta de la sala; sin repo claro, solo los de su rama */
-export function worktreePRs<P extends { branch: string; title: string; number: number; repo: string; updated: number }>(
+/** How PR lists are shown: by repo, then by number, so a PR being updated never moves its row */
+export const byPRNumber = (a: { repo: string; number: number }, b: { repo: string; number: number }) =>
+  a.repo.toLowerCase().localeCompare(b.repo.toLowerCase()) || a.number - b.number;
+
+export function worktreePRs<P extends { branch: string; title: string; number: number; repo: string }>(
   prs: P[], w: { path: string; branch: string }, roomFolder: string): P[] {
   const task = worktreeTask(w);
   const ofBranch = prs.filter(p => p.branch === w.branch);
@@ -72,7 +76,7 @@ export function worktreePRs<P extends { branch: string; title: string; number: n
   const repo = repos.size === 1 ? [...repos][0] : byName;
   const list = !repo ? ofBranch
     : prs.filter(p => p.repo.toLowerCase() === repo && (p.branch === w.branch || (!!task && pRTask(p) === task)));
-  return [...list].sort((a, b) => b.updated - a.updated);
+  return [...list].sort(byPRNumber);
 }
 
 /** True when a session outside any worktree (a room's main copy) runs `git worktree add`: worktrees come from

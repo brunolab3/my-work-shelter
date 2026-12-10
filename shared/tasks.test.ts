@@ -130,7 +130,7 @@ describe('worktreePRs', () => {
     pr(4, 'feature/ABC-1-web', 'org/web'), pr(5, 'feature/ABC-2', 'org/api'), pr(6, 'suelto', 'org/api'),
   ];
   it('todos los PR de la tarea del worktree en el repo de su sala, no solo los de su rama', () => {
-    expect(worktreePRs(prs, { path: '/r/shelter-abc-1', branch: 'feature/ABC-1-api' }, '/Users/x/api').map(p => p.number)).toEqual([3, 2, 1]);
+    expect(worktreePRs(prs, { path: '/r/shelter-abc-1', branch: 'feature/ABC-1-api' }, '/Users/x/api').map(p => p.number)).toEqual([1, 2, 3]);
   });
   it('el repo sale de los PR de su rama aunque la carpeta se llame distinto', () => {
     expect(worktreePRs(prs, { path: '/r/shelter-abc-1', branch: 'feature/ABC-1-web' }, '/Users/x/frontal').map(p => p.number)).toEqual([4]);

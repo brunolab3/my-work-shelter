@@ -32,6 +32,15 @@ describe('Review room', () => {
     expect(g[1].folder).toBe('/r/web-1');
   });
 
+  it('reviews go by repo and then number, whatever was updated last', () => {
+    const order = (u: number[]) => groupReviews([
+      pr({ repo: 'acme/web', number: 12, updated: u[0] }), pr({ repo: 'acme/api', number: 30, updated: u[1] }),
+      pr({ repo: 'acme/web', number: 3, updated: u[2] }), pr({ repo: 'Acme/Api', number: 4, updated: u[3] }),
+    ]).map(r => r.key);
+    expect(order([1, 2, 3, 4])).toEqual(['acme/api#4', 'acme/api#30', 'acme/web#3', 'acme/web#12']);
+    expect(order([9, 1, 7, 0])).toEqual(order([1, 2, 3, 4]));
+  });
+
   it('folder names are safe, and two PRs of a repo get one folder each', () => {
     expect(reviewFolderName('acme/web#12')).toBe('acme-web-12');
     expect(reviewFolderName('ABC-1')).toBe('ABC-1');
