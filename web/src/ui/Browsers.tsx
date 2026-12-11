@@ -343,6 +343,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   // a compare page's AI review (server/compareReview.ts): asked for with «🔍 Review», followed while it is on screen, and
   // its findings drawn in the page (server/page/notes.js)
   const [aiReview, setAiReview] = React.useState<CompareReviewState | null>(null);
+  const [findingsOpen, setFindingsOpen] = React.useState(false);   // the findings list, from the chip
   const aiRef = useRef<CompareReviewState | null>(null); aiRef.current = aiReview;
   const compare = isLocal(v.id) && !!v.path && v.path.endsWith('.html');
   useEffect(() => {
@@ -384,6 +385,8 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     client.action<CompareReview>('compare.review', { path: v.path }).then(r => { setAiReview(x => ({ reviewable: true, ...x, review: r })); SFX.click(); })
       .catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); });
   };
+  // the findings list's buttons go through the page, which knows each finding's line (server/page/notes.js)
+  const toPage = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ shelter: 'notes', ...m }, '*');
   const changed = useRef<{ path: string; t: number } | null>(null);   // cuándo cambió el archivo de la que se ve
   // la página se recarga sola cuando cambia su archivo (el habitante rehace el plan o la comparación) y vuelve a donde
   // estaba; mientras está minimizada no se mira
@@ -467,7 +470,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
           {isLocal(v.id) && !v.path && v.session && <button className="console-x vn-notas" onClick={() => sendNotes(v)} title={t('windows.sendNotesHint')}>✎ {t('windows.sendNotes')}</button>}
           <button className="console-x" onClick={() => { if (isLocal(v.id)) { SFX.notAllowed(); return; } if (isRemote(v.id)) { remoteOrder('navegar', 'atras').catch(() => {}); return; } const w = webviews.get(v.id); if (w?.canGoBack()) w.goBack(); else SFX.notAllowed(); }} title={t('windows.backShortcut', { shortcut: `${CMD}[` })}>◂</button>
           <button className="console-x" onClick={() => { if (isLocal(v.id)) setRound(n => n + 1); else if (isRemote(v.id)) remoteOrder('navegar', 'recargar').catch(() => {}); else webviews.get(v.id)?.reload(); }} title={t('windows.reloadShortcut', { shortcut: `${CMD}R` })}>↻</button>
-          {compare && (aiReview?.reviewable || aiReview?.pr) && <AiReviewChip state={aiReview} review={reviewNow} />}
+          {compare && (aiReview?.reviewable || aiReview?.pr) && <AiReviewChip state={aiReview} review={reviewNow} open={() => { setFindingsOpen(x => !x); SFX.click(); }} />}
           {isLocal(v.id) && v.path && /\.(md|markdown)$/i.test(v.path) && <button className="console-x vn-notas" onClick={() => exportHtml(v.path!)} title={t('windows.exportHtmlHint')}>⤓ {t('windows.exportHtml')}</button>}
           {isLocal(v.id) && v.path && <button className="console-x" onClick={() => revealPage(v.path!)} title={t('windows.showInFinderHint')}>📁</button>}
           <button className="console-x" onClick={() => { window.open(isLocal(v.id) ? new URL(v.url, location.href).href : v.url, '_blank'); SFX.click(); }} title={t('windows.openThisPageInThe')}>↗</button>
@@ -487,6 +490,8 @@ function BrowserWindow({ v }: { v: WindowNav }) {
               : <button className="button-workshop" title={t('windows.copyNotesHint')} onClick={copyPageNotes}>📋 {t('windows.copyNotes')}</button>}
           </div>
         </div>}
+        {findingsOpen && compare && aiReview?.review && <FindingsList state={aiReview} canSend={!!session} review={reviewNow} close={() => setFindingsOpen(false)}
+          show={id => toPage({ type: 'findingShow', id })} act={(id, action) => toPage({ type: 'findingAct', id, action })} />}
         {image && <div className={'vn-web vn-image' + (realSize ? ' real' : '')} onClick={() => setRealSize(x => !x)}><img src={round ? `${v.url}?v=${round}` : v.url} alt={v.title} /></div>}
         {isLocal(v.id) && !image && <iframe ref={frame} key={v.url + round} className="vn-web vn-page" src={v.url} title={v.title} sandbox={sandboxOf(v.url)} referrerPolicy="no-referrer" />}
       </div>
@@ -500,20 +505,48 @@ const findingTexts = (canSend: boolean) => ({
   canSend, label: t('reviewer.label'), useAsNote: t('reviewer.useAsNote'), sendToDweller: t('reviewer.sendToDweller'), dismiss: t('reviewer.dismiss'),
   restore: t('reviewer.restore'), outdated: t('reviewer.outdated'), used: t('reviewer.used'), dismissedN: t('reviewer.dismissedN', { n: '{n}' }), notInDiff: t('reviewer.notInDiff'),
 });
-/** «🔍 Review» on a compare page, and how its review goes: queued, reviewing, N findings, failed (a click reviews again) */
-function AiReviewChip({ state, review }: { state: CompareReviewState; review: () => void }) {
-  const r = state.review;
-  if (!r) return <button className="console-x vn-notas" onClick={review} title={t('reviewer.buttonHint')}>🔍 {t('reviewer.button')}</button>;
-  if (r.state === 'queued') return <span className="console-x vn-notas dim" title={t('reviewer.buttonHint')}>🔍 {state.ahead ? t('reviewer.queuedAhead', { n: state.ahead }) : t('reviewer.queued')}</span>;
-  // a PR's review goes on after its findings: waiting for your notes, drafting, posted
-  if (r.state === 'waiting' || r.state === 'drafting' || r.state === 'sent')
-    return <span className={'console-x vn-notas' + (r.state === 'waiting' ? ' urgent' : ' dim')} title={t('reviewer.notesGoToReviewer')}>🔍 {r.state === 'waiting' ? t('reviewer.waiting', { n: unhandled(r) }) : t(r.state === 'drafting' ? 'reviewer.drafting' : 'reviewer.sent')}</span>;
-  if (r.state === 'reviewing') return <span className="console-x vn-notas dim" title={`${r.from.slice(0, 7)}..${r.head.slice(0, 7)}`}>🔍 {t('reviewer.reviewing')}</span>;
-  const n = unhandled(r);
-  const text = r.state === 'failed' ? t('reviewer.failed', { error: (r.error ?? '').slice(0, 60) }) : n ? t('reviewer.findingsN', { n }) : t('reviewer.noFindings');
-  return <button className={'console-x vn-notas' + (r.state === 'failed' || n ? ' urgent' : '')} onClick={review}
-    title={`${r.state === 'failed' ? r.error ?? '' : `${r.from.slice(0, 7)}..${r.head.slice(0, 7)}`}
-${t('reviewer.again')}`}>🔍 {text}</button>;
+/** How a compare page's review goes: queued, reviewing, N findings, failed, and a PR's review after its findings */
+function reviewStatus(state: CompareReviewState): { text: string; hint: string; urgent?: boolean } {
+  const r = state.review!, n = unhandled(r), range = `${r.from.slice(0, 7)}..${r.head.slice(0, 7)}`;
+  if (r.state === 'queued') return { text: state.ahead ? t('reviewer.queuedAhead', { n: state.ahead }) : t('reviewer.queued'), hint: t('reviewer.buttonHint') };
+  if (r.state === 'reviewing') return { text: t('reviewer.reviewing'), hint: range };
+  if (r.state === 'waiting') return { text: t('reviewer.waiting', { n }), hint: t('reviewer.notesGoToReviewer'), urgent: true };
+  if (r.state === 'drafting' || r.state === 'sent') return { text: t(r.state === 'drafting' ? 'reviewer.drafting' : 'reviewer.sent'), hint: t('reviewer.notesGoToReviewer') };
+  if (r.state === 'failed') return { text: t('reviewer.failed', { error: (r.error ?? '').slice(0, 60) }), hint: r.error ?? '', urgent: true };
+  return { text: n ? t('reviewer.findingsN', { n }) : t('reviewer.noFindings'), hint: range, urgent: !!n };
+}
+/** «🔍 Review» on a compare page with no review yet; once it has one, its status, and a click opens its findings */
+function AiReviewChip({ state, review, open }: { state: CompareReviewState; review: () => void; open: () => void }) {
+  if (!state.review) return <button className="console-x vn-notas" onClick={review} title={t('reviewer.buttonHint')}>🔍 {t('reviewer.button')}</button>;
+  const st = reviewStatus(state);
+  return <button className={'console-x vn-notas' + (st.urgent ? ' urgent' : '')} onClick={open} title={`${st.hint}\n${t('reviewer.openFindingsHint')}`}>🔍 {st.text}</button>;
+}
+/** The review's findings, from the chip: each one with its actions (as on its card in the page) and «🔍 New review» */
+function FindingsList({ state, canSend, review, close, show, act }: { state: CompareReviewState; canSend: boolean; review: () => void; close: () => void;
+  show: (id: string) => void; act: (id: string, action: 'note' | 'send' | 'dismiss' | 'restore') => void }) {
+  const r = state.review!, st = reviewStatus(state);
+  const findings = [...r.findings.filter(f => !f.dismissed), ...r.findings.filter(f => f.dismissed)];
+  const free = r.state === 'done' || r.state === 'failed';   // a review running (or a PR's going on) can't start another
+  return <div className="vn-list-notes vn-findings">
+    <div className="dim" title={st.hint}>🔍 {st.text}</div>
+    {findings.length > 0 && <ol>{findings.map(f => <li key={f.id} className={f.dismissed || f.used || f.outdated ? 'dim' : ''}>
+      <div><span className={'sf-dot ' + f.severity} /> <button className="console-x" title={t('reviewer.goToHint')} onClick={() => { show(f.id); SFX.click(); }}>{f.file}:{f.line}</button>
+        {[f.outdated ? t('reviewer.outdated') : '', f.used ? t('reviewer.used') : ''].filter(Boolean).map(x => ' · ' + x).join('')}</div>
+      <div><b>{f.summary}</b></div>
+      {f.scenario && <div className="dim">{f.scenario}</div>}
+      <div className="button-bar">{f.dismissed
+        ? <button className="console-x" onClick={() => act(f.id, 'restore')}>{t('reviewer.restore')}</button>
+        : <>
+          <button className="console-x" onClick={() => act(f.id, 'note')}>{t('reviewer.useAsNote')}</button>
+          {canSend && <button className="console-x" onClick={() => act(f.id, 'send')}>{t('reviewer.sendToDweller')}</button>}
+          <button className="console-x" onClick={() => act(f.id, 'dismiss')}>{t('reviewer.dismiss')}</button>
+        </>}</div>
+    </li>)}</ol>}
+    <div className="button-bar">
+      <button className="button-workshop" onClick={close}>{t('reviewer.closeList')}</button>
+      <button className="button-workshop" disabled={!free} title={t('reviewer.buttonHint')} onClick={() => { review(); close(); }}>🔍 {t('reviewer.newReview')}</button>
+    </div>
+  </div>;
 }
 
 // las notas se quedan en la página (las guarda la herramienta que la sirve): aquí solo se le dice a la conversación

@@ -116,7 +116,8 @@ export interface InfoRepo {
 export interface InfoWorktree { path: string; branch: string; main: boolean; changes: number; advanced: number; moved?: number; busy?: string; external?: boolean; author?: string; review?: ReviewCopy }
 /** A started review's hologram in the Review room (shared/reviews.ts): its folder stands in for a worktree */
 export interface ReviewCopy { key: string; title: string; repos: string[];
-  waiting?: boolean }   // a PR's AI review waiting for the Overseer (server/prAiReview.ts)
+  waiting?: boolean;   // a PR's AI review waiting for the Overseer (server/prAiReview.ts)
+  page?: string }      // the compare page a repo room's reviewer reviews or last reviewed (server/compareReview.ts)
 
 // La música del refugio (la discoteca): Spotify web, que suena dentro del juego en su navegador. No pasa por el
 // servidor: el cliente la lee de la página (web/src/ui/Disco.tsx) y la deja en vivo.musica

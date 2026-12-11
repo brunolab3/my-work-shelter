@@ -243,13 +243,23 @@
       + '<div><b>' + esc(f.summary) + '</b></div>' + (f.scenario ? '<div class="sf-sc">' + esc(f.scenario) + '</div>' : '')
       + '<div class="sf-b">' + (f.dismissed ? '<button data-a="restore">' + esc(ftexts.restore) + '</button>'
         : '<button data-a="note">' + esc(ftexts.useAsNote) + '</button>' + (ftexts.canSend ? '<button data-a="send">' + esc(ftexts.sendToDweller) + '</button>' : '') + '<button data-a="dismiss">' + esc(ftexts.dismiss) + '</button>') + '</div>';
-    d.querySelectorAll('button').forEach(b => { b.onclick = () => {
-      const row = rowOf(f), code = row && row.querySelector('td.c');
-      const quote = fold(code ? code.textContent.replace(/^[+\- ]/, '') : '').slice(0, 2000) || f.summary;
-      b.disabled = true;
-      post({ type: 'finding', id: f.id, action: b.getAttribute('data-a'), quote, section: f.file + ':' + f.line });
-    }; });
+    d.setAttribute('data-finding-id', f.id);
+    d.querySelectorAll('button').forEach(b => { b.onclick = () => { b.disabled = true; act(f, b.getAttribute('data-a')); }; });
     return d;
+  }
+  // a finding's action (its card's buttons or the game's findings list): the game gets it with the line's code
+  function act(f, action) {
+    const row = rowOf(f), code = row && row.querySelector('td.c');
+    const quote = fold(code ? code.textContent.replace(/^[+\- ]/, '') : '').slice(0, 2000) || f.summary;
+    post({ type: 'finding', id: f.id, action, quote, section: f.file + ':' + f.line });
+  }
+  // the game's findings list: to a finding's card, flashed
+  function showFinding(id) {
+    const f = findings.find(x => x.id === id); if (!f) return;
+    if (f.dismissed && !showDismissed) { showDismissed = true; drawFindings(); }
+    const c = document.querySelector('[data-finding-id="' + CSS.escape(id) + '"]'); if (!c) return;
+    c.scrollIntoView({ block: 'center' });
+    c.style.outline = '2px solid #a371f7'; setTimeout(() => { c.style.outline = ''; }, 1500);
   }
   function drawFindings() {
     document.querySelectorAll('[data-shelter-finding]').forEach(e => e.remove());
@@ -285,6 +295,8 @@
     else if (e.data.type === 'find') find(String(e.data.query || ''), e.data.dir < 0 ? -1 : 1, !!e.data.again);
     else if (e.data.type === 'findClear') findClear();
     else if (e.data.type === 'findings') { findings = Array.isArray(e.data.findings) ? e.data.findings : []; ftexts = e.data.texts || ftexts; drawFindings(); }
+    else if (e.data.type === 'findingShow') showFinding(String(e.data.id || ''));
+    else if (e.data.type === 'findingAct') { const f = findings.find(x => x.id === e.data.id); if (f) act(f, String(e.data.action || '')); }
   });
   const hello = () => post({ type: 'hello' });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello); else hello();

@@ -645,6 +645,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
                 : copy && copyTask(copy) && !copy.review ? <TaskPages key={copyTask(copy)} task={copyTask(copy)!} /> : null}
               <FlagButton c={conversation} flags={flags} />
               {s ? <ReviewPR s={s} /> : null}
+              {copy?.review?.page ? <ReviewerPage path={copy.review.page} /> : null}
               {copy ? <WorktreePRs copy={copy} roomId={h.room} /> : null}
               {copy ? <PreflightButton copy={copy} /> : null}
               {/* with `key`: each conversation with its own list (nothing from the previous tab while its own arrives) */}
@@ -1271,18 +1272,23 @@ function ReviewPR({ s }: { s: SessionSummary }) {
   const of = useMemo(() => reviewOfSession(reviews, s), [reviews, s.roomId, s.cwd, s.worktree]);
   if (!of) return null;
   const { pr } = of;
-  const compare = () => {
-    SFX.click();
-    client.action<{ path: string }>('review.compare', { url: pr.url })
-      .then(r => client.action<any>('link.local', { path: r.path }))
-      .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); })
-      .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });
-  };
+  const compare = () => { SFX.click(); openLocalPage(client.action<{ path: string }>('review.compare', { url: pr.url }).then(r => r.path)); };
   return <span className="pages-session pr-review">
     <button className="console-x" title={`${t('reviews.intercomPRHint')}\n${pr.title}`} onClick={() => { SFX.click(); openLink(pr.url); }} onContextMenu={linkMenu(pr.url)}>⑂ {pr.repo}#{pr.number} {pr.title.length > 60 ? pr.title.slice(0, 59) + '…' : pr.title}</button>
     <button className="console-x" title={t('reviews.compareHint')} onClick={compare}>{t('reviews.compare')}</button>
   </span>;
 }
+
+// a repo room's compare reviewer (server/compareReview.ts): the page it reviews, or reviewed last
+function ReviewerPage({ path }: { path: string }) {
+  return <span className="pages-session pr-review">
+    <button className="console-x" title={t('reviewer.comparePageHint')} onClick={() => { SFX.click(); openLocalPage(Promise.resolve(path)); }}>🔍 {t('reviewer.comparePage')}</button>
+  </span>;
+}
+const openLocalPage = (path: Promise<string>) => path
+  .then(p => client.action<any>('link.local', { path: p }))
+  .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); })
+  .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });
 
 function PreflightButton({ copy }: { copy: { path: string; branch: string } }) {
   const task = copyTask(copy);

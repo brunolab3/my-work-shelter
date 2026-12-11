@@ -26,12 +26,13 @@ function setup() {
   const data = mkdtempSync(path.join(os.tmpdir(), 'revisor-datos-'));
   const pages = path.join(data, 'compares'), root = path.join(data, 'review');
   const started: { file: string; prompt: string; previous?: string; folder: string }[] = [], done: number[] = [];
+  const hooks: { closing?: (previous: string) => Promise<void> } = {};   // the previous conversation's close, while the next starts
   const ctx: CtxCompareReview = {
     root: () => root, git, roomOf: () => ({ id: 'r1', author: 'h1' }), rooms: () => ['r1'], jira: async () => ({ title: 'Do the thing', description: 'desc' }),
-    start: async (r, file, prompt, previous) => { started.push({ file, prompt, previous, folder: r.folder }); return 's' + started.length; },
+    start: async (r, file, prompt, previous) => { if (previous) await hooks.closing?.(previous); started.push({ file, prompt, previous, folder: r.folder }); return 's' + started.length; },
     changed: () => {}, done: (_f, _b, n) => { done.push(n); },
   };
-  return { reviewer: new CompareReviewer(data, ctx, pages), pages, root, started, done };
+  return { reviewer: new CompareReviewer(data, ctx, pages), pages, root, started, done, hooks };
 }
 
 describe('compare reviewers', { timeout: 90_000 }, () => {
@@ -88,6 +89,27 @@ describe('compare reviewers', { timeout: 90_000 }, () => {
     await reviewer.ended('s1');
     await until(async () => started.length === 2);
     expect(started[1].file).toBe(p2);
+  });
+
+  it("doesn't free the room when the previous conversation closes while the next review starts", async () => {
+    const a = repo(), other = a.d + '-PROJ-2';
+    a.g('worktree', 'add', '-q', '-b', 'PROJ-2-other', other);
+    const { reviewer, pages, started, hooks } = setup();
+    const p1 = (await buildCompare(a.d, { base: 'main' }, pages)).file;
+    const p2 = (await buildCompare(other, { base: 'main' }, pages)).file;
+    await reviewer.start(p1);
+    await until(async () => (await readSidecar(p1))?.review?.sessionId === 's1');
+    await reviewer.report(p1, 's1', []);
+    await reviewer.ended('s1');
+    // reviewing p1 again closes s1, whose end arrives while s2 starts, with p2 queued: p2 waits for s2
+    hooks.closing = async previous => { hooks.closing = undefined; expect((await reviewer.start(p2)).state).toBe('queued'); await reviewer.ended(previous); };
+    await reviewer.start(p1);
+    await until(async () => (await readSidecar(p1))?.review?.sessionId === 's2');
+    await new Promise(r => setTimeout(r, 2000));   // (long enough for a review to start)
+    expect([started.length, (await readSidecar(p2))?.review?.state]).toEqual([2, 'queued']);
+    await reviewer.ended('s2');
+    await until(async () => started.length === 3);
+    expect(started[2].file).toBe(p2);
   });
 
   it('dismisses, restores and uses findings; leaves pages outside its folder alone', async () => {

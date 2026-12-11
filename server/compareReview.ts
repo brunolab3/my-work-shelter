@@ -3,7 +3,7 @@
 // the dweller's conversation. Each repo room has one reviewer: a worktree of its repo in the Review room's folder,
 // detached at the head under review, shown there as a hologram with that room dweller's look (the repo rooms never see
 // it: `hideWorktreesUnder`). It takes one review at a time, the rest wait queued, and every review is a new
-// conversation (the previous one closes). Read-only: its only way out is `report_findings`, which writes up to
+// conversation that closes when its turn ends (main.ts). Read-only: its only way out is `report_findings`, which writes up to
 // MAX_FINDINGS findings into the page's sidecar (server/compare.ts); server/page/notes.js draws them on the lines. When
 // an earlier review's head is an ancestor, only the new commits are reviewed. Advisory: the push gate never waits for it
 // (shared/compareReview.ts).
@@ -46,7 +46,8 @@ const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')
 export class CompareReviewer {
   private reviewers: Record<string, Reviewer> = {};   // by repo room
   private queue: Record<string, string[]> = {};       // compare pages waiting, by repo room, in order
-  private active = new Set<string>();                 // rooms whose reviewer is reviewing now
+  /** rooms whose reviewer is reviewing now, with its conversation ('' while it starts): only that one's end frees it */
+  private active = new Map<string, string>();
   private file: string;
   constructor(dir: string, private ctx: CtxCompareReview, private folder = COMPARES_FOLDER) {
     this.file = path.join(dir, 'compare-reviews.json');
@@ -101,7 +102,7 @@ export class CompareReviewer {
       if (!q?.length || this.active.has(id)) continue;
       const f = q.shift()!;
       if (!q.length) delete this.queue[id];
-      this.active.add(id); this.save();
+      this.active.set(id, ''); this.save();
       const ok = await this.run(id, f).catch(async e => {
         const s = await readSidecar(f);
         if (s?.review) await this.write(f, { ...s.review, state: 'failed', error: firstLine(e), finishedAt: Date.now() });
@@ -140,7 +141,7 @@ export class CompareReviewer {
     const review: CompareReview = { state: 'reviewing', head, from, anchor: head, reviewed, startedAt: Date.now(), findings: incremental ? s.review.findings : [] };
     await this.write(f, review);
     const id = await this.ctx.start(r, f, prompt, r.sessionId);
-    r.sessionId = id; this.save();
+    r.sessionId = id; this.active.set(roomId, id); this.save();
     await this.write(f, { ...review, sessionId: id });
     return true;
   }
@@ -171,13 +172,14 @@ export class CompareReviewer {
   }
 
   /** A reviewer conversation finished its turn (or closed): a review still running without a report failed, and the
-   *  room's reviewer takes the next page */
+   *  room's reviewer takes the next page. Only the conversation reviewing now frees the room: the previous one, closed
+   *  while the next review starts, does not */
   async ended(sessionId: string, error?: string) {
     const r = Object.values(this.reviewers).find(x => x.sessionId === sessionId); if (!r) return;
     const s = r.file ? await readSidecar(r.file) : undefined;
     if (r.file && s?.review?.state === 'reviewing' && s.review.sessionId === sessionId)
       await this.write(r.file, { ...s.review, state: 'failed', error: error?.slice(0, 300) || t('reviewer.endedWithoutReport'), finishedAt: Date.now() });
-    if (this.active.delete(r.roomId)) void this.pump(r.roomId);
+    if (this.active.get(r.roomId) === sessionId && this.active.delete(r.roomId)) void this.pump(r.roomId);
   }
   isReviewer(sessionId: string) { return Object.values(this.reviewers).some(x => x.sessionId === sessionId); }
 

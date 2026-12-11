@@ -975,7 +975,7 @@ function reviewCopies() {
         review: { key: r.task ?? r.key, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
-        review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo] } })),
+        review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo], ...r.file && existsSync(r.file) ? { page: r.file } : {} } })),
     ] };
 }
 const gitIn = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 120_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o))));
@@ -1005,7 +1005,13 @@ const compareReviewer = new CompareReviewer(DATA, {
   changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); },
   done: (file, branch, n) => broadcast({ t: 'notice', level: 'info', text: t('reviewer.doneNotice', { branch, n, link: path.basename(file) }) }),
 });
-sessions.on('session', (s: SessionSummary) => { if (!busyState(s.state) && compareReviewer.isReviewer(s.id)) compareReviewer.ended(s.id, s.error).catch(() => {}); });
+// a review is one turn: when it ends (reported, failed or interrupted) its conversation closes, so nothing of it keeps
+// running (background subagents) and its hologram doesn't stay lit as «finished» until someone opens it
+sessions.on('session', (s: SessionSummary) => {
+  if (busyState(s.state) || !compareReviewer.isReviewer(s.id)) return;
+  compareReviewer.ended(s.id, s.error).catch(() => {});
+  if (s.state !== 'closed') sessions.close(s.id);
+});
 setTimeout(() => { compareReviewer.resume().catch(() => {}); }, 3_000).unref();
 setInterval(() => { compareReviewer.prune().catch(() => {}); }, 10 * 60_000).unref();
 // the AI review of others' PRs, in each PR's review: its copy and its conversation (prAiReview.ts)
