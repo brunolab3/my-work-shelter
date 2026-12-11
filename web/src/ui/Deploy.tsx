@@ -30,8 +30,7 @@ const short = (p: PRBoard) => `${p.repo.split('/').pop()}#${p.number}`;
 // lo que queda por contestar en sus revisiones (hilos sin resolver, resúmenes sin respuesta); sin nada, no se pinta
 // (in the compact view, only the counts: the words stay in its tooltip)
 function Ledger({ l, counts }: { l: ReviewLedger; counts?: boolean }) {
-  const parts = [l.unresolved > 0 && `💬 ${counts ? l.unresolved : t('panels.ledgerThreads', { n: l.unresolved })}`, l.unansweredSummaries > 0 && `✉ ${counts ? l.unansweredSummaries : t('panels.ledgerSummaries', { n: l.unansweredSummaries })}`].filter(Boolean);
-  return <small className="wait" title={t('panels.ledgerTitle', { threads: l.unresolved, old: l.outdated, summaries: l.unansweredSummaries })}>{parts.join(' · ')}</small>;
+  return <small className="wait" title={t('panels.ledgerTitle', { threads: l.unresolved, old: l.outdated })}>💬 {counts ? l.unresolved : t('panels.ledgerThreads', { n: l.unresolved })}</small>;
 }
 
 // compact view: one line per PR with its CI and conflicts as marks (their words in the tooltip, as in the pre-flight)

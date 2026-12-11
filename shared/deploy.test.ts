@@ -91,9 +91,9 @@ describe('misma tarea en repos distintos', () => {
   });
 
   it('el plan lleva lo que queda por contestar en las revisiones de cada PR abierto; con cero, nada', () => {
-    const withReviews = pr(1, { ledger: { unresolved: 3, outdated: 0, unansweredSummaries: 1 } }), clean = pr(2, { ledger: { unresolved: 0, outdated: 0, unansweredSummaries: 0 } });
+    const withReviews = pr(1, { ledger: { unresolved: 3, outdated: 0 } }), clean = pr(2, { ledger: { unresolved: 0, outdated: 0 } });
     const text = promptDeployment([withReviews, clean], []);
-    expect(text).toContain('o/r#1 «PR 1» · review · revisiones por contestar: 3 hilos sin resolver, 1 resúmenes sin respuesta');
+    expect(text).toContain('o/r#1 «PR 1» · review · revisiones por contestar: 3 hilos sin resolver');
     expect(text.split('\n').find(l => l.includes('o/r#2'))).not.toContain('revisiones por contestar');
   });
 });

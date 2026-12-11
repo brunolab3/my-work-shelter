@@ -73,7 +73,7 @@ describe('pre-flight con git de verdad', () => {
       color: () => '#4dabff', git, compares: () => reviewed.compares(),
       ciChecks: url => url.endsWith('/1') ? [{ name: 'build', state: 'bad' as const }, { name: 'lint', state: 'ok' as const }] : undefined,
       checklist: () => ({ items: ['Compare revisado', 'Pruebas con datos reales'], answers: k => reviewed.checklistOf(k) }),
-      reviews: url => url.endsWith('/2') ? { ledger: { unresolved: 1, outdated: 0, unansweredSummaries: 0 }, threads: [{ file: 'pantalla.txt', line: 1, author: 'revisora', text: '¿Seguro?', url: url + '#discussion_r1', outdated: false }] } : {},
+      reviews: url => url.endsWith('/2') ? { ledger: { unresolved: 1, outdated: 0 }, threads: [{ file: 'pantalla.txt', line: 1, author: 'revisora', text: '¿Seguro?', url: url + '#discussion_r1', outdated: false }] } : {},
     };
     // la comparación de web (en una carpeta de pruebas), validada en su commit
     const folder = mkdtempSync(path.join(base, 'comparaciones-')), data = mkdtempSync(path.join(base, 'datos-'));

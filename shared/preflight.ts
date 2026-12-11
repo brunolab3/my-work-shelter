@@ -127,8 +127,7 @@ export function reviewCell(pr: PRBoard | undefined): Cell {
   // lo que queda por contestar (shared/reviewCount.ts): un aprobado con hilos abiertos aún no está listo
   const l = pr.ledger;
   if (!l || !ledgerPending(l)) return base;
-  const left = [l.unresolved > 0 && t('preflight.review.threads', { n: l.unresolved }), l.unansweredSummaries > 0 && t('preflight.review.summaries', { n: l.unansweredSummaries })].filter(Boolean).join(' · ');
-  return { mark: base.mark === 'bad' ? 'bad' : 'warning', text: `${base.text} · ${left}` };
+  return { mark: base.mark === 'bad' ? 'bad' : 'warning', text: `${base.text} · ${t('preflight.review.threads', { n: l.unresolved })}` };
 }
 
 /** Whether GitHub can merge it into its base as it is (its `mergeable`) */

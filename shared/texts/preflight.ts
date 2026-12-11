@@ -49,7 +49,6 @@ export const PREFLIGHT: Record<string, LocalizedText> = {
   'preflight.review.waiting': { es: 'esperando revisión', en: 'awaiting review' },
   'preflight.review.none': { es: 'sin revisión pedida', en: 'no review required' },
   'preflight.review.threads': { es: '💬 {n} sin resolver', en: '💬 {n} unresolved' },
-  'preflight.review.summaries': { es: '✉ {n} sin contestar', en: '✉ {n} unanswered' },
   'preflight.compare.validated': { es: 'validada en {sha}', en: 'validated at {sha}' },
   'preflight.compare.none': { es: 'sin compare', en: 'no compare' },
   'preflight.compare.old': { es: 'es de {of}; HEAD {head}', en: 'made at {of}; HEAD {head}' },

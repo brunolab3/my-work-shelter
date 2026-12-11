@@ -75,7 +75,7 @@ export class DeploymentBoard {
         if (p.checks && p.state !== 'merged') { g.font = `700 16px ${SOURCES.mono}`; g.fillStyle = ci ? RED : p.checks === 'SUCCESS' ? '#5dff8a' : '#ffb000'; const t = ci ? 'CI ✗' : p.checks === 'SUCCESS' ? 'CI ✓' : 'CI …'; xd -= g.measureText(t).width; g.fillText(t, xd, y + 9); }
         // lo que queda por contestar en sus revisiones: hilos sin resolver y resúmenes sin respuesta (con cero, nada)
         if (p.state !== 'merged' && p.state !== 'closed' && ledgerPending(p.ledger)) {
-          const l = p.ledger!, t = [l.unresolved > 0 && `💬${l.unresolved}`, l.unansweredSummaries > 0 && `✉${l.unansweredSummaries}`].filter(Boolean).join(' ');
+          const l = p.ledger!, t = `💬${l.unresolved}`;
           g.font = `700 16px ${SOURCES.mono}`; xd -= 10 + g.measureText(t).width; g.fillStyle = '#ffb000'; g.fillText(t, xd, y + 9);
         }
         g.fillStyle = INK; g.font = `500 ${fTit}px ${SOURCES.mono}`;

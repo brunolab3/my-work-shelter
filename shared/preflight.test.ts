@@ -181,9 +181,9 @@ describe('compareCell', () => {
 
 describe('hilos de revisión', () => {
   it('un aprobado con hilos sin resolver no está listo; los hilos de su PR van en la parte', () => {
-    const p = pr('acme/api', 7, { branch: 'ABC-7-api', review: 'APPROVED', ledger: { unresolved: 2, outdated: 0, unansweredSummaries: 1 } });
-    expect(reviewCell(p)).toEqual({ mark: 'warning', text: expect.stringMatching(/2.*1/) });
-    expect(reviewCell({ ...p, ledger: { unresolved: 0, outdated: 0, unansweredSummaries: 0 } }).mark).toBe('ok');
+    const p = pr('acme/api', 7, { branch: 'ABC-7-api', review: 'APPROVED', ledger: { unresolved: 2, outdated: 0 } });
+    expect(reviewCell(p)).toEqual({ mark: 'warning', text: expect.stringMatching(/2/) });
+    expect(reviewCell({ ...p, ledger: { unresolved: 0, outdated: 0 } }).mark).toBe('ok');
     const thread = { file: 'src/a.ts', line: 3, author: 'revisora', text: '¿Y si es nulo?', url: p.url + '#discussion_r1', outdated: false };
     const r = preflightTask('ABC-7', { prs: [p], blockers: [], local: [], rooms: ROOMS, threads: { [p.url]: [thread] } });
     expect(r.parts[0].threads).toEqual([thread]);

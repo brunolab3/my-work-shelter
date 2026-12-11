@@ -44,12 +44,12 @@ try {
 
   await pg.evaluate(() => {
     const c = window.__client, orig = c.action.bind(c);
-    const ledger = (unresolved, unansweredSummaries) => ({ unresolved, outdated: 0, unansweredSummaries });
+    const ledger = unresolved => ({ unresolved, outdated: 0 });
     const pr = (repo, number, branch, x = {}) => ({ number, title: `PR ${number}: ${'a rather long title that will not fit on one line of the column '.repeat(2)}`, url: `https://github.com/${repo}/pull/${number}`, repo, branch, state: 'open', updated: number, base: 'main', ...x });
     const prs = [
       pr('acme/api', 1, 'QA-1-a', { checks: 'SUCCESS', review: 'REVIEW_REQUIRED', conflicts: false, additions: 120, deletions: 30, changedFiles: 4 }),
-      pr('acme/web', 2, 'QA-1-b', { checks: 'FAILURE', review: 'REVIEW_REQUIRED', conflicts: true, ledger: ledger(2, 1), additions: 2400, deletions: 300, changedFiles: 61 }),
-      pr('acme/api', 3, 'QA-2-x', { checks: 'PENDING', review: 'CHANGES_REQUESTED', ledger: ledger(1, 0) }),
+      pr('acme/web', 2, 'QA-1-b', { checks: 'FAILURE', review: 'REVIEW_REQUIRED', conflicts: true, ledger: ledger(2), additions: 2400, deletions: 300, changedFiles: 61 }),
+      pr('acme/api', 3, 'QA-2-x', { checks: 'PENDING', review: 'CHANGES_REQUESTED', ledger: ledger(1) }),
       pr('acme/api', 4, 'QA-3-y', { state: 'draft' }),
       pr('acme/api', 5, 'QA-4-z', { state: 'merged' }),
       ...Array.from({ length: 10 }, (_, k) => pr('acme/ops', 10 + k, `QA-${10 + k}-w`, { checks: 'SUCCESS', review: 'REVIEW_REQUIRED' })),
@@ -77,7 +77,7 @@ try {
   check(rows.every(r => r.h < 30), `one line each (heights ${[...new Set(rows.map(r => Math.round(r.h)))].join(', ')} px)`);
   check(rows.every(r => r.cut), 'the long titles cut with an ellipsis');
   const two = rows.find(r => r.text.includes('web#2'));
-  check(/CI ✗/.test(two?.text) && /⚠/.test(two?.text) && /💬 2/.test(two?.text) && /✉ 1/.test(two?.text) && /PR 2/.test(two?.text), `web#2 has red CI, conflicts and the ledger (${two?.text})`);
+  check(/CI ✗/.test(two?.text) && /⚠/.test(two?.text) && /💬 2/.test(two?.text) && !/✉/.test(two?.text) && /PR 2/.test(two?.text), `web#2 has red CI, conflicts and the ledger (${two?.text})`);
   check(/⚠ \+2\.4k −300/.test(two?.text) && /\+120 −30/.test(rows.find(r => r.text.includes('api#1'))?.text), 'the compact rows keep the size and its flag');
   check(/CI ✓/.test(rows.find(r => r.text.includes('api#1'))?.text) && /CI …/.test(rows.find(r => r.text.includes('api#3'))?.text), 'green and pending CI');
   check(!/CI/.test(rows.find(r => r.text.includes('api#5'))?.text), 'no CI on a merged PR');

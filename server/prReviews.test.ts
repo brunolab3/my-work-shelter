@@ -128,16 +128,16 @@ describe('revisiones de PR', () => {
     expect(m).toContain('hasta que el Supervisor apruebe el plan');
   });
 
-  it('con la cuenta del PR: hilos sin resolver y resúmenes sin respuesta, y el recordatorio antes de descartar o volver a pedir', () => {
+  it('con la cuenta del PR: hilos sin resolver (los resúmenes de revisión no cuentan), y el recordatorio antes de descartar o volver a pedir', () => {
     // el fixture de verdad por el camino de verdad: reviewsOfGitHub con su autor (viewer) y el mensaje que recibe el habitante
     const { prs } = reviewsOfGitHub(JSON.parse(readFileSync(path.join(__dirname, '../test/fixtures/pr_review_ledger.json'), 'utf8')));
-    expect(prs[0].ledger).toEqual({ unresolved: 2, outdated: 1, unansweredSummaries: 2 });
+    expect(prs[0].ledger).toEqual({ unresolved: 2, outdated: 1 });
     const m = reviewMessage(prs[0], prs[0].events);
     expect(m).toContain('📒 Cuenta del PR: 2 hilos sin resolver (de ellos, 1 desfasados');
-    expect(m).toContain('y 2 resúmenes de revisión sin respuesta tuya.');
+    expect(m).not.toContain('resúmenes');
     expect(m).toContain('antes de descartar una revisión o volver a pedirla');
     // sin nada pendiente, lo dice (y recuerda la regla igual)
-    expect(reviewMessage({ ...prs[0], ledger: { unresolved: 0, outdated: 0, unansweredSummaries: 0 } }, prs[0].events)).toContain('ningún hilo sin resolver ni resumen sin respuesta');
+    expect(reviewMessage({ ...prs[0], ledger: { unresolved: 0, outdated: 0 } }, prs[0].events)).toContain('ningún hilo sin resolver.');
   });
 
   it('el tablero recibe la cuenta de cada PR de la última vuelta', async () => {
@@ -147,7 +147,7 @@ describe('revisiones de PR', () => {
     const url = 'https://github.example/refugio/cola/pull/31';
     expect(r.ledgerOf(url)).toBeUndefined();
     await r.poll();
-    expect(r.ledgerOf(url)).toEqual({ unresolved: 2, outdated: 1, unansweredSummaries: 2 });
+    expect(r.ledgerOf(url)).toEqual({ unresolved: 2, outdated: 1 });
   });
 
   it('la primera vez solo marca desde cuándo; luego entrega lo nuevo una vez, y sin conversación abre la del worktree de la tarea', async () => {

@@ -144,13 +144,13 @@ export function reviewMessage(pr: PRWithReview, events: EventPR[]): string {
   ].join('\n');
 }
 
-/** La cuenta de lo que queda por contestar en el PR (shared/reviewCount.ts) y el recordatorio: cada hilo, arreglado o
- *  contestado, y cada resumen contestado antes de descartar una revisión o volver a pedirla */
+/** What's left to answer on the PR (shared/reviewCount.ts) and the reminder: every thread fixed or replied to before
+ *  dismissing a review or requesting it again */
 export function ledgerLines(l?: ReviewLedger): string[] {
   if (!l) return [];
   return [
     ledgerPending(l)
-      ? t('prompt.review.ledger', { threads: l.unresolved, old: l.outdated ? t('prompt.review.ledgerOutdated', { n: l.outdated }) : '', summaries: l.unansweredSummaries })
+      ? t('prompt.review.ledger', { threads: l.unresolved, old: l.outdated ? t('prompt.review.ledgerOutdated', { n: l.outdated }) : '' })
       : t('prompt.review.ledgerClear'),
     t('prompt.review.ledgerRule'),
   ];

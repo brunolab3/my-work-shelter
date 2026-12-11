@@ -347,7 +347,7 @@ export function demoPRsBoard(): PRBoard[] {
     pr(9, 'Ordenar la lista por temas', 'refugio/awesome', 'ordenar-temas', 'open', 8, 'REVIEW_REQUIRED', 'SUCCESS'),
   ].map(p => ({ ...p, base: p.number === 18 ? 'sesiones-persistentes' : 'main', dependencies: p.number === 42 ? ['refugio/express#39', 'refugio/ripgrep#51'] : [],
     ...DEMO_SIZES[p.number],
-    ...(p.number === 17 ? { ledger: { unresolved: 3, outdated: 1, unansweredSummaries: 1 } } : {}), ...(p.number === 9 ? { conflicts: true } : {}) })));   // #18 stacked on #17; #42 waits for #39 and #51; #17 with reviews to answer; #9 with conflicts
+    ...(p.number === 17 ? { ledger: { unresolved: 3, outdated: 1 } } : {}), ...(p.number === 9 ? { conflicts: true } : {}) })));   // #18 stacked on #17; #42 waits for #39 and #51; #17 with reviews to answer; #9 with conflicts
 }
 // lines and files of each demo PR: #18, on its own task with #17, brings in commits that aren't its own (outsized)
 const DEMO_SIZES: Record<number, Pick<PRBoard, 'additions' | 'deletions' | 'changedFiles'>> = {
