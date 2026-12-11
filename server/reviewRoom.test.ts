@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, existsSync, realpathSync, rmSync } from 'no
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { ReviewRoom, startedOf, type CtxReviewRoom } from './reviewRoom.ts';
+import { ReviewRoom, reviewLook, startedOf, type CtxReviewRoom } from './reviewRoom.ts';
 import { hideWorktreesUnder, worktreeList } from './repos.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 
@@ -211,3 +211,19 @@ describe('ReviewRoom', () => {
   });
 });
 
+
+describe('reviewLook', () => {
+  it("keeps a review's look while its repo room's remote is unread, instead of flipping to the Review room's", () => {
+    const remi = { author: 'remi' };
+    expect(reviewLook([remi], false, 'lupe')).toBe('remi');
+    // the same review before the remote is read (startup, a failed read): its last look, not Lupe's
+    expect(reviewLook([undefined], true, 'lupe', 'remi')).toBe('remi');
+    expect(reviewLook([remi], true, 'lupe', 'remi')).toBe('remi');
+    // never seen yet: Lupe's until it is known
+    expect(reviewLook([undefined], true, 'lupe')).toBe('lupe');
+    // every remote read and no room: Lupe's for good
+    expect(reviewLook([undefined], false, 'lupe', 'remi')).toBe('lupe');
+    // PRs of two rooms: Lupe's
+    expect(reviewLook([remi, { author: 'lola' }], false, 'lupe', 'remi')).toBe('lupe');
+  });
+});

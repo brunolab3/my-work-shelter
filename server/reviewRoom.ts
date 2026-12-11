@@ -30,6 +30,15 @@ export interface TaskContext { title?: string; status?: string; epic?: string; d
  *  started when a review was a task across repos), the head it shows and its column */
 interface Started { folder: string; dir?: string; url: string; head: string; column: ReviewColumn; number: number; repo: string; title: string; task?: string }
 
+/** A started review's hologram look: the dweller of its PRs' repo room when they are all in one, else `fallback` (the
+ *  Review room's). `rooms` are each repo's room (undefined: none found); with some repo room's remote still `unread`,
+ *  a repo without a room may just not be found yet, so it keeps its `last` look instead of flipping to `fallback` */
+export function reviewLook(rooms: ({ author?: string } | undefined)[], unread: boolean, fallback?: string, last?: string) {
+  const authors = [...new Set(rooms.map(r => r?.author))];
+  if (authors.length === 1 && authors[0]) return authors[0];
+  return (unread && rooms.some(r => !r) ? last : undefined) ?? fallback;
+}
+
 /** The saved reviews, with those of a task across repos (`{ folder, prs: { [url]: … } }`, before one review per PR)
  *  as one per PR, each keeping its folder and worktree (and so its conversation) */
 export function startedOf(saved: Record<string, any>): Record<string, Started> {

@@ -43,7 +43,7 @@ import type { JiraTransition, PRBoard } from '../shared/board.ts';
 import { blockersBetween, pRKey } from '../shared/deploy.ts';
 import { TasksCleanup, orphanedConversations, scheduledIn } from './taskCleanup.ts';
 import { WorktreeCleanup } from './worktreeCleanup.ts';
-import { ReviewRoom, REVIEW_ROOM } from './reviewRoom.ts';
+import { ReviewRoom, REVIEW_ROOM, reviewLook } from './reviewRoom.ts';
 import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
 import { PRAiReviews, PR_REVIEWER_MODEL, PR_REVIEWER_EFFORT } from './prAiReview.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
@@ -953,16 +953,25 @@ async function noRoomFor(repo: string) {
   return t('reviewer.prRoomOtherOrigin', { repo, room: s.name, origin });
 }
 // a started review's hologram (only its look: its conversations are the Review room dweller's) looks like the dweller of its PRs' repo room when they are all in one; otherwise like the Review room's
-const reviewAuthor = (repos: string[]) => {
-  const rooms = [...new Set(repos.map(r => knownRepoRoomOf(r)?.author))];
-  return (rooms.length === 1 ? rooms[0] : undefined) ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
-};
+// (reviewLook); with a remote still unread (startup, a failed read) it keeps its last look, saved by folder, instead of
+// flipping to Lupe and back, which recreated the hologram
+function reviewAuthor(folder: string, repos: string[]) {
+  const looks: Record<string, string> = ((store.state.settings as any).reviewLooks ??= {});
+  const unread = repoRoomList().some(x => !remote.has(x.path!));
+  const last = store.state.dwellers.some(h => h.id === looks[folder]) ? looks[folder] : undefined;
+  const rooms = repos.map(knownRepoRoomOf), sure = !unread || rooms.every(Boolean);
+  const author = reviewLook(rooms, unread, store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id, last);
+  if (sure && author && looks[folder] !== author) { looks[folder] = author; store.save(); }
+  return author;
+}
 function reviewCopies() {
   const lupe = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
+  const looks: Record<string, string> | undefined = (store.state.settings as any).reviewLooks;
+  for (const k of Object.keys(looks ?? {})) if (!existsSync(k)) { delete looks![k]; store.save(); }
   repos[REVIEW_ROOM] = { path: reviewsRoot(), exists: true, isGit: false, changes: 0, type: 'generic',
     worktrees: [
       // ⏳ while its AI review waits for the Overseer's notes (prAiReview.ts, in that review's conversation)
-      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.repos),
+      ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.folder, r.repos),
         review: { key: r.task ?? r.key, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
