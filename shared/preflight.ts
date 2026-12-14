@@ -192,11 +192,10 @@ export function checklistCell(p: { worktree?: string; headLocal?: string; pr?: P
   return { mark: n === items.length ? 'ok' : 'warning', text: t('preflight.checklist.count', { n, m: items.length, sha: short(p.headLocal) }) };
 }
 
-/** Lo que falta para subir una parte (la puerta de `git push`): el compare validado en su commit y, salvo en borrador,
- *  la lista contestada. El resto (CI, revisión, bloqueos) no frena una subida */
+/** Lo que falta para subir una parte (la puerta de `git push`): salvo en borrador, la lista contestada. El compare es
+ *  opcional: se abre y se valida antes de subir cuando se quiera, pero no frena. El resto (CI, revisión, bloqueos) tampoco */
 export function gateMissing(p: PartPreflight): string[] {
   const out: string[] = [];
-  if (p.compare.mark !== 'ok' && p.compare.mark !== 'none') out.push(t('preflight.gate.compare', { what: p.compare.text }));
   if (p.checklist.mark === 'warning' || p.checklist.mark === 'bad') out.push(t('preflight.gate.checklist', { what: p.checklist.text }));
   return out;
 }

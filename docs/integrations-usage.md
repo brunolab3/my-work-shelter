@@ -320,7 +320,7 @@ intercom (under its PR list) and ⌘K "Pre-flight ABC-123" (the tasks of your co
 the last two only for a task with at least one open, draft or merged PR among your PRs (`taskHasPRs`, on the list
 `git.prsBoard` already gives the board and the intercom; no extra GitHub read).
 
-**The push gate** uses the same model per part (also worktrees without a PR), but none of it is shown in the window:
+**The push gate** (`gateMissing`) uses the same model per part (also worktrees without a PR) and asks only for the checklist, unless the part is a draft: the compare is optional, opened and validated before pushing when wanted, never required. None of it is shown in the window:
 sync (local HEAD of its branch vs the PR's head on GitHub, without fetching, plus uncommitted changes), compare and
 checklist. Compare: each compare page (`compare_changes`, `server/compare.ts`) writes a `<page>.json` beside it with
 the worktree, branch and HEAD sha of each part; validating it or sending notes (in the page window or the intercom's

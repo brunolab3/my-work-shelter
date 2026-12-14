@@ -173,7 +173,7 @@ export const TOOLS: Record<string, LocalizedText> = {
   'tool.preflight.waits': { es: 'Espera a: {prs}', en: 'Waits for: {prs}' },
   'tool.preflight.threads': { es: 'Hilos de revisión sin resolver ({n}):', en: 'Unresolved review threads ({n}):' },
   'tool.preflight.missing': { es: 'Para subir falta: {what}. Si subes así, el juego le preguntará al Supervisor.', en: 'Missing before pushing: {what}. If you push like this, the game will ask the Overseer.' },
-  'tool.preflight.ready': { es: 'Listo para subir: compare validado y lista contestada en este commit.', en: 'Ready to push: compare validated and list answered at this commit.' },
+  'tool.preflight.ready': { es: 'Listo para subir: lista contestada en este commit.', en: 'Ready to push: list answered at this commit.' },
   'tool.preflight.noTask': { es: 'Esta carpeta no es el worktree de una tarea (sin clave en su nombre ni en su rama): no hay pre-flight.', en: 'This folder is not a task worktree (no key in its name or branch): there is no pre-flight.' },
   'tool.preflight.noSuchItem': { es: '«{item}» no está en la lista: {list}', en: '“{item}” is not in the list: {list}' },
   'tool.preflight.naNeedsNote': { es: 'n/a necesita una nota que diga por qué no aplica.', en: 'n/a needs a note saying why it does not apply.' },

@@ -227,7 +227,7 @@ describe('la puerta de git push', () => {
     expect(pushOf('git commit -m "a; git push" && echo ok')).toBeNull();   // `;` inside quotes doesn't split
     expect(pushOf('bash -c "git status"')).toBeNull();
   });
-  it('falta el compare validado en su commit y, salvo en borrador, la lista contestada', () => {
+  it('falta la lista contestada (salvo en borrador); el compare no frena aunque no esté validado', () => {
     const items = ['Compare revisado', 'Pruebas con datos reales'];
     const p = pr('acme/api', 1, { branch: 'ABC-1-api' });
     const r = (extra: Partial<PRBoard>, answers = {}, compares: CompareRecord[] = []) => preflightTask('ABC-1', {
@@ -235,17 +235,20 @@ describe('la puerta de git push', () => {
       local: [{ roomId: 'api', branch: 'ABC-1-api', head: 'h1', worktree: '/r/api', changes: 0 }],
       checklist: { items, answers: { '/r/api|h1': answers } },
     }).parts[0];
-    expect(gateMissing(r({}))).toHaveLength(2);
+    // sin compare validado, la lista sin contestar sí frena; el compare no
+    expect(gateMissing(r({}))).toHaveLength(1);
+    expect(gateMissing(r({}, {}, [validated('/r/api', 'ABC-1-api', 'h1')]))).toHaveLength(1);
     const one = { 'Compare revisado': { state: 'ok' as const, ts: 1 } };
     expect(r({}, one).checklist.text).toMatch(/1\/2/);
     const all = { ...one, 'Pruebas con datos reales': { state: 'n/a' as const, note: 'sin datos', ts: 1 } };
     expect(gateMissing(r({}, all, [validated('/r/api', 'ABC-1-api', 'h1')]))).toEqual([]);
+    expect(gateMissing(r({}, all))).toEqual([]);
     // n/a sin nota no cuenta
     expect(r({}, { ...one, 'Pruebas con datos reales': { state: 'n/a', ts: 1 } }).checklist.mark).toBe('warning');
-    // en borrador basta el compare
-    expect(gateMissing(r({ state: 'draft' }, {}, [validated('/r/api', 'ABC-1-api', 'h1')]))).toEqual([]);
-    expect(gateMissing(r({ state: 'draft' }))).toHaveLength(1);
-    // sin lista, solo el compare
+    // en borrador no hace falta la lista
+    expect(gateMissing(r({ state: 'draft' }))).toEqual([]);
+    // sin lista, nada que contestar
+
     expect(checklistCell({ worktree: '/r/api', headLocal: 'h1' }, [], {}).mark).toBe('none');
   });
 });

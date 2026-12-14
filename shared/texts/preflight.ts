@@ -64,7 +64,6 @@ export const PREFLIGHT: Record<string, LocalizedText> = {
   'preflight.blockers.none': { es: 'sin bloqueos', en: 'no blockers' },
   'preflight.checklist.count': { es: '{n}/{m} en {sha}', en: '{n}/{m} at {sha}' },
   'preflight.checklist.draft': { es: '{n}/{m} (borrador: no hace falta)', en: '{n}/{m} (draft: not needed)' },
-  'preflight.gate.compare': { es: 'Compare: {what}', en: 'Compare: {what}' },
   'preflight.gate.checklist': { es: 'Antes de subir: {what} contestados', en: 'Before pushing: {what} answered' },
   'preflight.vault.checklist': { es: 'Antes de subir (pre-flight): un punto por línea', en: 'Before pushing (pre-flight): one item per line' },
   'preflight.vault.placeholder': { es: 'Compare revisado\nPruebas con datos reales\n…', en: 'Compare reviewed\nTests with real data\n…' },

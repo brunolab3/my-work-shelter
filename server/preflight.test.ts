@@ -107,7 +107,7 @@ describe('pre-flight con git de verdad', () => {
     const tools = preflightTools(ctx, (k, w, h, item, a) => reviewed.answer(k, w, h, item, a));
     let g = await gatePush(path.join(wtWeb), ctx);
     expect(g?.key).toBe('ABC-7');
-    expect(g?.missing.join(' ')).toMatch(/0\/2/);                       // compare validated, list not answered
+    expect(g?.missing.join(' ')).toMatch(/0\/2/);                       // list not answered (the compare never gates)
     expect(await tools.respond(wtWeb, '9', 'ok')).toMatch(/no está en la lista|not in the list/);
     expect(await tools.respond(wtWeb, '2', 'n/a')).toMatch(/nota|note/);
     await tools.respond(wtWeb, '1', 'ok', 'revisado en el juego');
@@ -117,7 +117,7 @@ describe('pre-flight con git de verdad', () => {
     expect(await tools.state(wtWeb)).toMatch(/2\/2[\s\S]*solo cambia un texto/);
     // un commit nuevo pide contestarla otra vez (y el compare queda viejo)
     writeFileSync(path.join(wtWeb, 'pantalla.txt'), 'más'); sh(wtWeb, 'commit', '-qam', 'más');
-    expect((await gatePush(wtWeb, ctx))?.missing).toHaveLength(2);
+    expect((await gatePush(wtWeb, ctx))?.missing).toHaveLength(1);
     // la copia principal no es de ninguna tarea: sin puerta
     expect(await gatePush(web.path, ctx)).toBeNull();
     expect(await tools.state(web.path)).toMatch(/no es el worktree|not a task worktree/);
