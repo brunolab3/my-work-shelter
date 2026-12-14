@@ -50,7 +50,6 @@ import { lookOf, lookSignature } from '@shared/appearance';
 import { thumbnail } from '../world/figure/studio';
 import { openPreflight, PRSize } from './Preflight';
 import { outsized } from '@shared/deploy';
-import { taskHasPRs } from '@shared/preflight';
 import { recentFirst } from '@shared/recent';
 import { groupTabs, talkerFirst, talksIn } from './tabOrder';
 import { REVIEW_ROOM } from './Review';
@@ -1290,10 +1289,10 @@ const openLocalPage = (path: Promise<string>) => path
   .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); })
   .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });
 
+// the pre-flight of a task's worktree is always at hand, PR or not: its compare is reviewed before the first push too
 function PreflightButton({ copy }: { copy: { path: string; branch: string } }) {
   const task = copyTask(copy);
-  const withPRs = jiraBoard.use(x => !!task && taskHasPRs(task, x.prs));
-  if (!task || !withPRs) return null;
+  if (!task) return null;
   return <span className="pages-session preflight-copia">
     <button className="console-x" title={t('preflight.actionHint')} onClick={e => { SFX.click(); openPreflight(task, e.currentTarget); }}>✈ {t('preflight.action', { key: task })}</button>
   </span>;

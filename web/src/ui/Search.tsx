@@ -61,12 +61,12 @@ addEventListener('keydown', e => {
 function onShelter() { if (juego.get().panel) juego.set({ panel: null, panelData: null }); minimizeIntercom(); }
 const K = MAC ? '⌘' : 'Ctrl+';
 interface Action { id: string; text: string; hint?: string; key?: string; keys?: string; f: () => void }
-// the tasks with a pre-flight at hand, only those with a PR: those of the copies (worktrees), of your open PRs and then
-// of the merged ones (to confirm a task fully landed)
+// the tasks with a pre-flight at hand: those of the copies (worktrees, PR or not: their compare is reviewed before the
+// first push), of your open PRs and then of the merged ones (to confirm a task fully landed)
 function preflightTasks(): string[] {
   const out = new Set<string>();
   const prs = jiraBoard.get().prs;
-  for (const c of juego.get().copies) { const k = c.copy && worktreeTask(c.copy); if (k && taskHasPRs(k, prs)) out.add(k); }
+  for (const c of juego.get().copies) { const k = c.copy && worktreeTask(c.copy); if (k) out.add(k); }
   for (const p of prs) { const k = (p.state === 'open' || p.state === 'draft') && pRKey(p); if (k) out.add(k); }
   for (const p of prs) { const k = p.state === 'merged' && pRKey(p); if (k) out.add(k); }
   return [...out].slice(0, 16);
