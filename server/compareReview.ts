@@ -1,14 +1,13 @@
 // The AI review of a compare page, on demand: «🔍 Review» on the page starts a fresh Claude Code conversation (the
 // player's own account, like every dweller; Sonnet at medium effort) that sees only the change and its Jira task, never
-// the dweller's conversation. Each repo room has one reviewer: a worktree of its repo in the Review room's folder,
-// detached at the head under review, shown there as a hologram with that room dweller's look (the repo rooms never see
-// it: `hideWorktreesUnder`). It takes one review at a time, the rest wait queued, and every review is a new
+// the dweller's conversation. Each repo room has one reviewer: a copy of its repo in the Review room's folder
+// (reviewCopy.ts: nothing of it in the room's .git), detached at the head under review, shown there as a hologram with
+// that room dweller's look. It takes one review at a time, the rest wait queued, and every review is a new
 // conversation that closes when its turn ends (main.ts). Read-only: its only way out is `report_findings`, which writes up to
 // MAX_FINDINGS findings into the page's sidecar (server/compare.ts); server/page/notes.js draws them on the lines. When
 // an earlier review's head is an ancestor, only the new commits are reviewed. Advisory: the push gate never waits for it
 // (shared/compareReview.ts).
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
@@ -17,14 +16,15 @@ import { MCP } from './mcpServers.ts';
 import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview, type PRRef } from '../shared/compareReview.ts';
 import { worktreeTask } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
+import { legacyCopy, makeCopy, removeCopy } from './reviewCopy.ts';
 
 export const REVIEWER_MODEL = 'sonnet', REVIEWER_EFFORT = 'medium';
-/** What a reviewer conversation may use: reading the worktree and git's read commands, the code-review skill (and its
+/** What a reviewer conversation may use: reading the copy and git's read commands, the code-review skill (and its
  *  helpers) and its report. Everything else is denied without asking */
 export const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Skill', 'Agent', 'Task', 'TodoWrite',
   'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git status:*)', 'Bash(git blame:*)', `mcp__${MCP.compareReviewer}__report_findings`];
 
-/** A repo room's reviewer: its worktree, who it looks like, and the page it reviews now */
+/** A repo room's reviewer: its copy, who it looks like, and the page it reviews now */
 export interface Reviewer { roomId: string; folder: string; author?: string; repo: string; file?: string; sessionId?: string }
 
 export interface CtxCompareReview {
@@ -61,7 +61,7 @@ export class CompareReviewer {
   }
   private save() { const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify({ reviewers: this.reviewers, queue: this.queue }), { mode: 0o600 }); renameSync(tmp, this.file); }
 
-  /** The holograms of the Review room: one per repo room with a reviewer worktree */
+  /** The holograms of the Review room: one per repo room with a reviewer copy */
   list(): Reviewer[] { return Object.values(this.reviewers).filter(r => existsSync(r.folder)); }
   /** Only compare pages of the game's folder, with their sidecar */
   private page(p: unknown): string | undefined {
@@ -112,7 +112,7 @@ export class CompareReviewer {
     }
   }
 
-  /** Reviews `f` with the room's reviewer: its worktree at the page's head and a new conversation. False if it didn't start */
+  /** Reviews `f` with the room's reviewer: its copy at the page's head and a new conversation. False if it didn't start */
   private async run(roomId: string, f: string): Promise<boolean> {
     const s = await readSidecar(f); const part = s?.parts[0];
     const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
@@ -121,9 +121,13 @@ export class CompareReviewer {
     const repo = path.basename((await this.ctx.git(worktree, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => worktree)).trim().replace(/\/\.git$/, ''));
     const folder = this.reviewers[roomId]?.folder ?? path.join(this.ctx.root(), 'reviewer-' + roomId.replace(/[^\w.-]+/g, '-'));
     if (!inside(this.ctx.root(), folder)) throw new Error(t('reviewer.notReviewable'));
-    if (existsSync(folder)) await this.ctx.git(folder, ['checkout', '--detach', '--force', head]);
-    else { await this.ctx.git(worktree, ['worktree', 'prune']).catch(() => ''); await this.ctx.git(worktree, ['worktree', 'add', '--detach', folder, head]); }
-    const mergeBase = (await this.ctx.git(folder, ['merge-base', base, head]).catch(() => base)).trim() || base;
+    // a reviewer from before (a worktree of the room) is made again as a copy: it only ever holds the head under review
+    if (legacyCopy(folder) || (existsSync(folder) && !existsSync(path.join(folder, '.git')))) await removeCopy(this.ctx.git, this.ctx.root(), folder);
+    if (!existsSync(folder)) await makeCopy(this.ctx.git, worktree, folder);
+    await this.ctx.git(folder, ['checkout', '-q', '--detach', '--force', head]);
+    // the base by its commit: the copy has none of the room's branches
+    const baseAt = (await this.ctx.git(worktree, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).catch(() => '')).trim() || base;
+    const mergeBase = (await this.ctx.git(folder, ['merge-base', baseAt, head]).catch(() => baseAt)).trim() || baseAt;
     const reviewed = s.review.reviewed;
     const after = !!reviewed && await this.ctx.git(folder, ['merge-base', '--is-ancestor', reviewed, head]).then(() => true, () => false);
     const { from, incremental } = reviewFrom(reviewed, mergeBase, head, after);
@@ -194,17 +198,13 @@ export class CompareReviewer {
   /** The reviewer's tool, for the conversation reviewing `file` */
   mcp(file: string, sessionId: string) { return reportServer(findings => this.report(file, sessionId, findings)); }
 
-  /** Reviewers of rooms that are gone leave with their worktree */
+  /** Reviewers of rooms that are gone leave with their copy */
   async prune() {
     const rooms = new Set(this.ctx.rooms());
     let changed = false;
     for (const [id, r] of Object.entries(this.reviewers)) {
       if (rooms.has(id) || this.active.has(id)) continue;
-      if (existsSync(r.folder)) {
-        const common = (await this.ctx.git(r.folder, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '')).trim();
-        if (common) await this.ctx.git(path.dirname(common), ['worktree', 'remove', '--force', r.folder]).catch(() => '');
-        if (existsSync(r.folder) && inside(this.ctx.root(), r.folder)) await fs.rm(r.folder, { recursive: true, force: true }).catch(() => {});
-      }
+      await removeCopy(this.ctx.git, this.ctx.root(), r.folder).catch(() => {});
       delete this.reviewers[id]; delete this.queue[id]; changed = true;
     }
     if (changed) { this.save(); this.ctx.changed(); }

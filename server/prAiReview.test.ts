@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildCompare, readSidecar } from './compare.ts';
 import { PRAiReviews, type CtxPRAiReview } from './prAiReview.ts';
+import { makeCopy } from './reviewCopy.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 import type { ReviewPR } from '../shared/reviews.ts';
 
@@ -42,7 +43,7 @@ function setupIn(data: string, room: string) {
     prepare: async p => {
       const folder = path.join(root, `web-${p.number}`);
       prepared.push(p.url);
-      if (!existsSync(folder)) { await git(room, ['fetch', '-q', 'origin', `pull/${p.number}/head`]); await git(room, ['worktree', 'add', '--detach', folder, p.head]); }
+      if (!existsSync(folder)) { await makeCopy(git, room, folder); await git(folder, ['fetch', '-q', 'origin', `pull/${p.number}/head`]); await git(folder, ['checkout', '-q', '--detach', p.head]); }
       return folder;
     },
     last: async () => 'c-plain', room: async repo => (repo === 'acme/web' ? { id: 'web', path: room } : undefined),
@@ -55,7 +56,7 @@ function setupIn(data: string, room: string) {
   return { reviews: new PRAiReviews(data, ctx), started, notices, open, root, data, prepared };
 }
 /** What the Review room does when the author pushes: the copy moves to the PR's new head */
-const move = async (room: string, folder: string, head: string) => { await git(room, ['fetch', '-q', 'origin', 'pull/1/head']); await git(folder, ['checkout', '-q', '--detach', head]); };
+const move = async (room: string, folder: string, head: string) => { await git(folder, ['fetch', '-q', 'origin', 'pull/1/head']); await git(folder, ['checkout', '-q', '--detach', head]); };
 
 describe('AI review of a PR', { timeout: 90_000 }, () => {
   it('«Compare» makes the PR\'s page from its review\'s copy without starting a conversation, the same page its AI review uses', async () => {

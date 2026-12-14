@@ -47,8 +47,9 @@ export function roomStyle(filePath: string, type: string): 'web' | 'video' | 'br
   return 'generic';
 }
 
-// Worktrees that belong to no repo room: the Review room's (server/reviewRoom.ts) live under its folder and are left out
-// of every room's list (holograms, task board, task cleanup, one worktree per task)
+// Worktrees that belong to no repo room: the Review room's copies from before they were repositories of their own
+// (server/reviewCopy.ts), left as worktrees while something is open or changed in them, live under its folder and are
+// left out of every room's list (holograms, task board, task cleanup, one worktree per task)
 let hiddenUnder: string[] = [];
 export const hideWorktreesUnder = (dirs: string[]) => { hiddenUnder = dirs.map(d => path.resolve(d) + path.sep); };
 const hidden = (p: string) => hiddenUnder.some(d => (path.resolve(p) + path.sep).startsWith(d));

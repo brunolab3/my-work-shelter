@@ -6,7 +6,6 @@
 // author pushes; the same conversation then reviews only the new commits. They run in parallel, never queued.
 // Read-only towards GitHub but for the posts `reviewGate` lets through: `git fetch` with the Overseer's credentials.
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SessionSummary } from '../shared/protocol.ts';
 import { readSidecar, writeSidecar } from './compare.ts';
@@ -15,6 +14,7 @@ import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview, type PRAiR
 import { type ReviewPR } from '../shared/reviews.ts';
 import { branchTask, textKey } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
+import { removeCopy } from './reviewCopy.ts';
 
 export const PR_REVIEWER_MODEL = 'opus', PR_REVIEWER_EFFORT = 'medium';
 
@@ -27,7 +27,7 @@ export interface PRAi {
 
 export interface CtxPRAiReview {
   root(): string;                                      // the Review room's folder
-  /** the PR's review copy (its folder, a worktree at the PR's head), starting its review if it wasn't */
+  /** the PR's review copy (its folder, a copy at the PR's head), starting its review if it wasn't */
   prepare(p: ReviewPR): Promise<string>;
   /** the Claude Code id of the last conversation in a folder, if any */
   last(folder: string): Promise<string | undefined>;
@@ -109,9 +109,9 @@ export class PRAiReviews {
   /** «Compare» on the board: the PR's compare page from its review's copy (started if it wasn't), the same page its AI
    *  review uses (its findings stay). Its file */
   async compare(p: ReviewPR): Promise<string> {
-    const room = await this.roomOf(p.repo);
+    await this.roomOf(p.repo);
     const folder = await this.ctx.prepare(p);
-    await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `+refs/heads/${p.base}:refs/remotes/origin/${p.base}`]);
+    await this.ctx.git(folder, ['fetch', '--no-tags', 'origin', `+refs/heads/${p.base}:refs/remotes/origin/${p.base}`]);
     const pr: PRRef = { repo: p.repo, number: p.number, url: p.url, title: p.title, author: p.author };
     return this.ctx.build(folder, { base: `origin/${p.base}`, name: pageNameOf(pr), title: `${label(pr)} · ${pr.title} (${pr.author})`, pr });
   }
@@ -125,8 +125,8 @@ export class PRAiReviews {
   /** Reviews the copy's head (where the Review room left it) in the PR's review conversation, read-only: the first
    *  time it resumes the review's last conversation (or starts one), then the same one again for new commits */
   private async review(e: PRAi) {
-    const room = await this.roomOf(e.pr.repo);
-    await this.ctx.git(room.path, ['fetch', '--no-tags', 'origin', `+refs/heads/${e.base}:refs/remotes/origin/${e.base}`]);
+    await this.roomOf(e.pr.repo);
+    await this.ctx.git(e.folder, ['fetch', '--no-tags', 'origin', `+refs/heads/${e.base}:refs/remotes/origin/${e.base}`]);
     const head = (await this.ctx.git(e.folder, ['rev-parse', 'HEAD'])).trim();
     const base = `origin/${e.base}`;
     e.file = await this.ctx.build(e.folder, { base, name: pageNameOf(e.pr), title: `${label(e.pr)} · ${e.pr.title} (${e.pr.author})`, pr: e.pr });
@@ -256,12 +256,9 @@ export class PRAiReviews {
     }
   }
 
-  /** The copy of its own an AI review had before sharing the PR's review: its worktree goes */
+  /** The copy of its own an AI review had before sharing the PR's review (a worktree of its room): it goes */
   private async retireOwnCopy(e: PRAi) {
-    if (!existsSync(e.folder) || !inside(this.ctx.root(), e.folder)) return;
-    const room = await this.ctx.room(e.pr.repo.toLowerCase());
-    if (room) await this.ctx.git(room.path, ['worktree', 'remove', '--force', e.folder]).catch(() => '');
-    if (existsSync(e.folder)) await fs.rm(e.folder, { recursive: true, force: true }).catch(() => {});
+    await removeCopy(this.ctx.git, this.ctx.root(), e.folder).catch(() => {});
   }
 
   /** After a restart: a review that was running lost its conversation */

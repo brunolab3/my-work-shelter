@@ -928,7 +928,7 @@ const tasksCleanup = new TasksCleanup(DATA, {
 setInterval(() => { tasksCleanup.poll().catch(err => console.error('Limpieza de tareas:', String((err as Error).message).split('\n')[0])); }, 5 * 60_000).unref();
 
 // the Review room (reviewRoom.ts): others' PRs that ask for the Overseer's review, every minute with GitHub connected;
-// each review opened has its folder (its worktrees, hidden from the repos' rooms) and its conversation in the room
+// each review opened has its folder (its copy, not in the repos' rooms' .git: reviewCopy.ts) and its conversation in the room
 const reviewsRoot = () => { const s = store.state.rooms.find(x => x.id === REVIEW_ROOM); return s ? folderOf(s) : path.join(DATA, 'salas', REVIEW_ROOM); };
 hideWorktreesUnder([reviewsRoot()]);
 let reviewState: { state: ReviewBoard['state']; error?: string } = { state: 'reading' };

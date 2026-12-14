@@ -42,14 +42,14 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.retired': { es: 'Revisión {key} terminada: su copia y su holograma se han ido.', en: 'Review {key} done: its copy and its hologram are gone.' },
   // to the review's conversation
   'reviews.prompt': {
-    es: `Revisión de {key}: el Supervisor te pide revisar este PR de otra persona. Su copia es un worktree separado en su commit de cabeza (sin rama local):
+    es: `Revisión de {key}: el Supervisor te pide revisar este PR de otra persona. Su copia es un repositorio aparte, separado en su commit de cabeza (sin rama local):
 {pr}
 
 {jira}
 
 Antes de revisar, lee el CLAUDE.md y el AGENTS.md del repo (y lo que enlacen): son sus normas. Lee el diff contra su base (\`git diff origin/<base>...HEAD\` en su copia, o \`gh pr diff\`), la descripción y las conversaciones del PR (\`gh pr view --comments\`), y comprueba que cumple la tarea.
 Prepara la revisión: un resumen, los comentarios en línea (archivo:línea, con el porqué y una propuesta) y el veredicto (aprobar, pedir cambios o comentar). Enséñasela al Supervisor y pregúntale con AskUserQuestion antes de publicar nada: no publiques sin su sí.`,
-    en: `Review of {key}: the Overseer asks you to review this PR by someone else. Its copy is a worktree detached at its head commit (no local branch):
+    en: `Review of {key}: the Overseer asks you to review this PR by someone else. Its copy is a separate repository, detached at its head commit (no local branch):
 {pr}
 
 {jira}

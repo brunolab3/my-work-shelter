@@ -1,8 +1,8 @@
 // The compare pages' reviewers (compareReview.ts), with a real repo: one per repo room, one review at a time, its own
-// worktree at the page's head, findings into the sidecar and following the code, only the new commits the next time
+// copy at the page's head, findings into the sidecar and following the code, only the new commits the next time
 import { describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCompare, readSidecar } from './compare.ts';
@@ -22,13 +22,13 @@ function repo() {
 const git = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { env }, (e, o) => (e ? fail(e) : ok(String(o)))));
 const until = async (f: () => Promise<boolean>) => { for (let i = 0; i < 1000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout'); };
 
-function setup() {
+function setup(rooms = ['r1']) {
   const data = mkdtempSync(path.join(os.tmpdir(), 'revisor-datos-'));
   const pages = path.join(data, 'compares'), root = path.join(data, 'review');
   const started: { file: string; prompt: string; previous?: string; folder: string }[] = [], done: number[] = [];
   const hooks: { closing?: (previous: string) => Promise<void> } = {};   // the previous conversation's close, while the next starts
   const ctx: CtxCompareReview = {
-    root: () => root, git, roomOf: () => ({ id: 'r1', author: 'h1' }), rooms: () => ['r1'], jira: async () => ({ title: 'Do the thing', description: 'desc' }),
+    root: () => root, git, roomOf: () => ({ id: 'r1', author: 'h1' }), rooms: () => rooms, jira: async () => ({ title: 'Do the thing', description: 'desc' }),
     start: async (r, file, prompt, previous) => { if (previous) await hooks.closing?.(previous); started.push({ file, prompt, previous, folder: r.folder }); return 's' + started.length; },
     changed: () => {}, done: (_f, _b, n) => { done.push(n); },
   };
@@ -36,7 +36,7 @@ function setup() {
 }
 
 describe('compare reviewers', { timeout: 90_000 }, () => {
-  it('reviews a page in its room reviewer worktree, saves the findings, and only the new commits the next time', async () => {
+  it('reviews a page in its room reviewer copy, saves the findings, and only the new commits the next time', async () => {
     const { d, g } = repo();
     const { reviewer, pages, root, started, done } = setup();
     const page = (await buildCompare(d, { base: 'main' }, pages)).file;
@@ -47,6 +47,9 @@ describe('compare reviewers', { timeout: 90_000 }, () => {
     const folder = started[0].folder;
     expect(path.dirname(folder)).toBe(root);
     expect(execFileSync('git', ['-C', folder, 'rev-parse', 'HEAD']).toString().trim()).toBe(head);
+    // a repository of its own: nothing of it in the room's .git
+    expect(g('worktree', 'list', '--porcelain')).not.toContain(folder);
+    expect(existsSync(path.join(d, '.git', 'worktrees'))).toBe(false);
     expect(started[0].prompt).toContain('PROJ-1');
     expect(started[0].prompt).toContain('Do the thing');
     // only the conversation reviewing it can report
@@ -65,11 +68,33 @@ describe('compare reviewers', { timeout: 90_000 }, () => {
     await reviewer.start(page);
     await until(async () => (await readSidecar(page))?.review?.sessionId === 's2');
     expect(started[1].previous).toBe('s1');   // a new conversation, the previous one closed
-    expect(started[1].folder).toBe(folder);   // the same worktree
+    expect(started[1].folder).toBe(folder);   // the same copy
     expect((await readSidecar(page))!.review!).toMatchObject({ state: 'reviewing', from: head, findings: [{ line: 4 }] });
     // its turn ends without a report: failed
     await reviewer.ended('s2');
     expect((await readSidecar(page))!.review!.state).toBe('failed');
+  });
+
+  it("a reviewer from before (a worktree of the room) is made again as a copy; a gone room's leaves the room's .git untouched", async () => {
+    const { d, g } = repo();
+    const rooms = ['r1'];
+    const { reviewer, pages, root, started } = setup(rooms);
+    const folder = path.join(root, 'reviewer-r1');
+    g('worktree', 'add', '-q', '--detach', folder, 'main');
+    writeFileSync(path.join(path.dirname(root), 'compare-reviews.json'), JSON.stringify({ reviewers: { r1: { roomId: 'r1', folder, repo: path.basename(d) } } }));
+    const again = new CompareReviewer(path.dirname(root), (reviewer as any).ctx, pages);
+    const page = (await buildCompare(d, { base: 'main' }, pages)).file;
+    await again.start(page);
+    await until(async () => (await readSidecar(page))?.review?.sessionId === 's1');
+    expect(started[0].folder).toBe(folder);
+    expect(statSync(path.join(folder, '.git')).isDirectory()).toBe(true);
+    expect(g('worktree', 'list', '--porcelain')).not.toContain(folder);
+    await again.ended('s1');
+    const refs = g('for-each-ref'), list = g('worktree', 'list', '--porcelain');
+    rooms.length = 0;
+    await again.prune();
+    expect(existsSync(folder)).toBe(false);
+    expect([g('for-each-ref'), g('worktree', 'list', '--porcelain'), g('status', '--porcelain')]).toEqual([refs, list, '']);
   });
 
   it('takes one review at a time per room: the next waits queued until the first ends', async () => {

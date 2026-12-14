@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { ReviewRoom, reviewLook, startedOf, type CtxReviewRoom } from './reviewRoom.ts';
-import { hideWorktreesUnder, worktreeList } from './repos.ts';
+import { worktreeList } from './repos.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@shelter.example', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@shelter.example' };
@@ -60,6 +60,9 @@ function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: '
   return { r, told, opened, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; }, setAi: (x: boolean) => { ai = x; } };
 }
 const K = 'acme/web#12';
+/** What the repo room's .git says: its refs, its worktrees, its last fetch (a copy must change none of it) */
+const roomGit = (clone: string) => [sh(clone, 'for-each-ref'), sh(clone, 'worktree', 'list', '--porcelain'),
+  existsSync(path.join(clone, '.git', 'worktrees')), existsSync(path.join(clone, '.git', 'FETCH_HEAD'))];
 const empty = { data: { viewer: { login: 'me' }, requested: { nodes: [] }, reviewed: { nodes: [] } } };
 
 describe('ReviewRoom', () => {
@@ -70,8 +73,8 @@ describe('ReviewRoom', () => {
     expect(existsSync(s.root)).toBe(false);
   });
 
-  it('opening it checks out the PR detached at its head as its folder, hidden from the repo room, and starts its conversation with the task', async () => {
-    const s = setup(), x = room(s);
+  it('opening it checks out the PR detached at its head as its folder, nothing of it in the repo room, and starts its conversation with the task', async () => {
+    const s = setup(), x = room(s), before = roomGit(s.clone);
     await x.r.poll();
     expect(await x.r.open(K)).toBe('sess-1');
     const dir = path.join(s.root, 'web-12');
@@ -79,21 +82,22 @@ describe('ReviewRoom', () => {
     expect(sh(dir, 'branch', '--show-current')).toBe('');
     expect(x.opened[0]).toContain('acme/web#12');
     expect(x.opened[0]).toContain('Do the thing');
-    hideWorktreesUnder([s.root]);
+    // a repository of its own: not in the room's `git worktree list`, nothing added to the room's .git
+    expect(statSync(path.join(dir, '.git')).isDirectory()).toBe(true);
     expect((await worktreeList(s.clone)).map(w => w.path)).toEqual([s.clone]);
-    hideWorktreesUnder([]);
-    expect((await worktreeList(s.clone)).length).toBe(2);
+    expect(roomGit(s.clone)).toEqual(before);
     expect(x.r.startedReviews()).toEqual([{ key: K, task: 'ABC-1', folder: dir, title: 'ABC-1 Thing', repos: ['acme/web'] }]);
   });
 
   it('follows new commits when nothing was changed in the copy, and says so when something was', async () => {
-    const s = setup(), x = room(s);
+    const s = setup(), x = room(s), before = roomGit(s.clone);
     await x.r.poll(); await x.r.open(K);
     const dir = path.join(s.root, 'web-12');
     const second = push(s.origin);
     x.set({ data: { viewer: { login: 'me' }, requested: { nodes: [node(second)] }, reviewed: { nodes: [] } } });
     await x.r.poll();
     expect(sh(dir, 'rev-parse', 'HEAD')).toBe(second);
+    expect(roomGit(s.clone)).toEqual(before);   // fetched in the copy, not in the room
     expect(x.told.at(-1)).toContain(second.slice(0, 7));
     writeFileSync(path.join(dir, 'a.txt'), 'mine\n');
     const third = push(s.origin);
@@ -149,7 +153,7 @@ describe('ReviewRoom', () => {
   });
 
   it('retires when no PR is left: waits for an open conversation, asks once with changes left, otherwise removes everything', async () => {
-    const s = setup(), x = room(s);
+    const s = setup(), x = room(s), before = roomGit(s.clone);
     await x.r.poll(); await x.r.open(K);
     const folder = path.join(s.root, 'web-12'), dir = folder;
     x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
@@ -163,7 +167,8 @@ describe('ReviewRoom', () => {
     expect(existsSync(dir)).toBe(true);
     await x.asked[0].yes();
     expect(existsSync(folder)).toBe(false);
-    expect(sh(s.clone, 'worktree', 'list')).not.toContain('web-12');
+    expect(roomGit(s.clone)).toEqual(before);   // the room's .git untouched
+    expect(sh(s.clone, 'status', '--porcelain')).toBe('');
     expect(x.r.startedReviews()).toEqual([]);
   });
 
@@ -193,6 +198,29 @@ describe('ReviewRoom', () => {
     });
     const now = startedOf(old);
     expect(startedOf(now)).toEqual(now);
+  });
+
+  it('a copy from before, a worktree of the room, is made again as a copy once nothing is open or changed in it', async () => {
+    const s = setup();
+    const folder = path.join(s.root, 'web-12');
+    sh(s.clone, 'fetch', '-q', 'origin', 'pull/12/head'); sh(s.clone, 'worktree', 'add', '-q', '--detach', folder, s.head);
+    writeFileSync(path.join(s.tmp, 'reviews.json'), JSON.stringify({ started: { [K]: { folder, dir: folder, url: 'https://github.com/acme/web/pull/12',
+      head: s.head, column: 'review', number: 12, repo: 'acme/web', title: 'ABC-1 Thing' } } }));
+    const y = room(s);
+    // an open conversation, then a loose file: it stays a worktree
+    y.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
+    await y.r.poll();
+    expect(statSync(path.join(folder, '.git')).isFile()).toBe(true);
+    y.setSessions([]);
+    writeFileSync(path.join(folder, 'notes.md'), 'mine\n');
+    await y.r.poll();
+    expect(statSync(path.join(folder, '.git')).isFile()).toBe(true);
+    rmSync(path.join(folder, 'notes.md'));
+    await y.r.poll();
+    expect(statSync(path.join(folder, '.git')).isDirectory()).toBe(true);
+    expect(sh(folder, 'rev-parse', 'HEAD')).toBe(s.head);
+    expect((await worktreeList(s.clone)).map(w => w.path)).toEqual([s.clone]);
+    expect(sh(s.clone, 'worktree', 'list', '--porcelain')).not.toContain('web-12');
   });
 
   it('retiring a migrated review leaves the folder it shares with another one', async () => {
