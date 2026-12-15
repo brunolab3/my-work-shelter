@@ -7,6 +7,8 @@
 // la conversación cambia y los demás recogen su mensaje (`peticion`), como si se hubiera respondido en el refugio.
 // Las peticiones esperan unos minutos (`delayMs`) antes de salir del refugio: si se responden ahí antes, no se mandan;
 // y mientras el Supervisor esté usando el juego (`enUso`: la ventana delante y tocándola), siguen esperando.
+// Once one has waited its full delay unanswered, the Overseer is away (`away`) and every request goes out at
+// once, until the Overseer touches the game again.
 // El chat queda siempre así: arriba, las decisiones abiertas; abajo del todo, un solo mensaje de estado (las salas y sus
 // conversaciones) que se edita sin avisar cuando algo cambia y baja debajo de cada decisión nueva. Lo resuelto (aquí,
 // en el refugio o en otro mando) y lo de conversaciones que ya no están se borra. Lo escrito se guarda (`Rastro`): tras
@@ -47,6 +49,10 @@ export interface RemoteDeps {
   delayMs?: number;
   /** el Supervisor está usando el juego: las peticiones esperan */
   inUse?: () => boolean;
+  /** the Overseer is away (AFK): requests go out at once. Only touching the game clears it (main.ts, presence) */
+  away?: () => boolean;
+  /** a request waited its full delay with the game not in use: mark the Overseer as away */
+  markAway?: () => void;
 }
 
 const ICON: Record<string, string> = { starting: '🟡', working: '🟢', waiting: '⏳', finished: '✅', idle: '⚪', error: '🔴' };
@@ -233,21 +239,30 @@ export abstract class RemoteBot<R> {
     this.refreshState();
     const pet = s.pending;
     if (!pet || s.state === 'closed' || !this.approves() || this.waiting.has(pet.id) || [...this.sent.values()].some(e => e.pet.id === pet.id)) return;
-    if (this.d.delayMs) this.wait(s.id, pet.id, this.d.delayMs);
+    if (this.d.delayMs && !(this.d.away?.() && !this.d.inUse?.())) this.wait(s.id, pet.id, this.d.delayMs);
     else await this.send(s, pet);
   }
 
   // pasado el plazo, sale si sigue pendiente y el juego no está en uso; si lo está, se vuelve a mirar en un rato
   private wait(sessionId: string, petId: string, ms: number) {
-    const timer = setTimeout(() => {
-      this.waiting.delete(petId);
-      const s = this.d.sessions().find(x => x.id === sessionId);
-      if (!s?.pending || s.pending.id !== petId || s.state === 'closed' || !this.ready() || !this.approves()) return;
-      if (this.d.inUse?.()) { this.wait(sessionId, petId, RECHECK_MS); return; }
-      this.send(s, s.pending).catch(() => {});
-    }, ms);
+    const timer = setTimeout(() => this.due(sessionId, petId), ms);
     timer.unref?.();
     this.waiting.set(petId, { sessionId, timer });
+  }
+  // the first one that goes out unanswered marks the Overseer as away (shared by every bot), and the rest still waiting
+  // go with it
+  private due(sessionId: string, petId: string) {
+    this.waiting.delete(petId);
+    const s = this.d.sessions().find(x => x.id === sessionId);
+    if (!s?.pending || s.pending.id !== petId || s.state === 'closed' || !this.ready() || !this.approves()) return;
+    if (this.d.inUse?.()) { this.wait(sessionId, petId, RECHECK_MS); return; }
+    if (!this.d.away?.()) this.d.markAway?.();
+    if (this.d.away?.()) {
+      const rest = [...this.waiting];
+      this.waiting.clear();
+      for (const [id, w] of rest) { clearTimeout(w.timer); this.due(w.sessionId, id); }
+    }
+    this.send(s, s.pending).catch(() => {});
   }
 
   private async send(s: SessionSummary, pet: PendingRequest) {

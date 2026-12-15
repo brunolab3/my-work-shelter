@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { SlackRemote, blocks, whoseTurnSlack, type SlackApi, type Socket } from './slackBot.ts';
-import { hideSecrets, openSessions } from './remoteBot.ts';
+import { hideSecrets, openSessions, REMOTE_DELAY_MS } from './remoteBot.ts';
 import { useKeychain, keychainMemory, readSecret } from './integrations/keychain.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
 
@@ -20,7 +20,7 @@ const ROOMS = [{ id: 'studio', name: 'Estudio' }];
 const PERMISSION: PendingRequest = { id: 'p1', type: 'permission', tool: 'Bash', title: 'Ejecutar un comando', canAlways: true,
   input: [{ type: 'code', text: 'curl -H "Authorization: Bearer ' + XOX + 'b-1111111111-2222222222-abcdefghij" https://api.example‮/x' }] };
 
-function mount(sessions: SessionSummary[], extra: { delayMs?: number; inUse?: () => boolean; data?: string } = {}) {
+function mount(sessions: SessionSummary[], extra: { delayMs?: number; inUse?: () => boolean; away?: () => boolean; markAway?: () => void; data?: string } = {}) {
   const calls: { method: string; p: any; token: string }[] = [];
   let ts = 100;
   const api: SlackApi = async (method, p, token) => {
@@ -48,7 +48,7 @@ const button = (value: string, o: { user?: string; channel?: string; team?: stri
 const values = (blocks: any[]) => blocks.filter(b => b.type === 'actions').flatMap(b => b.elements.map((e: any) => e.value));
 const textOf = (blocks: any[]) => blocks.filter(b => b.type === 'section').map(b => b.text.text).join('\n');
 
-async function paired(sess: SessionSummary[], extra: { delayMs?: number; inUse?: () => boolean; data?: string } = {}) {
+async function paired(sess: SessionSummary[], extra: { delayMs?: number; inUse?: () => boolean; away?: () => boolean; markAway?: () => void; data?: string } = {}) {
   const m = mount(sess, extra);
   const st = await m.sk.connect(APP, BOT);
   await m.sk.receive(dm(st.code!.toLowerCase().replace('-', ' ')));   // se teclea como sea: mayúsculas, guion o espacio
@@ -177,6 +177,49 @@ describe('mando a distancia por Slack', () => {
       await vi.advanceTimersByTimeAsync(30_000);
       expect(sent().length).toBe(1);
       expect(values(calls.find(l => l.method === 'chat.postMessage' && l.p.text.startsWith('❓'))!.p.blocks)).toContain('rc:b');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('one request waiting its full 3 min marks the Overseer away: the rest go out at once until a presence ping clears it', async () => {
+    vi.useFakeTimers();
+    try {
+      let away = false, inUse = false;
+      const req = (id: string) => session(id, { state: 'waiting', pending: { ...PERMISSION, id: 'p' + id } });
+      const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(req);
+      const { sk, calls } = await paired([a, b, c, d], { delayMs: REMOTE_DELAY_MS, inUse: () => inUse, away: () => away, markAway: () => { away = true; } });
+      const sent = () => calls.filter(l => l.method === 'chat.postMessage' && l.p.text.startsWith('❓')).length;
+      await sk.request(a);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await sk.request(b);
+      await vi.advanceTimersByTimeAsync(REMOTE_DELAY_MS - 60_001);
+      expect([sent(), away]).toEqual([0, false]);
+      await vi.advanceTimersByTimeAsync(1);   // a's full wait: away, and b goes with it
+      expect([sent(), away]).toEqual([2, true]);
+      await sk.request(c);
+      expect(sent()).toBe(3);
+      away = false; inUse = true;   // presence active: true (main.ts)
+      await sk.request(d);
+      await vi.advanceTimersByTimeAsync(REMOTE_DELAY_MS);
+      expect([sent(), away]).toEqual([3, false]);
+      inUse = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect([sent(), away]).toEqual([4, true]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('the away mark is shared: a bot that finds it already set by the other sends its waiting requests too', async () => {
+    vi.useFakeTimers();
+    try {
+      let away = false;
+      const a = session('a', { state: 'waiting', pending: PERMISSION }), b = session('b', { state: 'waiting', pending: { ...PERMISSION, id: 'p2' } });
+      const deps = { delayMs: REMOTE_DELAY_MS, away: () => away, markAway: () => { away = true; } };
+      const one = await paired([a, b], deps), two = await paired([a, b], deps);
+      const sent = (m: typeof one) => m.calls.filter(l => l.method === 'chat.postMessage' && l.p.text.startsWith('❓')).length;
+      for (const m of [one, two]) await m.sk.request(a);
+      await vi.advanceTimersByTimeAsync(60_000);
+      for (const m of [one, two]) await m.sk.request(b);
+      await vi.advanceTimersByTimeAsync(REMOTE_DELAY_MS - 60_000);
+      expect([sent(one), sent(two), away]).toEqual([2, 2, true]);
     } finally { vi.useRealTimers(); }
   });
 

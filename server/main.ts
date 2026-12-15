@@ -308,9 +308,13 @@ const integrations = new Integrations(store, (m) => broadcast(m));
 // el Supervisor está usando el juego: lo dice cada página cada 30 s mientras su ventana está delante y la tocan
 // (web/src/engine/focus.ts, watchPresence); sin aviso en 90 s, no
 let lastUse = 0;
+// away (AFK): a request waited its full delay unanswered; until the Overseer touches the game, requests go out at once
+let away = false;
 const remoteDeps: RemoteDeps = {
   delayMs: REMOTE_DELAY_MS,
   inUse: () => Date.now() - lastUse < 90_000,
+  away: () => away,
+  markAway: () => { away = true; },
   sessions: () => sessions.list(),
   rooms: () => store.state.rooms.filter(s => isRoomOfRepo(s.type) || sessions.list().some(x => x.roomId === s.id && x.state !== 'closed')).map(s => ({ id: s.id, name: roomNameIs(s) })),
   dweller: s => store.state.dwellers.find(h => h.id === s.dwellerId)?.name ?? t('server.surface.dweller'),
@@ -1346,7 +1350,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'restartGame': return restartGame();
     case 'surface.takeOut': return exitASurface(d);
     case 'surface.claudeApp': return toClaudeApp(d);
-    case 'presence': lastUse = d.active ? Date.now() : 0; return true;
+    case 'presence': lastUse = d.active ? Date.now() : 0; if (d.active) away = false; return true;
     // the top bar's memory chip (web/src/ui/RunningThings.tsx): read only while its popover is open
     case 'processes': return runningThings(sessionOfClaude);
     case 'processes.stop': {
