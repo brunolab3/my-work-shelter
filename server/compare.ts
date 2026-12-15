@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { gitEnvironment } from './gitEnv.ts';
 import { DATA, ROOMS_FOLDERS } from './state.ts';
-import { pageLink } from '../shared/sessionPages.ts';
+import { pageLink, compareRows, COMPARE_DAYS, type CompareRow } from '../shared/sessionPages.ts';
 import { t, language } from '../shared/language.ts';
 import { MCP } from './mcpServers.ts';
 import { followFindings, type CompareReview, type PRRef } from '../shared/compareReview.ts';
@@ -127,8 +127,10 @@ const newFileDiff = (cwd: string, f: string) => new Promise<string>(ok =>
 
 /** Compares go once their task is finished (every worktree they cover removed, by the game's task cleanup or by
  *  hand) and, the rest, after two weeks: nobody reviews them any more. At startup and every few minutes (main.ts) */
-export async function cleanCompares(days = 14, folders = [COMPARES_FOLDER, OLD_COMPARES_FOLDER]) {
+export async function cleanCompares(days = COMPARE_DAYS, folders = [COMPARES_FOLDER, OLD_COMPARES_FOLDER], history = path.join(folders[0], 'history.jsonl')) {
   const limit = Date.now() - days * 86_400_000;
+  const all = await readHistory(history), kept = all.filter(r => r.ts >= limit);
+  if (kept.length < all.length) await fs.writeFile(history + '.tmp', kept.map(r => JSON.stringify(r) + '\n').join('')).then(() => fs.rename(history + '.tmp', history), () => {});
   for (const folder of folders) {   // the old folder too, which empties itself this way
     const names = await fs.readdir(folder).catch(() => [] as string[]);
     for (const n of names) if (n.endsWith('.html') || n.endsWith('.json')) {
@@ -203,7 +205,31 @@ export async function buildCompare(cwd: string, o: { base?: string; uncommitted?
   const file = path.join(folder, pageName(o.name ?? `${repo}-${branch}`));
   const review = await keptReview(file, root, head);
   await writePage(file, compareHtml(title, subtitle, files), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base, ...uncommitted ? { uncommitted } : {} }], ...review ? { review } : {}, ...o.pr ? { pr: o.pr } : {} });
-  return { file, base, branch, head, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
+  return { file, root, base, branch, head, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
+}
+
+/** Which conversation made each compare (its Claude Code id): the intercom lists them under 📄 Pages. One line per
+ *  compare, so a page made again for the same branch keeps a row per commit; trimmed with the pages (cleanCompares) */
+export const COMPARE_HISTORY = path.join(COMPARES_FOLDER, 'history.jsonl');
+export type CompareRecord = CompareRow & { claudeId: string };
+export const readHistory = (file = COMPARE_HISTORY): Promise<CompareRecord[]> => fs.readFile(file, 'utf8').then(j => j.split('\n').flatMap(l => {
+  try { const r = JSON.parse(l); return typeof r?.claudeId === 'string' && typeof r.file === 'string' && typeof r.ts === 'number' ? [r as CompareRecord] : []; } catch { return []; }
+}), () => []);
+export async function recordCompare(r: CompareRecord, file = COMPARE_HISTORY) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.appendFile(file, JSON.stringify(r) + '\n');
+}
+/** The compares of a conversation (and the one it came from, after a handoff) still worth reviewing, newest first:
+ *  the last two weeks', whose page still exists and whose commit isn't on its remote branch yet */
+export async function comparesOf(claudeIds: string[], file = COMPARE_HISTORY): Promise<CompareRow[]> {
+  const mine = compareRows((await readHistory(file)).filter(r => claudeIds.includes(r.claudeId)), () => false);
+  const pushed = new Set<string>();
+  await Promise.all(mine.map(async r => {
+    const on = !existsSync(r.file) || !existsSync(r.worktree)
+      || await git(r.worktree, ['merge-base', '--is-ancestor', r.head, `origin/${r.branch}`]).then(() => true, () => false);
+    if (on) pushed.add(r.file + '\n' + r.head);
+  }));
+  return compareRows(mine, r => pushed.has(r.file + '\n' + r.head)).map(({ file, branch, head, ts, worktree }) => ({ file, branch, head, ts, worktree }));
 }
 
 /** Another copy (worktree) of the same repo as the conversation: only those, never just any folder. A conversation
@@ -233,7 +259,7 @@ export async function compareFolder(cwd: string, folder?: string): Promise<strin
 }
 
 /** La herramienta del habitante, en la carpeta de su conversación (la del worktree, si trabaja en uno) */
-export function mcpReview(cwd: () => string, preflight?: { state(cwd: string): Promise<string>; respond(cwd: string, item: string, state: 'ok' | 'n/a' | 'pending', note?: string): Promise<string> }) {
+export function mcpReview(cwd: () => string, preflight?: { state(cwd: string): Promise<string>; respond(cwd: string, item: string, state: 'ok' | 'n/a' | 'pending', note?: string): Promise<string> }, claudeId?: () => string | undefined) {
   const text = (text: string) => ({ content: [{ type: 'text' as const, text }] });
   return createSdkMcpServer({
     name: MCP.review, version: '1.0.0',
@@ -251,7 +277,10 @@ export function mcpReview(cwd: () => string, preflight?: { state(cwd: string): P
           folder: z.string().optional().describe(t('tool.compare.paramFolder')) },
         async ({ folder, base, uncommitted, head, title }) => {
           try {
-            const r = await buildCompare(await compareFolder(cwd(), folder), { base, uncommitted, head, title });
+            const where = await compareFolder(cwd(), folder);
+            const r = await buildCompare(where, { base, uncommitted, head, title });
+            const id = claudeId?.();
+            if (id && r.head) await recordCompare({ claudeId: id, ts: Date.now(), file: r.file, branch: r.branch, head: r.head, worktree: path.resolve(r.root) }).catch(() => {});
             return { content: [{ type: 'text', text: t('tool.compare.ready', { link: pageLink(r.file), branch: r.branch, base: r.base, n: r.files, more: r.more, less: r.deletions }) }] };
           } catch (e) { return { content: [{ type: 'text', text: t('tool.compare.failed', { error: (e as Error).message }) }], isError: true }; }
         }),

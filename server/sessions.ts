@@ -456,7 +456,7 @@ export class Sessions extends EventEmitter {
       // in a worktree (or starting a new one) it also gets request_worktree_cleanup
       this.resolver.mcpRooms?.(x.r.roomId, x.r.id, !!(x.r.worktree ?? worktreeRoot(x.r.cwd) ?? options.extraArgs?.worktree)),
       // the compare page of its changes, to review them with notes in the game before pushing (server/compare.ts)
-      mcpReview(() => x.r.worktree ?? x.r.cwd, this.resolver.preflight),
+      mcpReview(() => x.r.worktree ?? x.r.cwd, this.resolver.preflight, () => x.r.claudeId),
     ];
     options.mcpServers = { ...(options.mcpServers ?? {}), ...Object.fromEntries(servers.flatMap(s => (s ? [[s.name, s]] : []))) };
     x.q = query({ prompt: queue, options: options });

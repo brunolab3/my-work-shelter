@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, questionInput, carryAnswers, isCompare } from './sessionPages.ts';
+import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, questionInput, carryAnswers, isCompare, compareRows, COMPARE_DAYS } from './sessionPages.ts';
 
 const CMP = '/Users/ana/Library/Application Support/work-shelter-public/comparaciones/repo-rama.html';
 
@@ -155,5 +155,19 @@ describe('a handoff carries the pages over', () => {
     expect(carryAnswers(from, y)).toBe(y);
     expect(carryAnswers({ '/Users/ana/r/plan.html': { state: 'notes', ts: 50 } }, into)).toEqual({ '/Users/ana/r/plan.html': { state: 'notes', ts: 50 } });
     expect(sessionPages([...old, ...mine], y).map(p => [p.name, p.answer?.state])).toEqual([['plan.html', 'validated'], ['nuevo.md', undefined], ['cmp.html', 'validated']]);
+  });
+});
+
+describe('compareRows', () => {
+  const now = Date.UTC(2026, 11, 15), day = 86_400_000;
+  const row = (head: string, ts: number) => ({ file: '/d/compares/repo-b.html', branch: 'b', head, ts, worktree: '/w' });
+  it('one row per compare, newest first, the same page included', () => {
+    expect(compareRows([row('a1', now - 3 * day), row('c3', now - 60_000), row('b2', now - day)], () => false, now).map(r => r.head)).toEqual(['c3', 'b2', 'a1']);
+  });
+  it('only the last COMPARE_DAYS (the compares cleanup)', () => {
+    expect(compareRows([row('old', now - (COMPARE_DAYS + 1) * day), row('edge', now - COMPARE_DAYS * day)], () => false, now).map(r => r.head)).toEqual(['edge']);
+  });
+  it('drops those whose commit is already on its remote branch', () => {
+    expect(compareRows([row('pushed', now - 2 * day), row('local', now - day)], r => r.head === 'pushed', now).map(r => r.head)).toEqual(['local']);
   });
 });

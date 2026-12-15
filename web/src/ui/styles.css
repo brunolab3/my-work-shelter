@@ -404,6 +404,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; c
    ones (outline) */
 .console-actions .pages-session > .console-x { width: 100%; margin: 0; font: 600 calc(var(--u) * 0.68) var(--t-mono); padding: .35em .4em; white-space: normal; text-align: left; }
 .console-actions .pages-main > .console-x { font-size: calc(var(--u) * 0.76); font-weight: 800; padding: .5em .5em; }
+.console-actions .compares-session { display: flex; flex-direction: column; gap: 2px; }
+.console-actions .compare-newest { display: flex; gap: 2px; }
+.console-actions .compares-session .console-x { margin: 0; font: 600 calc(var(--u) * 0.68) var(--t-mono); padding: .35em .4em; text-align: left; }
+.console-actions .compare-row { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.console-actions .compare-more { flex: none; }
 .console-actions .pages-session > .console-x.urgent { background: linear-gradient(#ffd27a, #d99a2b); box-shadow: 0 2px 0 #7a5410, 0 0 10px rgba(255,176,0,.35); }
 .console-actions .pages-session > .console-x.button-mark.checked { color: #fff; background: linear-gradient(#ff9d8f, var(--pending)); }
 .console-actions .scheduled-session > .console-x { background: transparent; color: #c9bd9f; border: 1px solid #6f6656; box-shadow: none; font-weight: 400; }

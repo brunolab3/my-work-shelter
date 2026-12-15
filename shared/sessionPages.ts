@@ -94,6 +94,16 @@ export const questionInput = (questions: { question: string; options?: { label: 
  *  flow and the push gate, never listed in 📄 */
 export const isCompare = (path: string) => /\/(compares|comparaciones)\/[^/]+$/.test(path) || /^compare[-_][^/]*\.html?$/i.test(path.split('/').pop() ?? '');
 
+/** One compare a conversation made with `compare_changes` (server/compare.ts): its page, branch and commit, and when */
+export interface CompareRow { file: string; branch: string; head: string; ts: number; worktree: string }
+/** Compares live two weeks (cleanCompares) */
+export const COMPARE_DAYS = 14;
+/** The compares listed under 📄 Pages, newest first: one row per compare (each commit's is a step on the last one, not
+ *  a replacement), from the last COMPARE_DAYS, without those whose commit is already on its remote branch (`pushed`).
+ *  Leaving one out only hides it: its page stays until the cleanup */
+export const compareRows = <R extends CompareRow>(l: R[], pushed: (r: R) => boolean, now = Date.now()): R[] =>
+  l.filter(r => r.ts >= now - COMPARE_DAYS * 86_400_000 && !pushed(r)).sort((a, b) => b.ts - a.ts);
+
 /** Las páginas de una conversación (lo que ha escrito el habitante o le ha llegado de otra sala) y, en una tarea, las
  *  de sus carpetas (`found`: ruta → cuándo se cambió, server/taskPages.ts), la más reciente primero, con lo que se ha
  *  hecho con cada una. Sin comparaciones */

@@ -40,7 +40,7 @@ import { Usage, tokensShort } from './usage';
 import { takeASurface, toClaudeApp } from './surface';
 import { linkMenu } from './linkOptions';
 import { openLink, openPage, pageAnswers, pageNotes, validatePage, makeRoomForIntercom, answerPage, carryPageAnswers, pageViews, viewedAt, pageTask } from './Browsers';
-import { sessionPages, pendingPages, samePage, livePages, questionInput, taskAnswersKey, carryAnswers } from '@shared/sessionPages';
+import { sessionPages, pendingPages, samePage, livePages, questionInput, taskAnswersKey, carryAnswers, type CompareRow } from '@shared/sessionPages';
 import { directionMark, scheduledSender } from './scheduledSender';
 import { AFTER_TURN, byPlace, describeWhen, describeWhenShort, localInput, ofConversationView, ofPlace, scheduledDirection, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
 import type { PRBoard } from '@shared/board';
@@ -1323,7 +1323,41 @@ function PagesMenu({ s }: { s: SessionSummary }) {
   const since = useMemo(() => Date.now(), [s.pending?.id]);
   const entries = useMemo(() => [...(log ?? []), ...(questions?.length ? [questionInput(questions, since)] : [])], [log, questions, since]);
   // in a task worktree, the task's folders too (server/taskPages.ts), read again after each turn
-  return <PagesList sessionId={s.id} claudeId={s.claudeId} entries={entries} base={folderOf(s)} task={sessionTask(s)} turns={s.turns} />;
+  return <>
+    <PagesList sessionId={s.id} claudeId={s.claudeId} entries={entries} base={folderOf(s)} task={sessionTask(s)} turns={s.turns} />
+    <CompareList claudeIds={[s.claudeId, old]} sessionId={s.id} refresh={`${s.turns}|${s.pending?.id ?? ''}`} />
+  </>;
+}
+
+// The compares this conversation made with compare_changes (action `compares.ofConversation`, server/compare.ts), newest
+// first, never in 📄: the newest one shows and the rest sit behind «+N», unfolded in place. Each opens in the «Página»
+// window, as from a link; the pre-flight and the push gate are their own. Asked when it appears, after each turn and
+// with each new question (the compare it asks to approve)
+function CompareList({ claudeIds, sessionId, refresh }: { claudeIds: (string | undefined)[]; sessionId?: string; refresh?: string }) {
+  const ids = claudeIds.filter((x): x is string => !!x).join('\n');
+  const [rows, setRows] = useState<CompareRow[]>([]);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (!ids) { setRows([]); return; }
+    let stillAlive = true;
+    client.action<CompareRow[]>('compares.ofConversation', { claudeIds: ids.split('\n') }).then(l => { if (stillAlive) setRows(Array.isArray(l) ? l : []); }).catch(() => {});
+    return () => { stillAlive = false; };
+  }, [ids, refresh]);
+  if (!rows.length) return null;
+  const openRow = (r: CompareRow) => client.action('link.local', { path: r.file })
+    .then((x: any) => { if (x?.page) openPage(x.page.url, x.page.title, sessionId, x.page.path); else SFX.click(); }).catch(() => SFX.notAllowed());
+  const row = (r: CompareRow, first: boolean) => <button key={r.file + r.head + r.ts} className={'console-x compare-row' + (first ? '' : ' dim')} title={t('windows.compareHint', { branch: r.branch, commit: r.head.slice(0, 12), when: new Date(r.ts).toLocaleString() })} onClick={() => openRow(r)}>
+    {t('windows.compareRow', { when: ago(r.ts), branch: r.branch, commit: r.head.slice(0, 7) })}
+  </button>;
+  return (
+    <span className="pages-session compares-session">
+      <span className="compare-newest">
+        {row(rows[0], true)}
+        {rows.length > 1 && <button className="console-x compare-more" title={t(more ? 'windows.compareLessHint' : 'windows.compareMoreHint', { n: rows.length - 1 })} onClick={() => { setMore(x => !x); SFX.click(); }}>{more ? '−' : t('windows.compareMore', { n: rows.length - 1 })}</button>}
+      </span>
+      {more && rows.slice(1).map(r => row(r, false))}
+    </span>
+  );
 }
 
 // the after-turn ones first, then the dated ones, then the background work, pending until the day's final 5-hour window
@@ -1506,7 +1540,10 @@ const PRESET_TEXT = { in1h: 'windows.scheduleIn1h', in3h: 'windows.scheduleIn3h'
 // abrirlas, validarlas o quitarlas no le escribe nada (al retomarla, lo hecho sigue contado)
 function ResumePages({ roomId, claudeId, task }: { roomId: string; claudeId: string; task?: string }) {
   const entries = useLinkEntries({ roomId, claudeId }, `${roomId}\n${claudeId}`);
-  return <PagesList sessionId={claudeId} claudeId={claudeId} entries={entries} task={task} />;
+  return <>
+    <PagesList sessionId={claudeId} claudeId={claudeId} entries={entries} task={task} />
+    <CompareList claudeIds={[claudeId]} />
+  </>;
 }
 // a task's hologram with no conversation open: its folders' pages, with the answers its conversations share
 const noEntries: LogInput[] = [];

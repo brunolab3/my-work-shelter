@@ -1,6 +1,6 @@
 // La página de comparación para revisar cambios con notas (compare.ts): con un repo de verdad
 import { describe, expect, it } from 'vitest';
-import { buildCompare, cleanCompares, compareFolder, parseDiff, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
+import { buildCompare, cleanCompares, compareFolder, comparesOf, parseDiff, recordCompare, readHistory, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -96,5 +96,26 @@ describe('cleaning compares', () => {
     await cleanCompares(14, [folder]);
     expect(readdirSync(folder).sort()).toEqual([path.basename(alive.file), path.basename(alive.file).replace(/\.html$/, '.json')].sort());
     expect(existsSync(removed.file)).toBe(false);
+  });
+});
+
+describe('the compares of a conversation', () => {
+  it('newest first, its own and its handoff\'s; one whose commit is on its remote branch drops, its page stays; the cleanup trims the history', async () => {
+    const d = repo(), folder = mkdtempSync(path.join(os.tmpdir(), 'compares-')), history = path.join(folder, 'history.jsonl');
+    const origin = mkdtempSync(path.join(os.tmpdir(), 'origin-'));
+    execFileSync('git', ['init', '-q', '--bare', origin]);
+    execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: d });
+    const first = await buildCompare(d, {}, folder);
+    execFileSync('git', ['push', '-q', 'origin', 'tarea'], { cwd: d });
+    execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', 'commit', '-qam', 'more'], { cwd: d });
+    const second = await buildCompare(d, {}, folder);
+    const rec = (claudeId: string, r: typeof first, ts: number) => recordCompare({ claudeId, ts, file: r.file, branch: r.branch, head: r.head, worktree: r.root }, history);
+    const now = Date.now();
+    await rec('a', first, now - 3000); await rec('old', second, now - 2000); await rec('a', second, now - 1000); await rec('other', second, now);
+    await rec('a', second, now - 15 * 86_400_000);
+    expect((await comparesOf(['a', 'old'], history)).map(r => r.head)).toEqual([second.head, second.head]);
+    expect(existsSync(first.file)).toBe(true);
+    await cleanCompares(14, [folder]);
+    expect((await readHistory(history)).length).toBe(4);
   });
 });
