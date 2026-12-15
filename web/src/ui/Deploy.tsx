@@ -191,7 +191,7 @@ export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: ()
                   <span className="compact-title">{p.title}</span>
                   <PRSize p={p} prs={prs} />
                   <CIMark p={p} />
-                  {p.state !== 'merged' && p.state !== 'closed' && p.conflicts && <span className="conflicts-mark" title={t('preflight.conflicts.yes')}>⚠</span>}
+                  {p.state !== 'merged' && p.state !== 'closed' && p.conflicts && <span className="conflicts-mark" title={t('preflight.conflicts.yes')}>✗</span>}
                   {p.state !== 'merged' && p.state !== 'closed' && ledgerPending(p.ledger) && <Ledger l={p.ledger!} counts />}
                 </div>
               );
