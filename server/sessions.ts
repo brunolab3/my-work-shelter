@@ -11,7 +11,7 @@ import { SELF_GATED } from './mcpServers.ts';
 import { prMergeOf } from '../shared/preflight.ts';
 import { reviewPostOf } from '../shared/reviews.ts';
 import { COMPACT_URGE, handoffDue } from '../shared/compact.ts';
-import { handMadeWorktree, newWorktreeOf, taskWorktreeIn, worktreeTask, ghCreateOf, githubRepoOf, isOriginalRepo, ORIGINAL_REPO } from '../shared/tasks.ts';
+import { newWorktreeOf, ghCreateOf, githubRepoOf, isOriginalRepo, ORIGINAL_REPO } from '../shared/tasks.ts';
 import { gh } from './git.ts';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
@@ -338,9 +338,9 @@ export class Sessions extends EventEmitter {
       allowDangerouslySkipPermissions: x.r.permissionMode === 'bypassPermissions' ? true : undefined,
       resume: resume,
       extraArgs: o.worktree && !resume ? { worktree: typeof o.worktree === 'string' ? o.worktree : worktreeName(x.r.title) } : {},
-      // el habitante puede entrar en un worktree a media conversación (lo crea él, EnterWorktree o hace cd a uno): la
-      // conversación pasa a ser de ese worktree (sus rutas relativas, su holograma, compare_changes y los mensajes de su
-      // tarea) y se retoma ahí: si no, al relanzarla (tras interrumpirla o reiniciar el juego) volvería a la copia principal
+      // a dweller can move into an existing worktree mid-conversation (cd to one; creating one is denied below): the
+      // conversation then belongs to that worktree (its relative paths, hologram, compare_changes and task messages) and is
+      // resumed there; otherwise relaunching it (after an interrupt or a game restart) would return it to the main copy
       hooks: {
         CwdChanged: [{ hooks: [async (h: any) => { const w = worktreeRoot(h.new_cwd); if (w && (w !== x.r.worktree || w !== x.r.cwd)) { x.r.worktree = w; x.r.cwd = w; this.play(x); } return {}; }] }],
         // `gh pr merge` is denied: merging a PR into its base is the Overseer's, in GitHub. `git merge` is never gated. A hook,
@@ -350,17 +350,14 @@ export class Sessions extends EventEmitter {
           // posting on a PR (a review, a comment, a reply) always asks the Overseer first, from any conversation: the Review
           // room's dwellers draft reviews, never publish them on their own
           { matcher: 'Bash', hooks: [async (h: any) => this.reviewGate(x, String(h?.tool_input?.command ?? ''))] },
-          // worktrees come from send_to_room with a task key: `git worktree add` from a main copy is denied. One task,
-          // one worktree: creating another for a task that already has one is denied, with the path of the one it has
-          { matcher: 'Bash', hooks: [async (h: any) => {
-            const cmd = String(h?.tool_input?.command ?? '');
-            if (handMadeWorktree(cmd, x.r.worktree)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.worktreeViaTask') } };
-            const w = newWorktreeOf(cmd);
-            return w ? this.oneWorktree(x, w.cwd, path.basename(w.path ?? ''), w.branch) : {};
-          }] },
+          // a session never creates a worktree of its own (`git worktree add` in any form, EnterWorktree, a subagent's
+          // worktree isolation): it works in the one it is in, or the task's, on a new branch. The game's own creation
+          // (send_to_room with a task key, the job dialog, dispatched parts, organize: createWorktree, git.ts) is untouched
+          { matcher: 'Bash', hooks: [async (h: any) => newWorktreeOf(String(h?.tool_input?.command ?? '')) ? this.noOwnWorktree() : {}] },
           // nobody reads pull requests or issues in the original repo (README): opening one there asks the user first
           { matcher: 'Bash', hooks: [async (h: any) => this.originalRepoGate(x, String(h?.tool_input?.command ?? ''))] },
-          { matcher: 'EnterWorktree', hooks: [async (h: any) => this.oneWorktree(x, undefined, String(h?.tool_input?.name ?? ''))] },
+          { matcher: 'EnterWorktree', hooks: [async () => this.noOwnWorktree()] },
+          { matcher: 'Agent', hooks: [async (h: any) => h?.tool_input?.isolation === 'worktree' ? this.noOwnWorktree() : {}] },
         ],
       },
       systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
@@ -372,14 +369,8 @@ export class Sessions extends EventEmitter {
     };
   }
 
-  private async oneWorktree(x: Session, dir: string | undefined, name: string, branch?: string): Promise<Record<string, unknown>> {
-    const task = worktreeTask({ path: name, branch });
-    if (!task) return {};
-    const cwd = path.resolve(x.r.worktree ?? x.r.cwd, dir ?? '.');
-    const list = await new Promise<string>(ok => execFile('git', ['-C', cwd, 'worktree', 'list', '--porcelain'], { env: gitEnvironment(), timeout: 10_000 }, (e, o) => ok(e ? '' : String(o))));
-    const already = taskWorktreeIn(list, task);
-    if (!already) return {};
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.oneWorktreePerTask', { task: task, path: already.path, branch: already.branch ?? '' }) } };
+  private noOwnWorktree(): Record<string, unknown> {
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.noOwnWorktree') } };
   }
 
   private async originalRepoGate(x: Session, cmd: string): Promise<Record<string, unknown>> {

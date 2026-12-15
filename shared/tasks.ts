@@ -79,12 +79,6 @@ export function worktreePRs<P extends { branch: string; title: string; number: n
   return [...list].sort(byPRNumber);
 }
 
-/** True when a session outside any worktree (a room's main copy) runs `git worktree add`: worktrees come from
- *  send_to_room with a task key, which opens a session in them */
-export function handMadeWorktree(cmd: string, worktree?: string): boolean {
-  return !worktree && !!newWorktreeOf(cmd);
-}
-
 /** The original repo, whose author reads no pull requests or issues (README) */
 export const ORIGINAL_REPO = 'DavidTorrijos/work-shelter-public';
 export const isOriginalRepo = (r: string) => r.trim().toLowerCase() === ORIGINAL_REPO.toLowerCase();
@@ -111,7 +105,8 @@ export function ghCreateOf(cmd: string): { repo?: string } | null {
   return null;
 }
 
-/** Si una orden de Bash crea un worktree (`git worktree add`, también con -C): su ruta y su rama nueva (-b/-B), o null */
+/** If a Bash command creates a worktree (`git worktree add`, also with -C): its path and new branch (-b/-B), or null.
+ *  Sessions are denied any (server/sessions.ts: noOwnWorktree) */
 export function newWorktreeOf(cmd: string): { path?: string; branch?: string; cwd?: string } | null {
   for (const chunk of String(cmd ?? '').split(/&&|\|\||[;|\n]/)) {
     const w = chunk.trim().match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map(x => x.replace(/^["']|["']$/g, '')) ?? [];
@@ -132,12 +127,6 @@ export function newWorktreeOf(cmd: string): { path?: string; branch?: string; cw
     return { path: free[0], branch: branch ?? (free[1] && !/^(HEAD|main|master|origin\/)/.test(free[1]) ? free[1] : undefined), cwd };
   }
   return null;
-}
-
-/** El worktree (no la copia principal) que ya tiene una tarea, leyendo `git worktree list --porcelain` */
-export function taskWorktreeIn(porcelain: string, task: string): { path: string; branch?: string } | undefined {
-  const blocks = porcelain.split('\n\n').map(b => ({ path: /^worktree (.+)$/m.exec(b)?.[1] ?? '', branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] })).filter(w => w.path);
-  return blocks.slice(1).find(w => worktreeTask(w) === taskKey(task));
 }
 
 /** El nombre de una conversación en Remote Control (la app de Claude y claude.ai/code): `repo:TAREA` (la del worktree o,

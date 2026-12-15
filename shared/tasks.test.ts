@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, taskWorktreeIn, handMadeWorktree, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask } from './tasks';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask } from './tasks';
 
 describe('tareas y su color', () => {
   it('la tarea sale de la rama, del título o del nombre del worktree (que manda aunque se cambie de rama dentro)', () => {
@@ -148,18 +144,10 @@ describe('newWorktreeOf', () => {
     expect(newWorktreeOf('git worktree add .claude/worktrees/abc-12-x -b feature/ABC-12-x main')).toEqual({ path: '.claude/worktrees/abc-12-x', branch: 'feature/ABC-12-x', cwd: undefined });
     expect(newWorktreeOf('cd repo && git -C ../api worktree add ../wt/ABC-3 ABC-3-otra')).toEqual({ path: '../wt/ABC-3', branch: 'ABC-3-otra', cwd: '../api' });
     expect(newWorktreeOf('git worktree add ../wt main')?.branch).toBeUndefined();
+    expect(newWorktreeOf('git -c core.x=1 worktree add -q ../wt')).toMatchObject({ path: '../wt' });
     expect(newWorktreeOf('git worktree list')).toBeNull();
+    expect(newWorktreeOf('git switch -c ABC-3-otra')).toBeNull();
     expect(newWorktreeOf('echo "git worktree add x"')).toBeNull();
-  });
-});
-
-describe('handMadeWorktree', () => {
-  it('only from a main copy (no worktree) and only for git worktree add', () => {
-    expect(handMadeWorktree('git worktree add ../wt/ABC-3 -b ABC-3-x')).toBe(true);
-    expect(handMadeWorktree('git -C ../api worktree add ../wt main', undefined)).toBe(true);
-    expect(handMadeWorktree('git worktree add ../wt/ABC-3 -b ABC-3-x', '/r/.claude/worktrees/abc-3')).toBe(false);
-    expect(handMadeWorktree('git worktree remove ../wt')).toBe(false);
-    expect(handMadeWorktree('git worktree list')).toBe(false);
   });
 });
 
@@ -175,25 +163,6 @@ describe('ghCreateOf and githubRepoOf', () => {
     expect(githubRepoOf('https://github.com/DavidTorrijos/work-shelter-public.git')).toBe(ORIGINAL_REPO);
     expect(githubRepoOf('git@github.com:a/b.git')).toBe('a/b');
     expect(githubRepoOf('https://gitlab.example/a/b')).toBeUndefined();
-  });
-});
-
-describe('taskWorktreeIn', () => {
-  it('con git de verdad: el worktree de la tarea (por su nombre o su rama), nunca la copia principal', () => {
-    const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'un-worktree-')));
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'P', GIT_AUTHOR_EMAIL: 'p@refugio.example', GIT_COMMITTER_NAME: 'P', GIT_COMMITTER_EMAIL: 'p@refugio.example' };
-    const g = (...a: string[]) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', env });
-    g('init', '-q', '-b', 'ABC-1-en-la-principal'); writeFileSync(path.join(d, 'a'), 'a'); g('add', '.'); g('commit', '-qm', 'a');
-    g('worktree', 'add', '-q', '-b', 'feature/ABC-2-x', path.join(d, '.claude', 'worktrees', 'other'));
-    g('worktree', 'add', '-q', '-b', 'suelta', path.join(d, '.claude', 'worktrees', 'shelter-abc-3'));
-    g('worktree', 'add', '-q', '-b', 'worktree-shelter-holo-front-edge--a1b2', path.join(d, '.claude', 'worktrees', 'shelter-holo-front-edge--a1b2'));
-    const list = g('worktree', 'list', '--porcelain');
-    expect(taskWorktreeIn(list, 'abc-2')).toEqual({ path: path.join(d, '.claude', 'worktrees', 'other'), branch: 'feature/ABC-2-x' });
-    expect(taskWorktreeIn(list, 'ABC-3')?.branch).toBe('suelta');
-    expect(taskWorktreeIn(list, 'ABC-1')).toBeUndefined();
-    expect(taskWorktreeIn(list, 'ABC-9')).toBeUndefined();
-    expect(taskWorktreeIn(list, 'holo-front-edge')?.branch).toBe('worktree-shelter-holo-front-edge--a1b2');
-    expect(taskWorktreeIn(list, 'holo-front')).toBeUndefined();
   });
 });
 
