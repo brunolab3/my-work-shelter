@@ -51,7 +51,7 @@ const ALLOWED: [string, RegExp, string][] = [
   ['{server/game.ts,shared/catalog.ts,web/src/world/shootingGallery.ts,web/src/ui/Activities.tsx,web/src/ui/Vault.tsx}', /./, 'economy and shooting gallery'],
   // ids that are data: saved, and some typed by the Overseer or read by every dweller
   ['**', /^(cabeza|cara|pelo|cejas|barba|gafas|sombrero|espalda|piernas|brazos|complemento|piel|torso|especie|luz|pieza)\d*(\.|:|$)/i, 'look slots, colour slots and pieces: saved look ids'],
-  ['{shared/appearance.ts,web/src/ui/FittingRoom.tsx,web/src/world/figure/**}', /^(colores|piezas|aparato-probador)$/, 'the fitting room tabs, named after the look fields'],
+  ['{shared/appearance.ts,web/src/ui/FittingRoom.tsx,web/src/ui-core/portraits.ts,web/src/world/figure/**}', /^(colores|piezas|aparato-probador)$/, 'the fitting room tabs, named after the look fields'],
   ['**', /^(cultivos|cultivo|cosecha|tiro|ballesta|arma|armas|pieza|rareza|nueva|quien|inventario)$/, 'economy: crops, shooting gallery and pieces (jugador)'],
   ['shared/texts/panels.ts', /^panels\.(withArma|nCosechaToTheBackpack|bedNNowCultivo|valorScrapEach|enterBuyPrecioYouHave)$/, 'economy texts'],
   // what crosses a restart without reload
@@ -62,7 +62,7 @@ const ALLOWED: [string, RegExp, string][] = [
   ['web/src/ui/Browsers.tsx', /^persist:navegador$/, 'the in-game browsers\' session partition: renaming it logs every site out'],
   ['{server/terminalHost.ts,server/terminals.ts,server/surface.ts}', /^(hola|filas|bufer|fuera|terminales|salvoFuera|datos|peticion|texto|entrada|empujar|enganchar|tamano|modos|primerPlano|servidor|cerrarTodas)$/, 'terminal host socket messages: the host outlives a restart'],
   ['shared/protocol.ts', /^hola$/, 'LEGACY_WIRE: what a tab from before the English message names sends'],
-  ['{web/src/ui/Panels.tsx}', /^(ambiente|musica|teclado)$/, 'saved audio bus names (web/src/audio/sound.ts settings)'],
+  ['{web/src/ui/Panels.tsx,web/src/ui-core/audio.ts}', /^(ambiente|musica|teclado)$/, 'saved audio bus names (web/src/ui-core/audio.ts settings)'],
   ['web/src/world/dweller.ts', /^Sentado_\w+$/, 'animation clips of the character assets'],
   // audio and third-party assets: their names are file names
   ['web/src/audio/**', /./, 'sound names are asset file names; saved audio settings keys'],
