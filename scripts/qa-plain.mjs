@@ -23,6 +23,10 @@ const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vau
 // two git repos as the shelter's repos root: they become the «Rooms» section's rooms (the default rooms are special ones)
 const REPOS = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-repos-'));
 for (const n of ['qa-alpha', 'qa-beta']) { mkdirSync(path.join(REPOS, n)); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(REPOS, n) }); }
+// and a task's worktree of qa-alpha where tasks keep theirs: its copy panel is that task's room tab
+const COPY = path.join(REPOS, 'qa-alpha', '.claude', 'worktrees', 'QA-1');
+const git = (...a) => execFileSync('git', ['-c', 'user.name=qa', '-c', 'user.email=qa@example.com', ...a], { cwd: path.join(REPOS, 'qa-alpha') });
+git('commit', '-q', '--allow-empty', '-m', 'qa'); git('worktree', 'add', '-q', '-b', 'QA-1-copy', COPY);
 const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'intercom', 'worklog'];
 const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
 // a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
@@ -124,6 +128,20 @@ try {
       const ok = await pg.waitForSelector(id('plain-panel-' + p), { state: 'visible', timeout: 10000 }).then(() => true, () => false);
       check(ok, `panel ${p} mounts` + (tab ? '' : ' (no plain-paneltab-' + p + ')'));
       await pg.screenshot({ path: `${dir}/plain-${p}.png` });
+    }
+  }
+  // the repo room's menu (open in, plans folder, link, hide, remove…) and, on a task, its copy's (terminal, discard)
+  if (await pg.$(id('plain-room-qa-alpha'))) {
+    await pg.click(id('plain-room-qa-alpha')); await pg.click(id('plain-paneltab-room')); await sleep(300);
+    const menu = await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(x => x.textContent(), () => '');
+    check(['Open in Finder', 'Hide the room'].every(x => menu.includes(x)), 'the repo room\'s tab is its room menu (Open in Finder, Hide the room)');
+    const task = await pg.$(`${id('plain-sidebar')} .plain-task`);
+    check(!!task, 'the worktree of qa-alpha is a task in the sidebar');
+    if (task) {
+      await task.click(); await pg.click(id('plain-paneltab-room')).catch(() => {});
+      const copy = await pg.waitForFunction(s => { const d = document.querySelector(s); return d?.textContent?.includes('Discard the copy') && d.textContent; }, `${id('plain-panel-room')} .device`, { timeout: 10000 }).then(h => h.jsonValue(), () => '');
+      check(!!copy && copy.includes('QA-1-copy') && copy.includes('Open a terminal inside'), 'on a task, the room tab is its copy\'s panel (branch, terminal, discard)');
+      await pg.screenshot({ path: `${dir}/plain-copy.png` });
     }
   }
   const current = () => pg.$$eval(`[data-testid^="plain-room-"][aria-current="page"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));

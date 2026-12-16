@@ -88,7 +88,7 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
         <span className="plain-dim">{task ? `${task.key} · ${task.branch}` : t('plain.mainCopy')}</span>
       </header>
       <div className="plain-tabs" role="tablist">
-        {tabs.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? room.name : t(`plain.panel.${p}`)}</button>)}
+        {tabs.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? (task ? `◇ ${task.key}` : room.name) : t(`plain.panel.${p}`)}</button>)}
       </div>
       {tabs.map(p => <Slot key={p} name={p} Panel={p === 'room' ? Board : panels[p]} shown={shown === p} props={props} />)}
     </main>
