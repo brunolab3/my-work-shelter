@@ -349,7 +349,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     const listen = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.data?.shelter !== 'reviewPage') return;
       const { type, id, value } = e.data;
-      client.action<{ send?: { sessionId: string; text: string } }>('reviewPage.act', { path, type: String(type), id: typeof id === 'string' ? id : undefined, value: type === 'answer' ? String(value ?? '').slice(0, 4000) : value === true })
+      client.action<{ send?: { sessionId: string; text: string } }>('reviews.page.act', { path, type: String(type), id: typeof id === 'string' ? id : undefined, value: type === 'answer' ? String(value ?? '').slice(0, 4000) : value === true })
         .then(r => { if (r?.send) { client.send({ t: 'send', sessionId: r.send.sessionId, text: r.send.text }); SFX.shortSuccess(); } else SFX.click(); })
         .catch(err => { SFX.notAllowed(); addNotice('error', String((err as Error)?.message ?? err)); setRound(x => x + 1); });
     };
