@@ -20,7 +20,8 @@ import { Explorer } from '../ui/files/Explorer';
 import { openFiles, filesWindow } from '../ui/files/window';
 import { WorkLog } from '../ui/WorkLog';
 import { registerPanel, type PanelProps } from './slots';
-import { showPanel } from './view';
+import { view, go, showPanel, currentRoom } from './view';
+import { hasSidebar } from './model';
 import { useTalkersOfRoom } from './world';
 import '../ui/styles.css';
 import './panels.css';
@@ -109,15 +110,22 @@ registerPanel('files', Files);
 registerPanel('worklog', Log);
 
 // What opens elsewhere (the git window's Files or «Pull requests», «Review») shows its panel, the Review board in its tab
-// instead of over the page; the intercom, terminals and pages are floating windows (plain-windows), so they need no tab
-let was = { git: false, prs: false, files: false, review: false };
+// instead of over the page; the intercom, terminals and pages are floating windows (plain-windows), so they need no tab.
+// With no room in front (Board, Deploy), as the game's G there, they show in the Git room (Work)
+const front = (panel: 'git' | 'prs' | 'files') => {
+  const v = view.get();
+  if (!hasSidebar(v.section) || !currentRoom(v)) go('git', 'work');
+  showPanel(panel);
+};
+// (each open, also of one already open, as G, raises its window's z)
+let was = { git: 0, files: 0 };
 const follow = () => {
   const g = windowGit.get(), f = filesWindow.get();
-  const now = { git: g.open && !g.minimized, prs: !!g.prs, files: f.isOpen && !f.minimized, review: juego.get().panel === 'review' };
-  if (now.prs) { closePRs(); showPanel('prs'); }
-  else if (now.git && !was.git) showPanel('git');
-  else if (now.files && !was.files) showPanel('files');
-  else if (now.review) { juego.set({ panel: null, panelData: null }); showPanel('review'); }
+  const now = { git: g.open && !g.minimized ? g.z : 0, files: f.isOpen && !f.minimized ? f.z : 0 };
+  if (g.prs) { closePRs(); front('prs'); }
+  else if (now.git && now.git !== was.git) front('git');
+  else if (now.files && now.files !== was.files) front('files');
+  else if (juego.get().panel === 'review') { juego.set({ panel: null, panelData: null }); showPanel('review'); }
   was = now;
 };
 for (const s of [windowGit, filesWindow, juego] as { subscribe: (f: () => void) => unknown }[]) s.subscribe(follow);

@@ -3,7 +3,7 @@
 // minimised and restored from its NAV chip, an intercom (a stand-in dweller) maximised and back, its COM chip
 // (plain-com-<room>) and ⌘B into the bar; the windows open below the room's panel tabs, and ⌘K opens the plain
 // switcher from inside a terminal and the intercom. Then the app window's ties (Electron's window functions, presence),
-// a notice, the pre-flight box, the Esc menu (Game View, no sound options) and a room board's Esc (the Bridge's).
+// a notice, the pre-flight box, the Esc menu (Game View, no frame-rate option) and a room board's Esc (the Bridge's).
 // Usage: node scripts/qa-plain-windows.mjs [url] [screenshots-folder]   (server running; SHELTER_DATOS for the token)
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -105,7 +105,7 @@ check(await entry('Game View').count() === 1 && await entry('Plain View').count(
 check(await menu.locator('li', { hasText: 'Restart the game' }).count() === 1, 'it has «Restart the game»');
 await shot('menu');
 await menu.locator('li', { hasText: 'Options' }).first().click(); await wait(300);
-check(await menu.locator('li', { hasText: 'Messages loaded per conversation' }).count() === 1 && await menu.locator('li', { hasText: 'Master volume' }).count() === 0, 'Options has no sound rows');
+check(await menu.locator('li', { hasText: 'Messages loaded per conversation' }).count() === 1 && await menu.locator('li', { hasText: 'Master volume' }).count() === 1 && await menu.locator('li', { hasText: 'Frame rate' }).count() === 0, 'Options keeps the sound rows, without the frame rate');
 await pg.keyboard.press('Escape'); await wait(200);
 check(await entry('Game View').count() === 1, 'Esc goes back to the menu');
 await pg.keyboard.press('Escape'); await wait(200);

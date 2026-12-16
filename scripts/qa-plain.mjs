@@ -4,6 +4,7 @@
 // module loads Three.js (the detector is checked against the game page first, which must load it). Test ids (the shell's
 // contract): plain-board, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in
 // front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
+// Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // Own server in an empty test shelter with two empty git repos as its repos root, no Claude sessions. Needs the built
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
@@ -141,6 +142,41 @@ try {
   await pg.screenshot({ path: `${dir}/plain-logbook.png` });
   await pg.keyboard.press('Escape'); await sleep(300);
   check(!(await logbook.count()), 'Esc closes the logbook');
+  // the Esc menu and the game's single keys (from the Board: a room's board tab in front takes every key)
+  await pg.click(id('plain-tab-board')); await sleep(300);
+  await pg.evaluate(() => window.__game.set({ talkingWith: null })); await sleep(200);   // the intercom the panel walk left open takes Esc first
+  const device = pg.locator(`${id('plain-window-panels')} .device`);
+  const deviceText = async () => (await device.count()) ? (await device.first().textContent()) ?? '' : '';
+  await pg.keyboard.press('Escape'); await sleep(300);
+  const menuText = await deviceText();
+  const items = ['Options', 'Keyboard shortcuts', 'Reload the view', 'Game View', 'Restart the game', 'Leave the shelter'];
+  check(menuText.includes('OVERSEER MENU') && items.every(x => menuText.includes(x)), 'Esc opens the menu; missing: ' + (items.filter(x => !menuText.includes(x)).join(', ') || 'none'));
+  await device.locator('li', { hasText: 'Options' }).first().evaluate(el => el.click());   // the panel walk's terminal window may cover it
+  await sleep(300);
+  const options = await deviceText();
+  check(options.includes('Master volume') && options.includes('Language') && !options.includes('Frame rate'), 'Options keeps sound and language, without the frame rate');
+  await pg.keyboard.press('Escape'); await sleep(200);
+  await device.locator('li', { hasText: 'Leave the shelter' }).first().evaluate(el => el.click()); await sleep(300);
+  check((await deviceText()).includes('MAIN HATCH') && (await deviceText()).includes('Stay'), '«Leave the shelter» opens the hatch');
+  await pg.keyboard.press('Escape'); await sleep(200);
+  check((await deviceText()).includes('OVERSEER MENU'), 'Esc on the hatch goes back to the menu');
+  await pg.keyboard.press('Escape'); await sleep(200);
+  check(await device.count() === 0, 'Esc again closes it');
+  for (const [key, label] of [['F1', 'OVERSEER\'S MANUAL'], ['m', 'MAP'], ['Tab', 'HAPPENING NOW']]) {
+    await pg.keyboard.press(key); await sleep(300);
+    check((await deviceText()).toUpperCase().includes(label), `${key} opens its panel (${label})`);
+    await pg.keyboard.press('Escape'); await sleep(200);
+    if (await device.count()) await pg.keyboard.press('Escape');
+  }
+  for (const [key, room] of [['n', 'comms'], ['c', 'calendar'], ['l', 'logistics']]) {
+    await pg.click(id('plain-tab-board')); await sleep(200);
+    await pg.keyboard.press(key); await sleep(400);
+    check((await current()).includes(room), `${key} goes to ${room}`);
+  }
+  await pg.click(id('plain-tab-board')); await sleep(200);
+  await pg.keyboard.press('g'); await sleep(600);
+  check(await pg.isVisible(id('plain-panel-git')) && (await current()).includes('git'), 'g from the Board shows the git client in the Git room');
+  check(await pg.evaluate(() => typeof window.__exitShelter === 'function' && typeof window.__surface === 'function'), 'closing the window and the panic key have their hooks (__exitShelter, __surface)');
   await sleep(1000);
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');

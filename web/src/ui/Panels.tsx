@@ -51,8 +51,9 @@ export const busy = (hs: DwellerSummary[]) => hs.filter(h => h.state in URGENCY)
 /** The stored view (action `view.set`, server/main.ts) and its page: the game at `/`, the plain client at /plain.html */
 export const switchView = (to: 'game' | 'plain') => client.action('view.set', { value: to }).catch(() => {}).finally(() => location.assign(to === 'plain' ? '/plain.html' : '/'));
 
-// plain: the plain client (web/src/plain/), without the 3D world: no inventory (I) or Body Shop (P) keys, no sound or
-// frame-rate options, and its menu goes back to the game instead of to the plain view
+// plain: the plain client (web/src/plain/), without the 3D world: no inventory (I) or Body Shop (P) keys, no frame-rate
+// option (its sound settings stay, shared with the game, though it plays none), and its menu goes back to the game
+// instead of to the plain view
 export function Panels({ plain = false }: { plain?: boolean }) {
   const panel = juego.use(e => e.panel);
   // teclas globales (solo con el refugio a la vista: sin diálogo ni aparato abierto)
@@ -410,13 +411,10 @@ function GameOptions({ plain }: { plain: boolean }) {
   const rows: Row[] = [
     // cambiar de idioma recarga la vista: los carteles de las salas se pintan al montarlas
     { lbl: t('menu.language') + (language() === 'es' ? ' · Language' : ''), values: LANGUAGES.map(x => x.text), current: Math.max(0, LANGUAGES.findIndex(x => x.value === language())), set: k => { const v = LANGUAGES[k].value; if (v === language()) return; setLanguage(v); client.action('language', { language: v }).catch(() => {}).finally(reloadView); } },
-    // the plain client has no sound and no 3D frames
-    ...(plain ? [] : [
-      vol('master'), vol('ambiente'), vol('musica'), vol('sfx'), vol('ui'), vol('voces'), vol('teclado'),
-      { lbl: t('menu.mute'), values: [t('menu.no'), t('menu.yes')], current: au.silence ? 1 : 0, set: (k: number) => { sound.save({ silence: k === 1 }); refresh(x => x + 1); } },
-      // fotogramas por segundo del refugio: en automático, menos cuando nada se mueve (gasta bastante menos CPU)
-      { lbl: t('menu.frameRate'), values: [t('menu.frameRateAuto'), '60 fps', '30 fps'], current: FRAME_RATES.indexOf(frameRate()), set: (k: number) => { setFrameRate(FRAME_RATES[k]); refresh(x => x + 1); SFX.tick(); } },
-    ]),
+    vol('master'), vol('ambiente'), vol('musica'), vol('sfx'), vol('ui'), vol('voces'), vol('teclado'),
+    { lbl: t('menu.mute'), values: [t('menu.no'), t('menu.yes')], current: au.silence ? 1 : 0, set: (k: number) => { sound.save({ silence: k === 1 }); refresh(x => x + 1); } },
+    // the shelter's frames per second: on auto, fewer when nothing moves (much less CPU); the plain client has no 3D frames
+    ...(plain ? [] : [{ lbl: t('menu.frameRate'), values: [t('menu.frameRateAuto'), '60 fps', '30 fps'], current: FRAME_RATES.indexOf(frameRate()), set: (k: number) => { setFrameRate(FRAME_RATES[k]); refresh(x => x + 1); SFX.tick(); } }]),
     // the latest messages an intercom opens a conversation with; older ones load when scrolling up (shared/logPages.ts)
     { lbl: t('menu.logPageSize'), values: LOG_PAGE_SIZES.map(String), current: Math.max(0, LOG_PAGE_SIZES.indexOf(logPageSize())), set: k => { setLogPageSize(LOG_PAGE_SIZES[k]); refresh(x => x + 1); SFX.tick(); } },
     { lbl: t('menu.dictationLanguage'), values: DICTATION_LANGUAGES.map(x => x.text), current: Math.max(0, DICTATION_LANGUAGES.findIndex(x => x.value === dictationLanguage())), set: k => { setLanguageDictation(DICTATION_LANGUAGES[k].value); refresh(x => x + 1); SFX.tick(); } },
