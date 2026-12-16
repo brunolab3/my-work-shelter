@@ -14,5 +14,6 @@ import { DWELLERS } from './texts/dwellers.ts';
 import { VERIFICATION } from './texts/verification.ts';
 import { REVIEWS } from './texts/reviews.ts';
 import { WORK_LOG } from './texts/workLog.ts';
+import { PLAIN } from './texts/plain.ts';
 
-export const TEXTS: Record<string, LocalizedText> = { ...MENU, ...WORLD, ...PANELS, ...WINDOWS, ...PROMPTS, ...SERVER, ...TOOLS, ...INTEGRATIONS, ...PREFLIGHT, ...MEETING, ...DWELLERS, ...VERIFICATION, ...REVIEWS, ...WORK_LOG };
+export const TEXTS: Record<string, LocalizedText> = { ...MENU, ...WORLD, ...PANELS, ...WINDOWS, ...PROMPTS, ...SERVER, ...TOOLS, ...INTEGRATIONS, ...PREFLIGHT, ...MEETING, ...DWELLERS, ...VERIFICATION, ...REVIEWS, ...WORK_LOG, ...PLAIN };
