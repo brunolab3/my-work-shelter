@@ -15,11 +15,13 @@ import { Stage } from './panels';
 export interface BoardProps { roomId: string }
 const noop = () => {};
 
-/** A room's device as the world opens it (its panel, with the room in panelData) */
+/** A room's device as the world opens it (its panel, with the room in panelData); mounted once panelData has this room,
+ *  so it doesn't start on the room shown before (the Bridge's room panel kept the Calendar's) */
 function device(panel: Panel): ComponentType<BoardProps> {
   return function Device({ roomId }) {
+    const ready = juego.use(e => e.panelData?.roomId === roomId);
     useEffect(() => { juego.set({ panelData: { roomId, since: 'plain' } }); }, [roomId]);
-    return <Stage><RoomPanels panel={panel} /><PreflightPopover /></Stage>;
+    return <Stage>{ready && <RoomPanels panel={panel} />}<PreflightPopover /></Stage>;
   };
 }
 
