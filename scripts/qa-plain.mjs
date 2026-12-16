@@ -1,8 +1,9 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
 // opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
-// panel mounts, ⌘K switches rooms, and no request or module loads Three.js (the detector is checked against the game
-// page first, which must load it). Test ids (the shell's contract): plain-board, plain-tab-<section>, plain-sidebar,
-// plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
+// panel mounts, ⌘K switches rooms, Planning has trophies and the career ladder, R opens the logbook, and no request or
+// module loads Three.js (the detector is checked against the game page first, which must load it). Test ids (the shell's
+// contract): plain-board, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in
+// front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
 // Own server in an empty test shelter with two empty git repos as its repos root, no Claude sessions. Needs the built
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
@@ -113,12 +114,33 @@ try {
   // the Deploy tab is the game's deployment board
   await pg.click(id('plain-tab-deploy')); await sleep(500);
   check(await pg.waitForSelector(`${id('plain-deploy')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Deploy shows the game\'s deployment board');
-  // Planning opens on the game's Planning console (Jira board, Sync update, trophies…)
+  // Planning opens on the game's Planning console (Jira board, Sync update, trophies…); the intercom and terminals the
+  // panels opened are put away first, as they float over the devices
+  await pg.evaluate(() => { window.__game.set({ talkingWith: null }); window.__windows.terminals.set(e => ({ list: e.list.map(x => ({ ...x, minimized: true })) })); });
   await pg.click(id('plain-tab-planning')); await sleep(300);
   if (await pg.$(id('plain-room-logistics'))) {
     await pg.click(id('plain-room-logistics')); await sleep(500);
     check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Planning opens on its console');
+    // its menu: Sync update, trophies and the career ladder (Linear and the commander only with Linear or a dweller)
+    const console_ = pg.locator(`${id('plain-panel-room')} .options-console`);
+    const items = ['Sync update: what was done for each task', '🏆 Trophies and career', 'Verify my career ladder', 'Draft my career ladder'];
+    const missing = [];
+    for (const x of items) if (!(await console_.getByText(x, { exact: true }).count())) missing.push(x);
+    check(!missing.length, 'Planning\'s menu has Sync update, trophies and the ladder; missing: ' + (missing.join(', ') || 'none'));
+    await console_.getByText(items[1], { exact: true }).click().catch(() => {});
+    check(await pg.locator(id('plain-panel-room')).locator('.console-label', { hasText: 'TROPHIES AND CAREER' }).waitFor({ timeout: 5000 }).then(() => true, () => false), 'Trophies opens the game\'s trophies and career');
+    await pg.screenshot({ path: `${dir}/plain-trophies.png` });
+    await pg.keyboard.press('Escape'); await sleep(300);
+    check(await console_.isVisible(), 'Esc on the trophies goes back to Planning\'s menu');
   }
+  // R: the full logbook (the game's key, with no intercom or device in front: the Board has none)
+  await pg.click(id('plain-tab-board')); await sleep(300);
+  await pg.keyboard.press('r');
+  const logbook = pg.locator(id('plain-window-panels')).locator('.console-label').getByText('LOGBOOK', { exact: true });
+  check(await logbook.waitFor({ timeout: 5000 }).then(() => true, () => false), 'R opens the full logbook');
+  await pg.screenshot({ path: `${dir}/plain-logbook.png` });
+  await pg.keyboard.press('Escape'); await sleep(300);
+  check(!(await logbook.count()), 'Esc closes the logbook');
   await sleep(1000);
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
