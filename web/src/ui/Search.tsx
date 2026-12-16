@@ -47,14 +47,18 @@ function closeSearch(backOnFocus = true) {
   before = null;
 }
 const isCmdK = (e: KeyboardEvent) => (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK';
-// en captura: antes que las terminales y los intercomunicadores (⌘K es del refugio en todas partes)
+// a page with a ⌘K of its own (the plain client's switcher) takes it instead of the finder
+let ownCmdK: (() => void) | null = null;
+export const takeCmdK = (f: () => void) => { ownCmdK = f; };
+const toggleSearch = () => { if (ownCmdK) ownCmdK(); else if (search.get().open) closeSearch(); else openSearch(); };
+// in capture: before the terminals and the intercoms (⌘K is the shelter's everywhere)
 addEventListener('keydown', e => {
   if (!isCmdK(e)) return;
   e.preventDefault(); e.stopPropagation();
-  if (search.get().open) closeSearch(); else openSearch();
+  toggleSearch();
 }, true);
-// con el foco en un navegador (<webview>) las teclas no llegan a la página: Electron manda ⌘K aquí
-(window as any).__searchShortcut = () => { if (search.get().open) closeSearch(); else openSearch(); };
+// with the focus in a browser (<webview>) keys don't reach the page: Electron sends ⌘K here
+(window as any).__searchShortcut = toggleSearch;
 
 // ---------------------------------------------------------------- lo que se puede hacer
 // antes de una acción del refugio, se despeja la vista (aparato abierto o intercomunicador delante)

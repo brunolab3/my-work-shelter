@@ -1,7 +1,8 @@
 // QA of the game's Hud and windows in the plain client (web/src/plain/windows.tsx), with Playwright and no Claude
 // sessions: the Hud in the top bar (plain-hud) and its compaction, a terminal minimised to the bar, the «Página» window
 // minimised and restored from its NAV chip, an intercom (a stand-in dweller) maximised and back, its COM chip
-// (plain-com-<room>) and ⌘B into the bar.
+// (plain-com-<room>) and ⌘B into the bar; the windows open below the room's panel tabs, and ⌘K opens the plain
+// switcher from inside a terminal and the intercom.
 // Usage: node scripts/qa-plain-windows.mjs [url] [screenshots-folder]   (server running; SHELTER_DATOS for the token)
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -29,14 +30,30 @@ await pg.setViewportSize({ width: 1600, height: 1000 }); await wait(400);
 await shot('hud');
 
 const room = await pg.evaluate(() => { const r = window.__live.get().state.rooms.find(x => x.folder ?? x.path); return { id: r.id, name: r.name, folder: r.folder ?? r.path }; });
+// a room in front, so its panel tabs are on the page
+const section = await pg.evaluate(() => [...document.querySelectorAll('[data-testid^=plain-tab-]')].map(x => x.dataset.testid.slice(10)));
+for (const s of section) { await pg.click(`[data-testid=plain-tab-${s}]`); await wait(200); if (await pg.locator('[data-testid^=plain-room-]').count()) break; }
+await pg.locator('[data-testid^=plain-room-]').first().click(); await wait(300);
+const tabsBottom = await pg.evaluate(() => document.querySelector('.plain-tabs')?.getBoundingClientRect().bottom ?? 0);
+check(tabsBottom > 0, 'a room\'s panel tabs are on the page');
+const top = sel => pg.evaluate(sel => document.querySelector(sel)?.getBoundingClientRect().top ?? -1, sel);
+const switcherFrom = async (where, focus) => {
+  await focus(); await pg.keyboard.press('Meta+k'); await wait(300);
+  check(await pg.locator('[data-testid=plain-switcher]').count() === 1, `⌘K from ${where} opens the plain switcher`);
+  check(await pg.locator('.search-backdrop').count() === 0, `and not the game's finder`);
+  await pg.keyboard.press('Escape'); await wait(200);
+};
 await pg.evaluate(r => window.__windows.openTerminalIn('sala:' + r.id, r.id, r.name, r.folder), room); await wait(1500);
 check(await pg.locator('[data-testid=plain-window-terminals] .window-terminal').count() === 1, 'a terminal window opens');
-await pg.keyboard.press('Meta+m'); await wait(400);
+check(await top('.window-terminal') >= tabsBottom, 'below the panel tabs');
+await switcherFrom('a terminal', () => pg.locator('.window-terminal .xterm-helper-textarea').first().focus());
+await pg.locator('.window-terminal .xterm-helper-textarea').first().focus(); await pg.keyboard.press('Meta+m'); await wait(400);
 check((await pg.evaluate(() => window.__windows.terminals.get().list.map(v => v.minimized))).join() === 'true', '⌘M minimises it to the bar');
 check(await pg.locator('[data-testid=plain-bar] .bar-row.term .chip-terminal').count() === 1, 'its TERM chip is on the bar');
 
 await pg.evaluate(() => window.__windows.openPage('about:blank', 'QA page')); await wait(800);
 check(await pg.locator('[data-testid=plain-window-pages] .window-browser').count() === 1, 'the «Página» window opens');
+check(await top('.window-browser') >= tabsBottom, 'below the panel tabs');
 const nav = pg.locator('[data-testid=plain-bar] .bar-row.nav .chip-terminal');
 await nav.click(); await wait(300);
 check((await pg.evaluate(() => window.__windows.browsers.get().list.map(v => v.minimized))).join() === 'true', 'its NAV chip minimises it');
@@ -47,6 +64,8 @@ check((await pg.evaluate(() => window.__windows.browsers.get().list.map(v => v.m
 await pg.evaluate(r => { window.__game.set({ dwellers: [{ id: 'qa-dweller', name: 'QA', nickname: 'QA', type: 'qa', bio: '', room: r.id, nameRoom: r.name, path: r.folder, state: 'idle' }] }); window.__game.set({ talkingWith: 'qa-dweller' }); }, room); await wait(1000);
 const intercom = pg.locator('[data-testid=plain-window-intercom] .console');
 check(await intercom.count() === 1, 'the intercom opens');
+check(await top('.console') >= tabsBottom, 'below the panel tabs');
+await switcherFrom('the intercom', () => intercom.locator('button, [tabindex]').first().focus());
 check(await pg.locator(`[data-testid=plain-com-${room.id}]`).count() === 1, `its COM chip plain-com-${room.id} is on the bar`);
 await shot('windows');
 await intercom.locator('button.console-x', { hasText: '▢' }).click(); await wait(300);

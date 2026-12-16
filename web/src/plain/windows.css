@@ -7,3 +7,8 @@
 .plain-window { display: contents; }
 #ui { --bg: #0a0908; }   /* the game's, which plain.css redefines for the page */
 .plain-switcher-back { z-index: 3; }   /* ⌘K over the windows (#ui is z-index 2) */
+/* below the room's panel tabs (--plain-windows-top, windows.tsx): the intercom, the «Página» window beside it and a
+   centred browser; a terminal opens at 30% of the height, already below */
+#ui .console:not(.maximized) { top: var(--plain-windows-top, 120px); max-height: calc(100vh - var(--plain-windows-top, 120px) - var(--u) * 1.8); }
+#ui .window-browser.beside:not(.maximized) { top: var(--plain-windows-top, 120px); }
+#ui .window-browser:not(.beside, .maximized) { top: max(var(--plain-windows-top, 120px), calc((100vh - (var(--width) - 4px) * 9 / 16 - 34px) / 2)); }
