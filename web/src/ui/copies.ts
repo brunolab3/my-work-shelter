@@ -47,7 +47,7 @@ export function copyCaption(w: { path: string; branch: string; review?: ReviewCo
   return key && title ? taskCaption(key, title) : otherwise;
 }
 
-/** A conversation's state and line as a talker shows it (world/holograms.ts, the plain client's talkers.ts) */
+/** A conversation's state and line as a talker shows it (ui/talkers.ts, world/holograms.ts) */
 export function stateOf(s: SessionSummary | undefined): { state: DwellerState; detail: string } {
   if (!s) return { state: 'idle', detail: '' };
   const m = s.activity?.mode;

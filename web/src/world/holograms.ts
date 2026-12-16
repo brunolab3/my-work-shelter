@@ -20,15 +20,15 @@ import { live } from '../net/client';
 import { scheduledMark, queuedMark, flaggedMark } from './labels';
 import { SFX } from '../audio/sound';
 import { SHOP } from '@shared/catalog';
-import { t, tIs } from '@shared/language';
+import { t } from '@shared/language';
 import type { InfoWorktree, SessionSummary } from '@shared/protocol';
 import { taskColor, hasTaskColor, assignedEpics, NO_TASK_COLOR } from '@shared/tasks';
 import { jiraBoard, knowTasks, taskEpic, verificationMark, versionColors } from '../ui/tasks';
 import type { DwellerState, DwellerSummary } from '../ui/gameState';
 import { idCopy, branchCaption, copyCaption, copyTask, pathWorktree, stateOf } from '../ui/copies';
+import { talkerWorktrees, shownWorktrees, authorOf, sessionIn, copySummary } from '../ui/talkers';
 import { epicOrder, holoSlot } from './copySpot';
 
-const MAX_BY_ROOM = 30;   // alto a propósito: son intangibles, si no caben se solapan sin estorbar
 const COLOR = new THREE.Color(NO_TASK_COLOR), COLOR_FAULT = new THREE.Color('#ff6a4a');
 const BASE = 0.8;         // projector width: fits the grated walkway strip, between the floor plates and the striped edge
 const BASE_HEIGHT = 0.08; // projector height: low, so walking past it doesn't look like going through it
@@ -140,48 +140,23 @@ export class Holograms {
     jiraBoard.subscribe(() => { if (jiraBoard.get().tareas !== tareas) { tareas = jiraBoard.get().tareas; if (this.figures.size) this.r.publish(); } });
   }
 
-  /** Todos los worktrees (no principales) con su sala: los de git y los que una sesión acaba de crear. */
-  private worktrees() {
-    const repos = live.get().repos ?? {};
-    const out: { w: InfoWorktree; room: Room }[] = [];
-    for (const s of this.r.rooms) for (const w of repos[s.id]?.worktrees ?? []) if (!w.main) out.push({ w, room: s });
-    const all = out.map(x => x.w);
-    for (const s of Object.values(live.get().sessions) as SessionSummary[]) {
-      if (s.state === 'closed') continue;
-      const path = pathWorktree(s.cwd, all); if (!path || out.some(x => x.w.path === path)) continue;
-      const room = this.r.rooms.find(x => x.id === s.roomId); if (!room) continue;
-      const w: InfoWorktree = { path, branch: path.split('/').pop() ?? '', main: false, changes: 0, advanced: 0, author: s.dwellerId };
-      out.push({ w, room }); all.push(w);
-    }
-    return out;
-  }
+  /** Every worktree (not main) with its room: git's and those a conversation has just made (ui/talkers.ts) */
+  private worktrees() { return talkerWorktrees(this.r.rooms, live.get().repos ?? {}, Object.values(live.get().sessions)); }
 
   /** Sesiones que trabajan dentro de algún worktree: las anima su holograma, no el habitante original. */
   inWorktree(s: SessionSummary) { return !!pathWorktree(s.cwd, this.worktrees().map(x => x.w)); }
 
-  private insideSession(path: string): SessionSummary | undefined {
-    const urg = (s: SessionSummary) => s.state === 'waiting' ? 0 : s.state === 'error' ? 1 : s.state === 'finished' && s.unread ? 2 : s.state === 'working' || s.state === 'starting' ? 3 : 4;
-    return (Object.values(live.get().sessions) as SessionSummary[]).filter(s => s.state !== 'closed' && (s.cwd === path || s.cwd?.startsWith(path + '/'))).sort((a, b) => urg(a) - urg(b) || b.updated - a.updated)[0];
-  }
-
   private authorOf(w: InfoWorktree, room: Room) {
     const hs = this.r.dwellers;
-    const own = hs.find(h => h.id.id === w.author);
-    if (own) return own;
-    // sin autor conocido (creado fuera del refugio): uno de la sala, siempre el mismo para ese worktree
-    const ofRoom = hs.filter(h => h.room === room); const list = ofRoom.length ? ofRoom : hs;
-    const k = [...w.path].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-    return list[k % list.length];
+    return authorOf(w, hs, hs.filter(h => h.room === room), h => h.id.id);
   }
 
   sync() {
     if (!this.r.rooms.length || !this.r.dwellers.length) return;
     const list = this.worktrees();
-    const roomBy = new Map<Room, number>();
     const seen = new Set<string>();
     let changed = false;
-    for (const { w, room } of list) {
-      const n = roomBy.get(room) ?? 0; if (n >= MAX_BY_ROOM) continue; roomBy.set(room, n + 1);
+    for (const { w, room } of shownWorktrees(list)) {
       seen.add(w.path);
       const author = this.authorOf(w, room); if (!author) continue;
       const already = this.figures.get(w.path);
@@ -373,7 +348,7 @@ export class Holograms {
 
   // ---- la sesión de dentro → pose y animación
   private apply(f: Copy, force = false): boolean {
-    const s = this.insideSession(f.path);
+    const s = sessionIn(f.path, Object.values(live.get().sessions));
     const { state, detail } = stateOf(s), wants = POSE[state];
     const signature = [s?.id, state, detail, f.w.changes, f.w.advanced].join('|');
     if (signature === f.signature && !force) return false;
@@ -544,17 +519,11 @@ export class Holograms {
   }
   summaries(): DwellerSummary[] {
     return [...this.figures.values()].map(f => {
-      const author = this.r.dwellers.find(h => h.id.id === f.authorId), a = author?.id;
-      const name = a?.name ?? t('world.copy');
-      return {
-        id: idCopy(f.path), name: `${name} ◇ ${copyCaption(f.w)}`, nickname: t('windows.holographicCopy'), type: a?.type ?? '',
-        bio: t('world.holoCopyBio', { name: name, nickname: tIs(a?.nickname ?? ''), branch: f.w.branch || f.path }),
-        room: f.room.id, nameRoom: f.room.name, path: f.path, folder: f.path, state: f.ready ? f.state : 'idle', detail: f.detail, sessionId: f.sessionId,
-        robot: author?.p.look?.especie === 'robot',
-        copy: { path: f.path, branch: f.w.branch, authorId: f.authorId, nameAuthor: name, nicknameAuthor: a?.nickname ?? '', changes: f.w.changes, advanced: f.w.advanced, ...(f.w.moved ? { moved: f.w.moved } : {}), ...(f.w.review ? { review: f.w.review } : {}) },
-      };
+      const author = this.r.dwellers.find(h => h.id.id === f.authorId);
+      return copySummary(f.w, f.room, author && { ...author.id, robot: author.p.look?.especie === 'robot' }, f.authorId, { state: f.ready ? f.state : 'idle', detail: f.detail, sessionId: f.sessionId });
     });
   }
+
 
   // a copy's full tag (name, task, detail) only while it is talked to (E), pointed at or its tag is under the pointer
   // (`over`); otherwise, only when the camera is zoomed in on its room (`close`) or it needs the Overseer (waiting,

@@ -1,17 +1,17 @@
-// The 3D world's part in the plain client: it publishes the talkers (talkers.ts) and the room in front into the game's
+// The 3D world's part in the plain client: it publishes the talkers (ui/talkers.ts) and the room in front into the game's
 // state, as world/shelter.ts does, and «go to» a room or a talker (`shelter:go`) shows that room and, to talk, its
 // intercom.
 import { useMemo } from 'react';
 import { live } from '../net/client';
 import { juego, type DwellerSummary } from '../ui/gameState';
-import { plainTalkers } from './talkers';
+import { talkers } from '../ui/talkers';
 import { view, go, showPanel, currentRoom } from './view';
 import { sectionOf, taskId } from './model';
 
 let signature = '';
 const publish = () => {
   const { state, repos, sessions } = live.get();
-  const { dwellers, copies } = plainTalkers(state, repos, sessions);
+  const { dwellers, copies } = talkers(state, repos, sessions);
   const next = JSON.stringify([dwellers, copies]);
   if (next !== signature) { signature = next; juego.set({ dwellers, copies }); }
   const room = currentRoom(view.get()) ?? '';

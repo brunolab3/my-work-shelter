@@ -29,6 +29,7 @@ import { buildEnvironment } from './environment';
 import { Sky } from './sky';
 import { juego } from '../ui/gameState';
 import { isCopy, idCopy, branchCaption } from '../ui/copies';
+import { mostUrgent, dwellerSummary } from '../ui/talkers';
 import { taskCaption } from '@shared/tasks';
 import type { TaskBoard, ShownRow } from './rooms/taskBoard';
 import { SFX, bootAmbient } from '../audio/sound';
@@ -556,9 +557,8 @@ export class Shelter {
   // ---- sesiones reales → habitantes
   // con varios trabajos a la vez (pestañas del intercomunicador), el habitante enseña el más urgente
   private sessionOf(h: Dweller): SessionSummary | undefined {
-    const urgency = (s: SessionSummary) => s.state === 'waiting' ? 0 : s.state === 'error' ? 1 : s.state === 'finished' && s.unread ? 2 : s.state === 'working' || s.state === 'starting' ? 3 : 4;
     // lo que se hace dentro de un worktree lo enseña su copia holográfica, no el habitante
-    return Object.values(live.get().sessions).filter(s => s.dwellerId === h.id.id && s.state !== 'closed' && !this.holograms.inWorktree(s)).sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
+    return mostUrgent(Object.values(live.get().sessions).filter(s => s.dwellerId === h.id.id && !this.holograms.inWorktree(s)));
   }
   private signatures = new Map<string, string>();
   // each dweller's ✉ n (queuedMark): messages its conversations outside worktrees have not taken yet; and its ⚑
@@ -998,7 +998,10 @@ export class Shelter {
       s.setIcon(hs.some(h => h.state === 'error') ? 'error' : hs.some(h => h.state === 'waiting') ? 'wait' : hs.some(h => h.state === 'finished') ? 'ready' : null);
     }
     const roomsServ: any[] = live.get().state?.rooms ?? [];
-    juego.set({ dwellers: this.dwellers.map(h => ({ id: h.id.id, name: h.id.name, nickname: h.id.nickname, type: h.id.type, bio: h.id.bio, room: h.room.id, nameRoom: h.room.name, path: roomsServ.find(x => x.id === h.room.id)?.path ?? h.room.path, folder: roomsServ.find(x => x.id === h.room.id)?.folder ?? roomsServ.find(x => x.id === h.room.id)?.path ?? h.room.path, state: ef.get(h)!.state, detail: ef.get(h)!.detail, sessionId: ef.get(h)!.sessionId, robot: h.p.look?.especie === 'robot' })), copies, currentRoom: this.currentRoom?.id ?? '' });
+    juego.set({ dwellers: this.dwellers.map(h => {
+      const srv = roomsServ.find(x => x.id === h.room.id), path = srv?.path ?? h.room.path;
+      return dwellerSummary({ ...h.id, robot: h.p.look?.especie === 'robot' }, { id: h.room.id, name: h.room.name, path, folder: srv?.folder ?? path }, ef.get(h)!);
+    }), copies, currentRoom: this.currentRoom?.id ?? '' });
   }
 
   // ---- circulación del Supervisor por la planta (salas contiguas, pasos delanteros y rellano del ascensor)
