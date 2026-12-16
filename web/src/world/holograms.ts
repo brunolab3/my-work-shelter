@@ -17,7 +17,8 @@ import { callOut, type Character } from './character';
 import { gltf, measure, place, R } from '../engine/assets';
 import { audioWorld } from '../audio/world';
 import { live } from '../net/client';
-import { scheduledMark, queuedMark, flaggedMark } from './labels';
+import { scheduledMark, flaggedMark } from './labels';
+import { copyQueuedMark } from '@shared/placeMarks';
 import { SFX } from '../audio/sound';
 import { SHOP } from '@shared/catalog';
 import { t } from '@shared/language';
@@ -537,8 +538,8 @@ export class Holograms {
       const author = this.r.dwellers.find(h => h.id.id === f.authorId);
       const scheduled = scheduledMark(f.room.id, f.path), pointed = (f === aimed || f === over) && f !== selected;
       const mine = (Object.values(live.get().sessions) as SessionSummary[]).filter(s => s.cwd === f.path || s.cwd?.startsWith(f.path + '/'));
-      // a PR's AI review waiting for the Overseer's notes (server/prAiReview.ts): ⏳, even while it does nothing
-      const queued = [queuedMark(mine), f.w.review?.waiting ? '⏳' : undefined].filter(Boolean).join(' ') || undefined, flagged = flaggedMark(mine);
+      // ✉ n, and ⏳ while a PR's AI review waits for the Overseer's notes, even while it does nothing
+      const queued = copyQueuedMark(mine, f.w), flagged = flaggedMark(mine);
       if (!shown && !close && !scheduled && !queued && !flagged && !['waiting', 'finished', 'error'].includes(f.state)) return [];
       return { k: f, scheduled, queued, flagged, pos: f.p.headPoint(), height: 0.2, name: `${author?.id.name ?? t('world.copy')} ◇ ${copyCaption(f.w, f.task ?? branchCaption(f.w.branch))}${verificationMark(f.task) ? ' · ' + verificationMark(f.task) : ''}`, color: hasTaskColor(f.task) ? taskColor(f.task) : undefined, epic: epicTag(f.task), task: f.task ?? branchCaption(f.w.branch), state: f.state, detail, near: picked, farSide: farSide || !shown, prompt: picked ? t('world.talk') : '', key: f === selected ? 'E' : t('world.click'), aimed: pointed };
     });

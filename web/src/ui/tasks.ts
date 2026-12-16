@@ -54,6 +54,11 @@ export function verificationMark(key: string | undefined, pr?: string): string {
   return state ? '🔭 ' + t(STATE_TEXT[state]) : '';
 }
 
+/** Reads your Jira tasks (in DEMO, the sample ones): their colors, epics and titles (Planning's wall, the plain sidebar) */
+export function readJiraTasks() {
+  return client.action<any>('integration.panel', { source: 'jira' }).then(p => { aimColors(p.tareas ?? []); knowTasks((p.tareas ?? []).map((t: TaskJira) => t.key)); jiraBoard.set({ tareas: p.tareas ?? [] }); }).catch(() => {});
+}
+
 /** The title of a task, when the Jira board has read it */
 export const taskTitle = (key: string | undefined) => key ? jiraBoard.get().tareas?.find(x => x.key.toUpperCase() === key.toUpperCase())?.title : undefined;
 

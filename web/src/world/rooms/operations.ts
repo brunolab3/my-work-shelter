@@ -9,7 +9,7 @@ import { trophyShelf } from './trophyShelf';
 import { live, client } from '../../net/client';
 import { crossBoard, COLUMN_COLORS, type TaskWithPR, type TaskJira } from '@shared/board';
 import { taskColor, pRTask } from '@shared/tasks';
-import { aimColors, knowTasks, jiraBoard } from '../../ui/tasks';
+import { knowTasks, jiraBoard, readJiraTasks } from '../../ui/tasks';
 import { t as tr, tIs, locale } from '@shared/language';
 
 const SOURCE_ICON: Record<string, string> = { outlook: tr('world.ops.mail'), google: 'GMAIL', mail: 'MAIL', discord: 'DISCORD', slack: 'SLACK', github: 'GITHUB', linear: 'LINEAR' };
@@ -217,7 +217,7 @@ export async function furnishLogistics(ctx: Context) {
     // la pone al día al momento
     if (t - lastReading > 60) {
       lastReading = t;
-      client.action<any>('integration.panel', { source: 'jira' }).then(p => { aimColors(p.tareas ?? []); knowTasks((p.tareas ?? []).map((t: TaskJira) => t.key)); jiraBoard.set({ tareas: p.tareas ?? [] }); }).catch(() => {});
+      readJiraTasks();
       client.action<any>('git.prsBoard', {}).then(p => { knowTasks((p.prs ?? []).map(pRTask)); jiraBoard.set({ prs: p.prs ?? [] }); }).catch(() => {});
     }
     const { tareas, prs } = jiraBoard.get();

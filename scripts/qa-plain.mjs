@@ -1,6 +1,6 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
 // opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
-// panel mounts, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
+// panel mounts, the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
 // Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
@@ -38,6 +38,8 @@ for (const cwd of new Set([path.join(REPOS, 'qa-alpha'), realpathSync(path.join(
     { ...base, type: 'assistant', uuid: 'a2', parentUuid: 'a1', timestamp: at, message: { role: 'assistant', model: 'x', content: [{ type: 'text', text: 'ok' }] } },
   ].map(x => JSON.stringify(x)).join('\n') + '\n');
 }
+// a scheduled message for the Command Bridge a day from now: its ⏰ goes on the bridge's row in the sidebar
+writeFileSync(path.join(DATA, 'scheduled-messages.json'), JSON.stringify({ items: [{ id: 'qa-mark', created: Date.now(), when: Date.now() + 86_400_000, requested: '', message: 'QA', origin: { roomId: 'gate' }, target: { type: 'room', room: 'bridge' } }] }));
 const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'intercom', 'worklog'];
 const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
 // a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
@@ -201,6 +203,9 @@ try {
     check(!(await pg.$('.bar-find')), 'Esc closes the find bar');
     await pg.evaluate(() => window.__windows.browsers.set({ list: [] })); await sleep(200);
   } else check(false, 'the «Página» window opens for ⌘F');
+  // the sidebar carries the shelter's marks: the bridge's ⏰ under Settings
+  await pg.click(id('plain-tab-settings')); await sleep(300);
+  check(await pg.waitForSelector(`${id('plain-room-bridge')} [data-testid="plain-mark"]`, { timeout: 10000 }).then(x => x.textContent()).then(x => x.startsWith('⏰'), () => false), 'the sidebar shows the bridge\'s ⏰ scheduled mark');
   // the Deploy tab is the game's deployment board
   await pg.click(id('plain-tab-deploy')); await sleep(500);
   check(await pg.waitForSelector(`${id('plain-deploy')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Deploy shows the game\'s deployment board');

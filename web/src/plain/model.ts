@@ -1,6 +1,13 @@
 // The plain client's sidebar (no 3D): the rooms in the Overseer's order and, under each, its tasks (the worktrees that
-// aren't its main copy) with how many conversations each has open and the most urgent one's state. Pure, for tests.
-import type { InfoRepo, SessionSummary } from '@shared/protocol';
+// aren't its main copy) with how many conversations each has open and the most urgent one's state, the marks its
+// dweller or hologram carries in the shelter (⏰ ✉ ⚑, shared/placeMarks.ts), a room's visitors and a task's row on
+// its room's task board (title, PR rollup: shared/roomBoard.ts). Pure, for tests.
+import type { InfoRepo, SessionSummary, Visitor } from '@shared/protocol';
+import type { PRBoard } from '@shared/board';
+import type { ScheduledMessage } from '@shared/scheduled';
+import { flaggedIds } from '@shared/flagged';
+import { copyQueuedMark, flaggedMark, queuedMark, scheduledMarks, placeKey } from '@shared/placeMarks';
+import { boardRows, type PRRollup } from '@shared/roomBoard';
 import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
 import { pRTask, taskColor, worktreeTask } from '@shared/tasks';
 
@@ -14,8 +21,14 @@ export const hasSidebar = (s: Section) => s !== 'board' && s !== 'deploy';
 
 export type Urgency = 'waiting' | 'error' | 'unread' | 'working' | 'idle';
 // hologram: a dweller works in its worktree (an open conversation there), shown in the task's color
-export interface PlainTask { id: string; key: string; branch: string; path: string; changes: number; conversations: number; urgency: Urgency; hologram: boolean; color: string }
-export interface PlainRoom { id: string; name: string; type: string; section: Section; conversations: number; urgency: Urgency; tasks: PlainTask[] }
+// marks: ⏰ when, ✉ n, ⚑ (as the shelter's tags), on a task's hologram or a room's dweller (its main copy)
+export interface Marks { scheduled?: string; queued?: string; flagged?: string }
+// title: its Jira title, once read; pr: one state for its PRs in the room's repo, prs: how many
+export interface PlainTask extends Marks { id: string; key: string; branch: string; path: string; changes: number; conversations: number; urgency: Urgency; hologram: boolean; color: string; title?: string; pr?: PRRollup; prs: number }
+// visitors: conversations open outside the game in its folders
+export interface PlainRoom extends Marks { id: string; name: string; type: string; section: Section; conversations: number; urgency: Urgency; visitors: number; tasks: PlainTask[] }
+/** What the sidebar's marks come from besides the rooms (all live but the PRs, which are read every two minutes) */
+export interface Extras { scheduled?: ScheduledMessage[]; visitors?: Visitor[]; prs?: PRBoard[]; title?: (key: string) => string | undefined; now?: number }
 
 const RANK: Record<Urgency, number> = { waiting: 0, error: 1, unread: 2, working: 3, idle: 4 };
 const urgencyOf = (s: SessionSummary): Urgency =>
@@ -28,16 +41,26 @@ export const taskId = (roomId: string, path: string) => `${roomId}:${trim(path)}
 const inFolder = (s: SessionSummary, path: string) => { const p = trim(path), w = trim(s.worktree ?? s.cwd); return w === p || w.startsWith(p + '/'); };
 
 /** Every room the plain client shows, by section and then in the saved order (`comRoomOrder`), each one's tasks by key */
-export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: Record<string, SessionSummary>): PlainRoom[] {
+export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: Record<string, SessionSummary>, x: Extras = {}): PlainRoom[] {
   const open = Object.values(sessions).filter(s => s.state !== 'closed');
+  const flagged = flaggedIds(state?.settings), scheduled = scheduledMarks(x.scheduled ?? [], id => repos[id]?.worktrees ?? [], x.now);
+  const marks = (roomId: string, its: SessionSummary[], worktree?: string, queued = queuedMark(its)): Marks => {
+    const m = { scheduled: scheduled.get(placeKey(roomId, worktree)), queued, flagged: flaggedMark(its, flagged) };
+    return Object.fromEntries(Object.entries(m).filter(([, v]) => v)) as Marks;
+  };
   const rooms: PlainRoom[] = ((state?.rooms ?? []) as any[]).filter(r => sectionOf(r.type)).map(r => {
-    const mine = open.filter(s => s.roomId === r.id);
-    const tasks = (repos[r.id]?.worktrees ?? []).filter(w => !w.main).map(w => {
-      const its = mine.filter(s => inFolder(s, w.path));
-      const key = worktreeTask(w) ?? w.branch ?? trim(w.path).split('/').pop()!;
-      return { id: taskId(r.id, w.path), key, branch: w.branch, path: w.path, changes: w.changes, conversations: its.length, urgency: mostUrgent(its), hologram: its.length > 0, color: taskColor(key) };
+    const mine = open.filter(s => s.roomId === r.id), worktrees = (repos[r.id]?.worktrees ?? []).filter(w => !w.main);
+    // the room's task board rows, for each task's PR rollup
+    const board = new Map(boardRows(r.id, r.path ?? repos[r.id]?.path ?? '', repos[r.id]?.worktrees ?? [], [], x.prs ?? []).map(b => [trim(b.path), b]));
+    const tasks = worktrees.map(w => {
+      const its = mine.filter(s => inFolder(s, w.path)), row = board.get(trim(w.path));
+      const key = worktreeTask(w) ?? w.branch ?? trim(w.path).split('/').pop()!, title = x.title?.(key);
+      return { id: taskId(r.id, w.path), key, branch: w.branch, path: w.path, changes: w.changes, conversations: its.length, urgency: mostUrgent(its), hologram: its.length > 0, color: taskColor(key),
+        ...marks(r.id, its, w.path, copyQueuedMark(its, w)), ...(title ? { title } : {}), ...(row?.pr ? { pr: row.pr } : {}), prs: row?.prs ?? 0 };
     }).sort((a, b) => a.key.localeCompare(b.key));
-    return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, conversations: mine.length, urgency: mostUrgent(mine), tasks };
+    const onMain = mine.filter(s => !worktrees.some(w => inFolder(s, w.path)));
+    return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, conversations: mine.length, urgency: mostUrgent(mine), ...marks(r.id, onMain),
+      visitors: (x.visitors ?? []).filter(v => v.roomId === r.id).length, tasks };
   });
   return SECTIONS.flatMap(x => byRoomOrder(rooms.filter(r => r.section === x), r => r.id, roomOrderOf(state?.settings)));
 }

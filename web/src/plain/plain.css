@@ -93,3 +93,15 @@ button:focus:not(:focus-visible) { outline: none; }
 .usage-tip-when { color: var(--cream); font-weight: 600; }
 .usage-state { height: 100px; display: flex; align-items: center; justify-content: center; }
 .usage-note { font-size: 10px; opacity: .8; }
+/* the sidebar's marks: a task's title (cut to fit), ⏰ ✉ ⚑ ↙ and its PRs' state (as the room's task board colors it) */
+.plain-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.plain-mark, .plain-pr { flex: none; font-size: 11px; font-weight: 400; white-space: nowrap; }
+.plain-mark.scheduled { color: #d2a8ff; }
+.plain-mark.queued { color: var(--accent); }
+.plain-mark.flagged { color: #e3b341; }
+.plain-pr { border: 1px solid; border-radius: 8px; padding: 0 5px; color: var(--dim); }
+.plain-pr.ci, .plain-pr.conflicts { color: #f85149; }
+.plain-pr.changes { color: #f0883e; }
+.plain-pr.review { color: #e3b341; }
+.plain-pr.approved { color: #3fb950; }
+.plain-pr.merged { color: #a371f7; }

@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
-import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency, type Match } from './model';
+import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency, type Match, type Marks } from './model';
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
 import { PANELS, slots, hud, type PanelProps } from './slots';
 import { boardOf, firstPanel } from './sections';
@@ -17,10 +17,21 @@ import { takeCmdK, useFinderRows, runRow, type Row } from '../ui/Search';
 import { switchView } from '../ui/Panels';
 import { DeploymentBoard } from '../ui/Deploy';
 import { PLANNING_ROOM } from '@shared/layout';
+import { jiraBoard, myPRs, readJiraTasks, taskTitle } from '../ui/tasks';
 
+// the sidebar's marks: scheduled messages and visitors (live), your PRs (every two minutes, as the rooms' task boards
+// read them) and the tasks' Jira titles (read on arrival, as Planning's wall does); ⏰ says «in 5 min», so each minute
 const useRooms = (): PlainRoom[] => {
   const state = live.use(e => e.state), repos = live.use(e => e.repos), sessions = live.use(e => e.sessions);
-  return useMemo(() => sidebar(state, repos, sessions), [state, repos, sessions]);
+  const scheduled = live.use(e => e.scheduled), visitors = live.use(e => e.visitors);
+  const prs = jiraBoard.use(e => e.prs), tasks = jiraBoard.use(e => e.tareas);
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    readJiraTasks(); myPRs();
+    const i = setInterval(() => { myPRs(); setMinute(m => m + 1); }, 60_000);
+    return () => clearInterval(i);
+  }, []);
+  return useMemo(() => sidebar(state, repos, sessions, { scheduled, visitors, prs, title: taskTitle }), [state, repos, sessions, scheduled, visitors, prs, tasks, minute]);
 };
 // ⌘K is the switcher's, also from inside a terminal or the intercom (the game's finder catches it first and hands it over)
 takeCmdK(() => openSwitcher(!view.get().switcher));
@@ -29,14 +40,27 @@ function Light({ urgency }: { urgency: Urgency }) {
   return <i className={`plain-light ${urgency}`} title={t(`plain.urgency.${urgency}`)} />;
 }
 
+// a hologram's or a dweller's ⏰ ✉ ⚑, as its tag in the shelter shows them
+function MarkTags({ m }: { m: Marks }) {
+  return <>
+    {m.scheduled && <span className="plain-mark scheduled" data-testid="plain-mark">{m.scheduled}</span>}
+    {m.queued && <span className="plain-mark queued" data-testid="plain-mark">{m.queued}</span>}
+    {m.flagged && <span className="plain-mark flagged" data-testid="plain-mark" title={t('windows.flag.markTitle')}>{m.flagged}</span>}
+  </>;
+}
+
 function TaskRow({ task, n, room, selected }: { task: PlainTask; n: number; room: PlainRoom; selected: boolean }) {
-  const tip = task.conversations ? `${task.branch} · ${t('plain.conversations', { n: task.conversations })}` : task.branch;
+  const tip = [task.title, task.branch, task.conversations && t('plain.conversations', { n: task.conversations })].filter(Boolean).join(' · ');
+  const pr = task.pr && (task.prs > 1 ? `${t(`world.taskBoard.pr.${task.pr}`)} ×${task.prs}` : t(`world.taskBoard.pr.${task.pr}`));
   return (
     <button className={'plain-task' + (selected ? ' selected' : '') + (task.hologram ? ' hologram' : '')} onClick={() => go(room.id, room.section, task.id)} title={tip}
       style={task.hologram ? { color: task.color } : undefined}>
       <Light urgency={task.urgency} />
       <span className="plain-key">{task.key}</span>
+      {task.title && <span className="plain-dim plain-title">{task.title}</span>}
       {task.hologram && <span className="plain-badge" style={{ borderColor: task.color }}>{t('plain.hologram')}</span>}
+      <MarkTags m={task} />
+      {pr && <span className={`plain-pr ${task.pr}`} data-testid="plain-pr">{pr}</span>}
       {task.changes > 0 && <span className="plain-dim">±{task.changes}</span>}
       {n <= 9 && <kbd>{n}</kbd>}
     </button>
@@ -57,6 +81,8 @@ function Sidebar({ rooms, all }: { rooms: PlainRoom[]; all: PlainRoom[] }) {
           <div key={r.id} className="plain-room-group">
             <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (here && !task ? ' selected' : '') + (here ? ' here' : '')} onClick={() => go(r.id, r.section, null)}>
               <Light urgency={r.urgency} /><span>{r.name}</span>
+              <MarkTags m={r} />
+              {r.visitors > 0 && <span className="plain-mark" data-testid="plain-room-visitors" title={t('world.visitorOutside')}>↙ {r.visitors}</span>}
               {r.conversations > 0 && <span className="plain-dim" title={t('plain.conversations', { n: r.conversations })}>{r.conversations}</span>}
             </button>
             {r.tasks.map(x => <TaskRow key={x.id} task={x} n={numbers.get(x.id) ?? 99} room={r} selected={here && task === x.id} />)}

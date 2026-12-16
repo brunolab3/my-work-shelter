@@ -54,3 +54,45 @@ describe('plain sidebar', () => {
     expect(matches(rooms, 'beta').map(m => m.label)).toEqual(['Beta']);
   });
 });
+
+describe('plain sidebar marks', () => {
+  const now = Date.UTC(2026, 11, 16, 10);
+  const abc = '/a/.claude/worktrees/ABC-12';
+  const st = { ...state, rooms: state.rooms.map(r => (r.id === 'a' ? { ...r, path: '/a' } : r)), settings: { ...state.settings, flaggedConversations: ['c2'] } };
+  const msg = (id: string, when: number, target: any) => ({ id, created: 0, when, requested: '', message: '', origin: { roomId: 'b' }, target });
+  const ses: any = {
+    s1: session('s1', 'a', abc, { queue: [{}, {}] }),
+    s2: session('s2', 'a', '/a', { claudeId: 'c2' }),
+  };
+  const reposA: any = { ...repos, a: repo([wt('/a', 'main', true), { ...wt(abc, 'ABC-12-fix'), review: { waiting: true } }, wt('/a/.claude/worktrees/shelter-zeta--1', 'worktree-shelter-zeta--1')]) };
+  const pr = (n: number, state: string, extra: any = {}) => ({ number: n, title: '', url: '', repo: 'org/a', branch: 'ABC-12-fix', state, updated: 0, ...extra });
+  const rooms = sidebar(st, reposA, ses, {
+    now, scheduled: [msg('m1', now + 3_600_000, { type: 'room', room: 'a', key: 'ABC-12' }), msg('m2', now + 60_000, { type: 'room', room: 'a' })] as any,
+    visitors: [{ claudeId: 'v', roomId: 'a', cwd: '/a', title: '', modified: 0 }],
+    prs: [pr(1, 'open', { checks: 'FAILURE' }), pr(2, 'merged')] as any,
+    title: k => (k === 'ABC-12' ? 'Fix the thing' : undefined),
+  });
+  const alpha = rooms.find(r => r.id === 'a')!, [task, zeta] = alpha.tasks;
+  it('puts a scheduled message\'s ⏰ on its task or on the room (its main copy)', () => {
+    expect(task.scheduled).toMatch(/^⏰ /);
+    expect(alpha.scheduled).toMatch(/^⏰ /);
+    expect(zeta.scheduled).toBeUndefined();
+  });
+  it('marks queued messages (with ⏳ for an AI review waiting) and pending conversations where they are', () => {
+    expect(task.queued).toBe('✉ 2 ⏳');
+    expect(alpha.queued).toBeUndefined();
+    expect(alpha.flagged).toBe('⚑');
+    expect(task.flagged).toBeUndefined();
+  });
+  it('counts a room\'s visitors', () => {
+    expect([alpha.visitors, rooms.find(r => r.id === 'b')!.visitors]).toEqual([1, 0]);
+  });
+  it('gives a task its title and its PRs\' rollup from the room\'s task board', () => {
+    expect([task.title, task.pr, task.prs]).toEqual(['Fix the thing', 'ci', 2]);
+    expect([zeta.title, zeta.pr, zeta.prs]).toEqual([undefined, undefined, 0]);
+  });
+  it('without extras, no marks', () => {
+    const plain = sidebar(st, reposA, {}).find(r => r.id === 'a')!;
+    expect([plain.scheduled, plain.visitors, plain.tasks[0].pr, plain.tasks[0].queued]).toEqual([undefined, 0, undefined, '⏳']);
+  });
+});

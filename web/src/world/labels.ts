@@ -2,23 +2,15 @@
 import * as THREE from 'three';
 import type { Dweller } from './dweller';
 import { live } from '../net/client';
-import { soonestByPlace, describeWhenShort } from '@shared/scheduled';
 import { t } from '@shared/language';
-import { queuedIn } from '@shared/messageQueue';
-import { flaggedIds, flaggedIn, flagMark } from '@shared/flagged';
+import { flaggedIds } from '@shared/flagged';
+import { queuedMark, flaggedMark as flaggedMarkOf, scheduledMarks, placeKey } from '@shared/placeMarks';
 import type { SessionSummary } from '@shared/protocol';
 import { placeTags, type PlacedTag, type TagBox } from './tagPlacement';
 
-// The ✉ n on a dweller or a hologram whose conversations have messages they have not taken yet (shared/messageQueue.ts)
-export function queuedMark(sessions: SessionSummary[]): string | undefined {
-  const n = queuedIn(sessions);
-  return n ? t('windows.queue.mark', { n }) : undefined;
-}
-
-// The ⚑ (or ⚑ n) on a dweller or a hologram with conversations the Overseer marked as pending (shared/flagged.ts)
-export function flaggedMark(sessions: SessionSummary[]): string | undefined {
-  return flagMark(flaggedIn(sessions, flaggedIds(live.get().state?.settings)));
-}
+export { queuedMark };
+// The ⚑ (or ⚑ n) on a dweller or a hologram with conversations the Overseer marked as pending (shared/placeMarks.ts)
+export const flaggedMark = (sessions: SessionSummary[]) => flaggedMarkOf(sessions, flaggedIds(live.get().state?.settings));
 
 // The ⏰ on a dweller (its room's main copy) or a hologram (its worktree) with a scheduled message pending, with when the
 // next one is due: seen in the shelter before opening its conversation. Worked out again when the list or the repos
@@ -26,12 +18,9 @@ export function flaggedMark(sessions: SessionSummary[]): string | undefined {
 let marks: { list: unknown; repos: unknown; minute: number; m: Map<string, string> } | undefined;
 export function scheduledMark(roomId: string, worktree?: string): string | undefined {
   const { scheduled, repos } = live.get(), minute = Math.floor(Date.now() / 60_000);
-  if (!marks || marks.list !== scheduled || marks.repos !== repos || marks.minute !== minute) {
-    const m = new Map<string, string>();
-    for (const [k, x] of soonestByPlace(scheduled, id => repos[id]?.worktrees ?? [])) m.set(k, t('world.scheduledMark', { when: describeWhenShort(x.when) }));
-    marks = { list: scheduled, repos, minute, m };
-  }
-  return marks.m.get(`${roomId}|${worktree ?? ''}`);
+  if (!marks || marks.list !== scheduled || marks.repos !== repos || marks.minute !== minute)
+    marks = { list: scheduled, repos, minute, m: scheduledMarks(scheduled, id => repos[id]?.worktrees ?? []) };
+  return marks.m.get(placeKey(roomId, worktree));
 }
 
 const GLYPH: Record<string, string> = { sleeping: 'z', idle: '·', thinking: '…', working: '⚙', waiting: '?', finished: '✓', error: '✕' };
