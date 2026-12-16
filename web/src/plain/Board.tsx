@@ -7,7 +7,7 @@ import { t } from '@shared/language';
 import type { PRBoard } from '@shared/board';
 import { BAR_WINDOWS, describeReset, limitLight } from '@shared/planLimits';
 import { formatMb, type RunningSnapshot } from '@shared/runningThings';
-import { blockersBetween, deployWaves, type BlockerManual } from '@shared/deploy';
+import { blockersBetween, deployWaves, type BlockerManual, type TaskOrder } from '@shared/deploy';
 import { REVIEW_COLUMNS } from '@shared/reviews';
 import { pRTask } from '@shared/tasks';
 import { client, live } from '../net/client';
@@ -122,8 +122,8 @@ function FinishedBlock({ rooms, prs }: { rooms: PlainRoom[]; prs?: PRBoard[] }) 
 }
 
 export function DeployBlock({ prs, error }: { prs?: PRBoard[]; error?: string }) {
-  const manual = useAction<BlockerManual[]>('deploy.blockers').data;
-  const { waves, cycle } = useMemo(() => (prs ? deployWaves(prs, blockersBetween(prs, manual ?? [])) : { waves: [], cycle: [] }), [prs, manual]);
+  const manual = useAction<BlockerManual[]>('deploy.blockers').data, order = useAction<TaskOrder[]>('deploy.order').data;
+  const { waves, cycle } = useMemo(() => (prs ? deployWaves(prs, blockersBetween(prs, manual ?? [], order ?? [])) : { waves: [], cycle: [] }), [prs, manual, order]);
   return (
     <Block id="deploy" title={t('plain.board.deploy')}>
       {error ? <Empty text={error} /> : !prs ? <Empty text={t('plain.board.reading')} /> : !waves.length && !cycle.length ? <Empty text={t('plain.board.noPRs')} /> : <>
