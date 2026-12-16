@@ -5,6 +5,8 @@
 // contract): plain-board, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in
 // front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
 // Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
+// With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
+// notice and the Dock badge, and the window over its memory limit offers «Reload now».
 // Own server in an empty test shelter with two empty git repos as its repos root, no Claude sessions. Needs the built
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
@@ -75,6 +77,14 @@ try {
   const pg = await b.newPage({ viewport: { width: 1400, height: 900 } });
   pg.on('pageerror', e => check(false, 'page error: ' + e.message));
   await pg.addInitScript(() => localStorage.setItem('shelter.language', 'en'));
+  // Electron's window bridge (electron/preload), only what the notices and the memory watch use
+  await pg.addInitScript(() => {
+    const q = window.__qaWindow = { notices: [], badges: [], reloads: 0, memory: () => {} };
+    window.shelterVentana = { notify: async id => { q.notices.push(id); return true; }, removeNotice: async () => {}, onNoticeClick: () => {}, setBadge: async b => { q.badges.push(b); },
+      onMemory: f => { q.memory = f; }, reloadForMemory: async () => { q.reloads++; } };
+  });
+  const answers = [];
+  pg.on('websocket', ws => ws.on('framesent', f => { if (String(f.payload).includes('notice.answer')) answers.push(String(f.payload)); }));
   const plainThree = await threeIn(pg);
   await pg.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' });
   check(await pg.waitForSelector(id('plain-board'), { timeout: 30000 }).then(() => true, () => false), 'it opens on the board');
@@ -177,6 +187,23 @@ try {
   await pg.keyboard.press('g'); await sleep(600);
   check(await pg.isVisible(id('plain-panel-git')) && (await current()).includes('git'), 'g from the Board shows the git client in the Git room');
   check(await pg.evaluate(() => typeof window.__exitShelter === 'function' && typeof window.__surface === 'function'), 'closing the window and the panic key have their hooks (__exitShelter, __surface)');
+  // notices and the app window's ties (ui/appWindow.ts), with Electron's window bridge stood in by the init script
+  await pg.evaluate(() => window.__live.set(e => ({ notices: [...e.notices, { id: Date.now(), level: 'info', text: 'QA question', question: { id: 'qa-q', si: 'QA yes', no: 'QA no' } }] }))); await sleep(300);
+  const question = pg.locator('.teletypes .teletype.question', { hasText: 'QA question' });
+  check(await question.count() === 1, 'a question shows as a teletype with its yes/no');
+  await question.locator('button', { hasText: 'QA yes' }).click(); await sleep(300);
+  check(answers.some(f => f.includes('"notice.answer"') && f.includes('"qa-q"') && f.includes('"si":true')) && await question.count() === 0, 'its «yes» answers the server (notice.answer) and leaves');
+  await pg.evaluate(() => { document.hasFocus = () => false; window.__live.set(e => ({ sessions: { ...e.sessions, 'qa-s': { id: 'qa-s', dwellerId: 'qa', roomId: 'qa', cwd: '/', state: 'waiting', unread: false, title: 'QA', pending: { id: 'qa-p', type: 'permission', tool: 'Bash', title: 'QA permission', canAlways: false }, pendingCount: 1, helpers: [], tools: 0, turns: 0, created: 0, updated: 0 } } })); }); await sleep(300);
+  const win = await pg.evaluate(() => window.__qaWindow);
+  check(win.notices.includes('qa-s') && win.badges.at(-1) === '1', `a request in the background gives a macOS notice and the Dock badge: ${JSON.stringify(win)}`);
+  await pg.evaluate(() => window.__live.set(e => { const { 'qa-s': _, ...sessions } = e.sessions; return { sessions }; })); await sleep(300);
+  check((await pg.evaluate(() => window.__qaWindow.badges.at(-1))) === '', 'answered, the badge clears');
+  await pg.evaluate(() => window.__qaWindow.memory(99999)); await sleep(300);
+  await pg.hover(`${id('plain-hud')} .processes`); await sleep(400);
+  const reload = pg.locator('.processes-pop .process-reload button', { hasText: 'Reload now' });
+  check(await reload.count() === 1, 'the window over its memory limit offers «Reload now»');
+  if (await reload.count()) await reload.click();
+  check(await pg.evaluate(() => window.__qaWindow.reloads) === 1, 'and its click asks the window to reload');
   await sleep(1000);
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
