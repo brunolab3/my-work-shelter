@@ -3,6 +3,8 @@
 import '../migrateStorage';
 import { createRoot } from 'react-dom/client';
 import { client, live } from '../net/client';
+import { watchFirstMap } from '../ui-core/focus';
+import { wireWindow } from '../ui/appWindow';
 import { language, t } from '@shared/language';
 import { Shell } from './Shell';
 import './world';
@@ -14,5 +16,8 @@ document.documentElement.lang = language();
 document.title = t('plain.title');
 createRoot(document.getElementById('plain')!).render(<><Shell /><Windows /></>);
 client.connect();
+// as the game's entry: the page's background state (nothing 3D to pause), then the app window's ties (appWindow.ts)
+watchFirstMap(() => {});
+wireWindow();
 Object.assign(window as any, { __client: client, __live: live, ...qaWindows });   // for QA and debugging, as in the game's entry
 (window as any).__ready ??= () => Promise.resolve();   // QA (scripts/capture.mjs): nothing 3D to wait for
