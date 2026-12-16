@@ -2,7 +2,8 @@
 // sessions: the Hud in the top bar (plain-hud) and its compaction, a terminal minimised to the bar, the «Página» window
 // minimised and restored from its NAV chip, an intercom (a stand-in dweller) maximised and back, its COM chip
 // (plain-com-<room>) and ⌘B into the bar; the windows open below the room's panel tabs, and ⌘K opens the plain
-// switcher from inside a terminal and the intercom.
+// switcher from inside a terminal and the intercom. Then the app window's ties (Electron's window functions, presence),
+// a notice, the pre-flight box, the Esc menu (Game View, no sound options) and a room board's Esc (the Bridge's).
 // Usage: node scripts/qa-plain-windows.mjs [url] [screenshots-folder]   (server running; SHELTER_DATOS for the token)
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -11,10 +12,14 @@ const [url0 = 'http://127.0.0.1:3778', dir = '_capturas'] = process.argv.slice(2
 mkdirSync(dir, { recursive: true });
 const b = await chromium.launch();
 const pg = await b.newPage({ viewport: { width: 1600, height: 1000 } });
-const errors = [];
+const errors = [], presence = [];
 pg.on('pageerror', e => errors.push(e.message));
+pg.on('websocket', ws => ws.on('framesent', f => { if (String(f.payload).includes('"presence"')) presence.push(f.payload); }));
+await pg.addInitScript(() => localStorage.setItem('shelter.language', 'en'));
 await pg.goto(withToken(url0 + '/plain.html'), { waitUntil: 'load' });
 await pg.waitForFunction(() => window.__live?.get().state, null, { timeout: 30000 });
+// a fresh test shelter opens the game's welcome (the plain client mounts the game's panels): past it, as qa-plain.mjs does
+await pg.evaluate(async () => { if (!window.__live.get().state.doneWelcome) await window.__client.action('save', { patch: { doneWelcome: true } }); window.__game.set({ panel: null, panelData: null }); });
 await pg.waitForTimeout(800);
 const wait = ms => pg.waitForTimeout(ms);
 const shot = n => pg.screenshot({ path: `${dir}/plain-windows-${n}.png` });
@@ -23,6 +28,7 @@ const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FAIL ') + text); if (
 const compact = () => pg.locator('[data-testid=plain-hud] .power-strip').getAttribute('data-compact');
 
 check(await pg.locator('[data-testid=plain-hud] .power-strip').count() === 1, 'the Hud is in the top bar');
+await pg.setViewportSize({ width: 1920, height: 1000 }); await wait(400);
 check(await compact() === '0', 'with room, the Hud is not compacted');
 await pg.setViewportSize({ width: 1100, height: 800 }); await wait(400);
 check(Number(await compact()) > 0, 'narrower, the Hud compacts');
@@ -74,7 +80,49 @@ await intercom.locator('button.console-x', { hasText: '❐' }).click(); await wa
 check(await pg.locator('.console.maximized').count() === 0, 'and restores its size');
 await pg.keyboard.press('Meta+b'); await wait(300);
 check(await pg.locator('[data-testid=plain-bar].selecting').count() === 1, '⌘B enters the bar');
-await pg.keyboard.press('Escape');
+await pg.keyboard.press('Escape'); await wait(200);
+
+// the app window's ties (web/src/ui/appWindow.ts), as in the game
+check(await pg.evaluate(() => ['__exitShelter', '__surface', '__findShortcut', '__searchShortcut', '__browserShortcut'].every(n => typeof window[n] === 'function')), 'Electron\'s window functions are defined (closing, panic key, ⌘F, ⌘K, browsers)');
+check(presence.length > 0, 'the page tells the server its presence');
+// notices, the pre-flight box, the Esc menu
+await pg.evaluate(() => window.__live.set(e => ({ notices: [...e.notices, { id: Date.now(), level: 'info', text: 'QA notice' }] }))); await wait(300);
+check(await pg.locator('.teletypes .teletype', { hasText: 'QA notice' }).count() === 1, 'a notice shows as a teletype');
+await pg.evaluate(() => window.__game.set({ talkingWith: null })); await wait(300);
+await pg.evaluate(() => window.__windows.openPreflight('QA-1')); await wait(500);
+check(await pg.locator('.pf-box').count() === 1 && await pg.locator('.plain-stage .pf-box').count() === 0, 'the pre-flight box opens over the page, outside any panel');
+await shot('preflight');
+await pg.keyboard.press('Escape'); await wait(300);
+check(await pg.locator('.pf-box').count() === 0, 'Esc closes it');
+// the windows stay over the panels, as in the game (nextZ starts above .device): the page window goes to the bar first
+await pg.evaluate(() => window.__windows.browsers.set(e => ({ list: e.list.map(v => ({ ...v, minimized: true })) })));
+await pg.click('[data-testid=plain-tab-board]'); await wait(300);
+await pg.keyboard.press('Escape'); await wait(300);
+const menu = pg.locator('[data-testid=plain-window-panels] .device');
+check(await menu.count() === 1, 'Esc opens the game menu');
+const entry = text => menu.locator('li .txt', { hasText: new RegExp(`^${text}$`) });
+check(await entry('Game View').count() === 1 && await entry('Plain View').count() === 0, 'its view entry is «Game View»');
+check(await menu.locator('li', { hasText: 'Restart the game' }).count() === 1, 'it has «Restart the game»');
+await shot('menu');
+await menu.locator('li', { hasText: 'Options' }).first().click(); await wait(300);
+check(await menu.locator('li', { hasText: 'Messages loaded per conversation' }).count() === 1 && await menu.locator('li', { hasText: 'Master volume' }).count() === 0, 'Options has no sound rows');
+await pg.keyboard.press('Escape'); await wait(200);
+check(await entry('Game View').count() === 1, 'Esc goes back to the menu');
+await pg.keyboard.press('Escape'); await wait(200);
+check(await menu.count() === 0, 'and Esc again closes it');
+await pg.locator('[data-testid=plain-hud] .button-door', { hasText: 'Esc' }).click(); await wait(300);
+check(await menu.count() === 1, 'the Hud\'s Esc door opens it too');
+await pg.keyboard.press('Escape'); await wait(200);
+// a room's board: its device's Esc brings it back on its first screen, not an empty tab
+await pg.click('[data-testid=plain-tab-settings]'); await wait(300);
+if (await pg.locator('[data-testid=plain-room-bridge]').count()) {
+  await pg.click('[data-testid=plain-room-bridge]'); await pg.click('[data-testid=plain-paneltab-room]'); await wait(500);
+  const board = pg.locator('[data-testid=plain-panel-room] .device');
+  check(await board.count() === 1, 'the Bridge opens its room panel');
+  await board.click({ position: { x: 20, y: 60 } }).catch(() => {}); await pg.keyboard.press('Escape'); await wait(500);
+  check(await board.count() === 1, 'after its Esc the room panel is still there');
+  check(await menu.count() === 0, 'and Esc on a board is the board\'s, not the game menu');
+}
 
 check(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await b.close();

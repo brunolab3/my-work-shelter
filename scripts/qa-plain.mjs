@@ -85,7 +85,10 @@ try {
   check(rooms.length >= 2, 'the test shelter\'s rooms are listed: ' + rooms.join(', '));
   if (rooms.length) {
     await pg.click(id('plain-room-' + rooms[0])); await sleep(300);
-    for (const p of PANELS) {
+    // a repo room opens on the intercom, with its room panel (the game's RoomMenu) as its first tab
+    check(await pg.$eval(id('plain-paneltab-intercom'), x => x.getAttribute('aria-selected')).catch(() => null) === 'true', 'a repo room opens on its intercom');
+    for (const p of ['room', ...PANELS]) {
+      if (p === 'room') { await pg.click(id('plain-paneltab-room')).catch(() => {}); check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'its room panel (Room tab) shows the game\'s device'); continue; }
       const tab = await pg.$(id('plain-paneltab-' + p));
       if (tab) await tab.click({ timeout: 5000 }).catch(() => check(false, `the ${p} tab can be clicked (a window covers it?)`));
       const ok = await pg.waitForSelector(id('plain-panel-' + p), { state: 'visible', timeout: 10000 }).then(() => true, () => false);
@@ -106,6 +109,15 @@ try {
     await pg.keyboard.press('Meta+k'); await pg.waitForSelector(id('plain-switcher'), { timeout: 5000 }).catch(() => {});
     await pg.keyboard.press('Escape'); await sleep(200);
     check(!(await pg.isVisible(id('plain-switcher'))), 'Esc closes the switcher');
+  }
+  // the Deploy tab is the game's deployment board
+  await pg.click(id('plain-tab-deploy')); await sleep(500);
+  check(await pg.waitForSelector(`${id('plain-deploy')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Deploy shows the game\'s deployment board');
+  // Planning opens on the game's Planning console (Jira board, Sync update, trophies…)
+  await pg.click(id('plain-tab-planning')); await sleep(300);
+  if (await pg.$(id('plain-room-logistics'))) {
+    await pg.click(id('plain-room-logistics')); await sleep(500);
+    check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Planning opens on its console');
   }
   await sleep(1000);
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
