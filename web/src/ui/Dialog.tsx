@@ -1234,34 +1234,23 @@ function WorktreePRs({ copy, roomId }: { copy: { path: string; branch: string };
   const prs = useMemo(() => branch ? worktreePRs(all, { path, branch }, folder) : [], [all, path, branch, folder]);
   // the diff's size judged as on the deploy board: against its task's other PRs in every repo
   const big = useMemo(() => prs.filter(p => outsized(p, all)).length, [prs, all]);
-  // open: the z it came to the front with
-  const [open, setOpen] = useState(0);
-  const toggle = () => { SFX.click(); if (open) { setOpen(0); return; } dispatchEvent(new CustomEvent('shelter:page-beside')); setOpen(nextZ()); };
+  const [open, setOpen] = useState(false);
+  const list = useListAtButton(open);
   if (!prs.length) return null;
   const openCount = prs.filter(p => p.state === 'open' || p.state === 'draft').length;
-  // a button with the count and, on click, the whole list in a side page where the «Página» window goes: on the left, full
-  // height, beside the intercom (a maximized one steps back to the right)
+  // like the pages: a button with the count and, on click, the whole list at the button
   return <span className="pages-session prs-copia">
-    <button className={'console-x' + (open ? ' active' : '')} aria-pressed={!!open} title={t('windows.taskPRsHint')} onClick={toggle}>
+    <button className="console-x" title={t('windows.taskPRsHint')} onClick={() => { setOpen(x => !x); SFX.click(); }}>
       ⑂ {t('windows.pullRequests')} ({openCount < prs.length ? `${openCount}/${prs.length}` : prs.length}){big ? <span className="pr-size outsized" title={t('windows.taskPRsOutsized', { n: big })}> ⚠</span> : null}
     </button>
-    {open ? createPortal(<div className="window-browser beside interactive prs-side" style={{ zIndex: open }} role="dialog" aria-label={t('windows.taskPRsTitle')}
-      onPointerDown={() => setOpen(nextZ())} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(0); } }}>
-      <div className="vt-head vn-head">
-        <span className="grid" />
-        <span className="vt-title">⑂ {t('windows.taskPRsTitle')}</span>
-        <span className="vt-path" title={path}>{branch}</span>
-        <span className="buttons-window"><button className="console-x" onClick={() => { setOpen(0); SFX.click(); }} title={t('windows.closeWhat', { what: t('windows.theTaskPRs') })}>×</button></span>
-      </div>
-      <div className="vn-body"><ul className="pages-list">{prs.map(p => <li key={p.url} className={'pr-' + p.state}>
+    {open && <ul ref={list} className="pages-list">{prs.map(p => <li key={p.url} className={'pr-' + p.state}>
       <span className="pr-brand" title={prStateName(p.state)}>{PR_STATE[p.state]}</span>
-      <button className="page-name" title={`${p.repo}#${p.number} · ${p.branch}\n${p.title}`} onClick={() => { openLink(p.url); setOpen(0); }} onContextMenu={linkMenu(p.url)}>#{p.number} {p.title}</button>
+      <button className="page-name" title={`${p.repo}#${p.number} · ${p.branch}\n${p.title}`} onClick={() => { openLink(p.url); setOpen(false); }} onContextMenu={linkMenu(p.url)}>#{p.number} {p.title}</button>
       <span className="dim">{prStateName(p.state)}</span>
       <PRSize p={p} prs={all} />
       {p.checks === 'FAILURE' || p.checks === 'ERROR' ? <span className="pr-bad">✕ CI</span> : null}
       {p.review === 'APPROVED' ? <span className="pr-good">✓</span> : p.review === 'CHANGES_REQUESTED' ? <span className="pr-bad">±</span> : null}
-    </li>)}</ul></div>
-    </div>, document.getElementById('ui') ?? document.body) : null}
+    </li>)}</ul>}
   </span>;
 }
 
@@ -1562,7 +1551,7 @@ function TaskPages({ task }: { task: string }) {
   return <PagesList sessionId={taskAnswersKey(task)} entries={noEntries} task={task} />;
 }
 
-// The action lists (pages, compares, scheduled) open at their own button: right below it whenever there's room for a few rows
+// The action lists (pages, scheduled, PRs) open at their own button: right below it whenever there's room for a few rows
 // there (or all of them), otherwise to its right over the conversation, moved up just enough to end inside the intercom;
 // never taller nor wider than what's left of it (rows shorten their texts, never their buttons), with scroll. Fitted
 // again when the intercom resizes or the rows change

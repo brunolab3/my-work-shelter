@@ -1,6 +1,6 @@
 // QA of the intercom's «Actions» section (Dialog.tsx) on a hologram with pages + PRs (with their diff sizes) + pre-flight + scheduled at once,
 // with its own server in a test shelter and Playwright: the four buttons in order of importance right under the
-// dweller's data; the ⑂ PRs open in a side page on the left, beside the intercom (a maximized one steps back); each other list opens right below its button in a normal and a maximized intercom, and to its right over the
+// dweller's data; each list opens right below its button in a normal and a maximized intercom, and to its right over the
 // conversation in a short window when there's no room below for a few rows; never outside the intercom, and with ten
 // scheduled ones (⏳, 📦, next window, to other rooms) every row's buttons reachable; the room's dweller's ⏰ list grouped
 // by hologram. Task pages: an unlinked plan in the worktree's tmp/plans is listed, compares and logs are not, and the
@@ -84,32 +84,14 @@ try {
   });
   check(await pg.$eval('.prs-copia > .console-x', b => !!b.querySelector('.pr-size.outsized') && b.textContent.includes('⚠')), 'the closed PRs button shows ⚠ when one is outsized');
   await side('1-cerrado');
-  for (const [sel, n] of [['.pages-main > .console-x', '2-paginas'], ['.scheduled-session > .console-x', '4-programados']]) {
+  for (const [sel, n] of [['.pages-main > .console-x', '2-paginas'], ['.prs-copia > .console-x', '3-prs'], ['.scheduled-session > .console-x', '4-programados']]) {
     await pg.click(sel); await sleep(400); check(await spot() === 'debajo', n + ': the list opens right below its button'); await side(n);
+    if (n === '3-prs') {
+      const sizes = await pg.$$eval('.pages-list .pr-size', l => l.map(x => (x.classList.contains('outsized') ? '!' : '') + x.textContent));
+      check(sizes.length === 3 && sizes.filter(x => x.startsWith('!⚠')).length === 1 && sizes.some(x => x.includes('+2.4k −800')) && sizes.some(x => x === '+120 −30'), 'each PR row shows its size, the outsized one with ⚠: ' + sizes.join(' | '));
+    }
     await pg.click(sel); await sleep(200);
   }
-  // the PRs open in a side page where the «Página» window goes: on the left, full height, beside the intercom, not over it
-  const sidePage = () => pg.evaluate(() => {
-    const w = document.querySelector('.prs-side'), c = document.querySelector('.console');
-    if (!w || !c) return null;
-    const a = w.getBoundingClientRect(), b = c.getBoundingClientRect();
-    return { left: a.left, height: a.height, beside: a.right <= b.left + 1, rows: w.querySelectorAll('li').length };
-  });
-  await pg.click('.prs-copia > .console-x'); await sleep(400);
-  let sp = await sidePage();
-  check(!!sp && sp.left < 60 && sp.height > 600 && sp.beside && sp.rows === 3, 'PRs: a side page on the left, full height, beside the intercom: ' + JSON.stringify(sp));
-  const sizes = await pg.$$eval('.prs-side .pr-size', l => l.map(x => (x.classList.contains('outsized') ? '!' : '') + x.textContent));
-  check(sizes.length === 3 && sizes.filter(x => x.startsWith('!⚠')).length === 1 && sizes.some(x => x.includes('+2.4k −800')) && sizes.some(x => x === '+120 −30'), 'each PR row shows its size, the outsized one with ⚠: ' + sizes.join(' | '));
-  await pg.screenshot({ path: `${dir}/3-prs.png` }); console.log('->', `${dir}/3-prs.png`);
-  await pg.click('.prs-side .buttons-window .console-x'); await sleep(200);
-  check(!(await sidePage()), 'PRs: × closes the side page');
-  // a maximized intercom steps back to the right, as for the «Página» window
-  await pg.evaluate(() => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.dwellerId === hid ? { ...v, maximized: true } : v) })); });
-  await sleep(500); await pg.click('.prs-copia > .console-x'); await sleep(500);
-  sp = await sidePage();
-  check(!!sp && sp.beside && !(await pg.$eval('.console', c => c.classList.contains('maximized'))), 'PRs from a maximized intercom: it steps back to the right, the page beside it');
-  await pg.click('.prs-copia > .console-x'); await sleep(200);
-  check(!(await sidePage()), 'PRs: its button closes the side page again');
   await pg.evaluate(() => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.dwellerId === hid ? { ...v, maximized: true } : v) })); });
   await sleep(800); await side('5-max');
   await pg.click('.pages-main > .console-x'); await sleep(400); check(await spot() === 'debajo', 'maximized: right below its button'); await side('6-max-paginas'); await pg.click('.pages-main > .console-x');

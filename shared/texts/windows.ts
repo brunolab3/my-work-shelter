@@ -280,8 +280,6 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.newTabAnotherJobWith': { es: 'Pestaña nueva: otro trabajo con este habitante', en: 'New tab: another job with this dweller' },
   'windows.holographicCopy': { es: 'copia holográfica', en: 'holographic copy' },
   'windows.pullRequests': { es: 'Pull requests', en: 'Pull requests' },
-  'windows.taskPRsTitle': { es: 'Pull requests de la tarea', en: 'Task pull requests' },
-  'windows.theTaskPRs': { es: 'los pull requests de la tarea', en: 'the task\'s pull requests' },
   'windows.taskPRsHint': { es: 'Los pull requests de la tarea de esta copia en el repo de la sala (abiertos/todos)', en: 'The pull requests of this copy\'s task in the room\'s repo (open/all)' },
   'windows.taskPRsOutsized': { es: '{n} con un diff desproporcionado (¿base o rama equivocada?): ábrelos para ver cuál', en: '{n} with an out-of-proportion diff (wrong base or head?): open the list to see which' },
   'windows.prState.open': { es: 'abierto', en: 'open' },
