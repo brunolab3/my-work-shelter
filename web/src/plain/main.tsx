@@ -14,7 +14,7 @@ import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx)
 
 document.documentElement.lang = language();
 document.title = t('plain.title');
-createRoot(document.getElementById('plain')!).render(<><Shell /><Windows /></>);
+createRoot(document.getElementById('plain')!).render(<><Windows /><Shell /></>);   // the windows first: windows.tsx
 client.connect();
 // as the game's entry: the page's background state (nothing 3D to pause), then the app window's ties (appWindow.ts)
 watchFirstMap(() => {});

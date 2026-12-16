@@ -48,8 +48,12 @@ function OpenGit() {
 }
 
 export const busy = (hs: DwellerSummary[]) => hs.filter(h => h.state in URGENCY).sort((a, b) => URGENCY[a.state] - URGENCY[b.state]);
+/** The stored view (action `view.set`, server/main.ts) and its page: the game at `/`, the plain client at /plain.html */
+export const switchView = (to: 'game' | 'plain') => client.action('view.set', { value: to }).catch(() => {}).finally(() => location.assign(to === 'plain' ? '/plain.html' : '/'));
 
-export function Panels() {
+// plain: the plain client (web/src/plain/), without the 3D world: no inventory (I) or Body Shop (P) keys, no sound or
+// frame-rate options, and its menu goes back to the game instead of to the plain view
+export function Panels({ plain = false }: { plain?: boolean }) {
   const panel = juego.use(e => e.panel);
   // teclas globales (solo con el refugio a la vista: sin diálogo ni aparato abierto)
   useEffect(() => keyboard.listen(e => {
@@ -63,6 +67,7 @@ export function Panels() {
       KeyG: () => openGitOfRoom(j.currentRoom),
       KeyP: () => openPanel('bodyshop'),
     };
+    if (plain) { delete shortcuts.KeyI; delete shortcuts.KeyP; }
     const f = shortcuts[e.code]; if (!f) return false;
     f(); return true;
   }), []);
@@ -77,8 +82,8 @@ export function Panels() {
     case 'map': return <FloorPlan />;
     case 'busy': return <Busy />;
     case 'help': return <Help />;
-    case 'options': return <GameOptions />;
-    case 'menu': return <MenuGame />;
+    case 'options': return <GameOptions plain={plain} />;
+    case 'menu': return <MenuGame plain={plain} />;
     case 'exit': return <Exit />;
     case 'restart': return <Restart />;
     case 'farewell': return <Farewell />;
@@ -397,7 +402,7 @@ function Help() {
 
 // ---------------------------------------------------------------- opciones (por navegador)
 type Row = { lbl: string; values: string[]; current: number; set: (k: number) => void };
-function GameOptions() {
+function GameOptions({ plain }: { plain: boolean }) {
   const [, refresh] = useState(0);
   const au = sound.settings;
   const pct = ['0 %', '10 %', '20 %', '30 %', '40 %', '50 %', '60 %', '70 %', '80 %', '90 %', '100 %'];
@@ -405,10 +410,13 @@ function GameOptions() {
   const rows: Row[] = [
     // cambiar de idioma recarga la vista: los carteles de las salas se pintan al montarlas
     { lbl: t('menu.language') + (language() === 'es' ? ' · Language' : ''), values: LANGUAGES.map(x => x.text), current: Math.max(0, LANGUAGES.findIndex(x => x.value === language())), set: k => { const v = LANGUAGES[k].value; if (v === language()) return; setLanguage(v); client.action('language', { language: v }).catch(() => {}).finally(reloadView); } },
-    vol('master'), vol('ambiente'), vol('musica'), vol('sfx'), vol('ui'), vol('voces'), vol('teclado'),
-    { lbl: t('menu.mute'), values: [t('menu.no'), t('menu.yes')], current: au.silence ? 1 : 0, set: k => { sound.save({ silence: k === 1 }); refresh(x => x + 1); } },
-    // fotogramas por segundo del refugio: en automático, menos cuando nada se mueve (gasta bastante menos CPU)
-    { lbl: t('menu.frameRate'), values: [t('menu.frameRateAuto'), '60 fps', '30 fps'], current: FRAME_RATES.indexOf(frameRate()), set: k => { setFrameRate(FRAME_RATES[k]); refresh(x => x + 1); SFX.tick(); } },
+    // the plain client has no sound and no 3D frames
+    ...(plain ? [] : [
+      vol('master'), vol('ambiente'), vol('musica'), vol('sfx'), vol('ui'), vol('voces'), vol('teclado'),
+      { lbl: t('menu.mute'), values: [t('menu.no'), t('menu.yes')], current: au.silence ? 1 : 0, set: (k: number) => { sound.save({ silence: k === 1 }); refresh(x => x + 1); } },
+      // fotogramas por segundo del refugio: en automático, menos cuando nada se mueve (gasta bastante menos CPU)
+      { lbl: t('menu.frameRate'), values: [t('menu.frameRateAuto'), '60 fps', '30 fps'], current: FRAME_RATES.indexOf(frameRate()), set: (k: number) => { setFrameRate(FRAME_RATES[k]); refresh(x => x + 1); SFX.tick(); } },
+    ]),
     // the latest messages an intercom opens a conversation with; older ones load when scrolling up (shared/logPages.ts)
     { lbl: t('menu.logPageSize'), values: LOG_PAGE_SIZES.map(String), current: Math.max(0, LOG_PAGE_SIZES.indexOf(logPageSize())), set: k => { setLogPageSize(LOG_PAGE_SIZES[k]); refresh(x => x + 1); SFX.tick(); } },
     { lbl: t('menu.dictationLanguage'), values: DICTATION_LANGUAGES.map(x => x.text), current: Math.max(0, DICTATION_LANGUAGES.findIndex(x => x.value === dictationLanguage())), set: k => { setLanguageDictation(DICTATION_LANGUAGES[k].value); refresh(x => x + 1); SFX.tick(); } },
@@ -441,7 +449,7 @@ function GameOptions() {
 // ---------------------------------------------------------------- menú del juego (Esc)
 // Solo lo que es del juego en sí; lo demás (conversaciones, aparatos, webs, salas) está en el buscador (⌘K)
 const MAC_K = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
-function MenuGame() {
+function MenuGame({ plain }: { plain: boolean }) {
   const sub = (p: Panel) => () => { SFX.click(); openPanel(p, { since: 'menu' }); };
   const items: (ItemMenu & { f: () => void })[] = [
     { text: t('menu.backToTheShelter'), hint: 'Esc', f: closePanel },
@@ -449,7 +457,8 @@ function MenuGame() {
     { text: t('menu.options'), hint: t('menu.soundAndLanguage'), f: sub('options') },
     { text: t('menu.keyboardShortcuts'), hint: 'F1', f: sub('help') },
     { text: t('menu.reloadTheView'), hint: t('menu.ifTheShelterGoesBlack'), f: () => { SFX.click(); reloadView(); } },
-    { text: t('menu.plainView'), hint: t('menu.plainViewHint'), f: () => { SFX.click(); client.action('view.set', { value: 'plain' }).catch(() => {}).finally(() => location.assign('/plain.html')); } },
+    plain ? { text: t('plain.gameView'), hint: t('menu.gameViewHint'), f: () => switchView('game') }
+      : { text: t('menu.plainView'), hint: t('menu.plainViewHint'), f: () => { SFX.click(); switchView('plain'); } },
     { text: t('menu.restartTheGame'), hint: t('menu.appliesServerChangesTerminalsKeep'), f: sub('restart') },
     { text: t('menu.leaveTheShelter'), hint: t('menu.surfacePhoneOrClose'), danger: true, f: sub('exit') },
   ];

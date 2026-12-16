@@ -61,8 +61,8 @@ function Counter({ icon, n, text, shortcut, level }: { icon: React.ReactNode; n:
   );
 }
 
-// plain: the plain client's top bar (web/src/plain/windows.tsx), which has its own sections, ⌘K switcher and no game menu
-// or economy: no shelter plate, no scrap and no doors
+// plain: the plain client's top bar (web/src/plain/windows.tsx), which has its own sections and no economy: no shelter
+// plate and no scrap (its ⌘K door opens the plain switcher, Search.tsx's takeCmdK)
 export function Hud({ plain = false }: { plain?: boolean }) {
   const now = useNow();
   const e = juego.use(s => s);
@@ -100,14 +100,14 @@ export function Hud({ plain = false }: { plain?: boolean }) {
         <span className="icon">{Icon.nut}</span><span className="n">{e.scrap.toLocaleString(LOC)}</span>
       </div>}
       {/* las dos puertas de todo lo demás, con su tecla a la vista: el buscador (⌘K) y el menú del juego (Esc) */}
-      {!plain && <div className="seg doors">
+      <div className="seg doors">
         <button className="button-door" onClick={() => openSearch()} title={t('panels.searchConversationsActionsDwellersAnd')}>
           <span className="key">{MAC ? '⌘K' : 'Ctrl+K'}</span><span className="label">{t('panels.search')}</span>
         </button>
         <button className="button-door" onClick={() => { if (juego.get().talkingWith) minimizeIntercom(); juego.set({ panel: 'menu', panelData: null }); }} title={t('panels.gameMenuOptionsShortcutsRestart')}>
           <span className="key">Esc</span><span className="label">{t('panels.menu')}</span>
         </button>
-      </div>}
+      </div>
     </div>
     {e.demo && <span className="mark-demo" title={t('panels.unconfiguredIntegrationsTheyShowSimulated')}>DEMO</span>}
     {restarting && <Restarting />}

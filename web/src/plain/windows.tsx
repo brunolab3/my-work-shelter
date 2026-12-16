@@ -1,7 +1,10 @@
 // The game's windows in the plain client: its Hud on the right of the top bar (the plain-hud slot) and, over the whole
 // page, the intercom, the terminals and the pages (the «Página» window and the browsers) with the window bar (COM, TERM,
-// NAV) at the bottom left. The same components and stores as the game, so tabs, minimise to the bar, maximise and their
-// shortcuts work as there; plain-panels' intercom, terminals and browsers slots only open these windows.
+// NAV) at the bottom left, the notices (teletypes), ⌘F's find bar, the pre-flight box and the game's panels (Esc menu,
+// options, F1, map, busy list, a holographic copy's panel…) with their keys. The same components and stores as the game,
+// in the same order, so tabs, minimise to the bar, maximise and their shortcuts work as there; plain-panels' intercom,
+// terminals and browsers slots only open these windows. main.tsx mounts this before the shell, so the panels' keys are
+// registered before a room's board (sections.tsx; keyboard.ts: the last one wins), which keeps its own (N, C, R…).
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Hud } from '../ui/Hud';
 import { Dialog, intercoms } from '../ui/Dialog';
@@ -9,6 +12,10 @@ import { Terminals, terminals, openTerminalIn } from '../ui/Terminals';
 import { Browsers, browsers, openPage } from '../ui/Browsers';
 import { juego } from '../ui/gameState';
 import { Bar } from '../ui/Bar';
+import { Panels } from '../ui/Panels';
+import { Notices } from '../ui/Bridge';
+import { FindBar } from '../ui/FindBar';
+import { PreflightPopover, openPreflight } from '../ui/Preflight';
 import { registerHud } from './slots';
 import { view } from './view';
 import '../ui/styles.css';
@@ -41,12 +48,16 @@ export function Windows() {
   return (
     <div id="ui">
       <Win name="intercom"><Dialog /></Win>
+      <Win name="panels"><Panels plain /></Win>
       <Win name="terminals"><Terminals /></Win>
       <Win name="pages"><Browsers /></Win>
       <div className="column-left"><Bar testid="plain" /></div>
+      <Notices />
+      <FindBar />
+      <PreflightPopover />
     </div>
   );
 }
 
 /** For QA and debugging (main.tsx puts them on window), as the game's entry does */
-export const qaWindows = { __game: juego, __intercoms: intercoms, __windows: { terminals, browsers, openTerminalIn, openPage } };
+export const qaWindows = { __game: juego, __intercoms: intercoms, __windows: { terminals, browsers, openTerminalIn, openPage, openPreflight } };

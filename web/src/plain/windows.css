@@ -3,7 +3,6 @@
 .plain-hud-fit { flex: 1; min-width: 0; display: flex; justify-content: flex-end; --u: 13px; }
 .plain-hud-fit .power-strip { position: relative; top: auto; left: auto; transform: none; box-shadow: none; }
 .plain-hud-fit .power-strip .cable { display: none; }
-.plain-hud-fit .counter .key { display: none; }   /* the game's keys (Tab, Q, N, C) aren't the plain client's */
 .plain-window { display: contents; }
 #ui { --bg: #0a0908; }   /* the game's, which plain.css redefines for the page */
 .plain-switcher-back { z-index: 3; }   /* ⌘K over the windows (#ui is z-index 2) */

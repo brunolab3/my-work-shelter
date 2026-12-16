@@ -36,6 +36,7 @@ export const search = new Store<{ open: boolean }>({ open: false });
 let recentLast: RecentConversation[] | null = null;   // las de la última vez: salen al momento mientras se piden otra vez
 let before: Element | null = null;
 export function openSearch() {
+  if (ownCmdK) { ownCmdK(); return; }
   if (search.get().open) return;
   before = document.activeElement;
   search.set({ open: true }); SFX.open();

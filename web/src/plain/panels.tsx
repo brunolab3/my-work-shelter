@@ -18,7 +18,6 @@ import { browsers, openBrowser, onFront as browserFront, pageTitle, SPOTS } from
 import { Explorer } from '../ui/files/Explorer';
 import { openFiles, filesWindow } from '../ui/files/window';
 import { WorkLog } from '../ui/WorkLog';
-import { PreflightPopover } from '../ui/Preflight';
 import { registerPanel, type PanelProps } from './slots';
 import { showPanel } from './view';
 import { useTalkersOfRoom } from './world';
@@ -61,7 +60,7 @@ function Prs() {
 }
 
 // ---- review: the Review room's board
-function Review() { return <Stage><PanelReview /><PreflightPopover /></Stage>; }
+function Review() { return <Stage><PanelReview /></Stage>; }
 
 // ---- terminals: the task's (in its worktree) or the room's opens on arrival; the list brings any open one forward
 function Terms({ roomId, task }: PanelProps) {
@@ -91,7 +90,7 @@ function Files({ roomId, task }: PanelProps) {
 }
 
 // ---- work log: Planning's Sync update (without its Jira board view, which is the Planning room's device)
-function Log() { return <Stage><WorkLog goBack={() => {}} /><PreflightPopover /></Stage>; }
+function Log() { return <Stage><WorkLog goBack={() => {}} /></Stage>; }
 
 registerPanel('intercom', Intercom);
 registerPanel('git', Git);
@@ -102,8 +101,8 @@ registerPanel('browsers', Webs);
 registerPanel('files', Files);
 registerPanel('worklog', Log);
 
-// What opens elsewhere (the git window's Files or «Pull requests», «Review») shows its panel; the intercom, terminals
-// and pages are floating windows (plain-windows), so they need no tab
+// What opens elsewhere (the git window's Files or «Pull requests», «Review») shows its panel, the Review board in its tab
+// instead of over the page; the intercom, terminals and pages are floating windows (plain-windows), so they need no tab
 let was = { git: false, prs: false, files: false, review: false };
 const follow = () => {
   const g = windowGit.get(), f = filesWindow.get();
@@ -111,7 +110,7 @@ const follow = () => {
   if (now.prs) { closePRs(); showPanel('prs'); }
   else if (now.git && !was.git) showPanel('git');
   else if (now.files && !was.files) showPanel('files');
-  else if (now.review && !was.review) showPanel('review');
+  else if (now.review) { juego.set({ panel: null, panelData: null }); showPanel('review'); }
   was = now;
 };
 for (const s of [windowGit, filesWindow, juego] as { subscribe: (f: () => void) => unknown }[]) s.subscribe(follow);

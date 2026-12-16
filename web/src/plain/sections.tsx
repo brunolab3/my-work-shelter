@@ -7,7 +7,6 @@ import { juego } from '../ui/gameState';
 import { RoomPanels } from '../ui/RoomPanels';
 import { JiraBoard } from '../ui/Operations';
 import { WorkLog } from '../ui/WorkLog';
-import { PreflightPopover } from '../ui/Preflight';
 import type { Panel } from '../ui/gameState';
 import type { PanelId } from './slots';
 import { Stage } from './panels';
@@ -16,12 +15,13 @@ export interface BoardProps { roomId: string }
 const noop = () => {};
 
 /** A room's device as the world opens it (its panel, with the room in panelData); mounted once panelData has this room,
- *  so it doesn't start on the room shown before (the Bridge's room panel kept the Calendar's) */
+ *  so it doesn't start on the room shown before (the Bridge's room panel kept the Calendar's). Its Esc or ✕ clears
+ *  panelData: it comes back on its first screen, once no panel (the Esc menu, a copy's panel) is open over it */
 function device(panel: Panel): ComponentType<BoardProps> {
   return function Device({ roomId }) {
-    const ready = juego.use(e => e.panelData?.roomId === roomId);
-    useEffect(() => { juego.set({ panelData: { roomId, since: 'plain' } }); }, [roomId]);
-    return <Stage>{ready && <RoomPanels panel={panel} />}<PreflightPopover /></Stage>;
+    const ready = juego.use(e => e.panelData?.roomId === roomId), free = juego.use(e => !e.panel);
+    useEffect(() => { if (!ready && free) juego.set({ panelData: { roomId, since: 'plain' } }); }, [roomId, ready, free]);
+    return <Stage>{ready && <RoomPanels panel={panel} />}</Stage>;
   };
 }
 
@@ -30,11 +30,10 @@ function Planning() {
   const [log, setLog] = useState(false);
   return <Stage>
     {log ? <WorkLog goBack={() => setLog(false)} onBoard={() => setLog(false)} /> : <JiraBoard goBack={noop} onWorkLog={() => setLog(true)} />}
-    <PreflightPopover />
   </Stage>;
 }
 // a coordination room: its split of the Jira board
-const Coordination = ({ roomId }: BoardProps) => <Stage><JiraBoard key={roomId} coordination={roomId} goBack={noop} /><PreflightPopover /></Stage>;
+const Coordination = ({ roomId }: BoardProps) => <Stage><JiraBoard key={roomId} coordination={roomId} goBack={noop} /></Stage>;
 
 const BOARDS: Record<string, ComponentType<BoardProps>> = {
   logistics: Planning, coordination: Coordination,
