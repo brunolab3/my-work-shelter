@@ -7,10 +7,12 @@ import { language, t } from '@shared/language';
 import { Shell } from './Shell';
 import './world';
 import './panels';
+import { Windows, qaWindows } from './windows';
+import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx): the page's look wins over the game's
 
 document.documentElement.lang = language();
 document.title = t('plain.title');
-createRoot(document.getElementById('plain')!).render(<Shell />);
+createRoot(document.getElementById('plain')!).render(<><Shell /><Windows /></>);
 client.connect();
-Object.assign(window as any, { __client: client, __live: live });   // for QA and debugging, as in the game's entry
+Object.assign(window as any, { __client: client, __live: live, ...qaWindows });   // for QA and debugging, as in the game's entry
 (window as any).__ready ??= () => Promise.resolve();   // QA (scripts/capture.mjs): nothing 3D to wait for

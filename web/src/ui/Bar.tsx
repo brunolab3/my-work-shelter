@@ -139,7 +139,8 @@ addEventListener('keydown', e => {
 }, true);
 
 // ---------------------------------------------------------------- interfaz
-export function Bar() {
+// testid: a data-testid prefix for QA (the plain client's `plain`: `plain-bar`, `plain-com-<room>`)
+export function Bar({ testid }: { testid?: string } = {}) {
   const terms = terminals.use(e => e.list);
   const coms = intercoms.use(e => e.list);
   const talking = juego.use(e => e.talkingWith);
@@ -205,7 +206,7 @@ export function Bar() {
     </>;
     if (measure) return <button key={g.room} tabIndex={-1} data-room={g.room} className={kind}>{body}</button>;
     return (
-      <button key={g.room} onMouseEnter={e => { keep(); const r = e.currentTarget.getBoundingClientRect(); setPeek({ id: g.room, x: r.left, y: r.top }); }} onMouseLeave={leave}
+      <button key={g.room} data-testid={testid && `${testid}-com-${g.room}`} onMouseEnter={e => { keep(); const r = e.currentTarget.getBoundingClientRect(); setPeek({ id: g.room, x: r.left, y: r.top }); }} onMouseLeave={leave}
         className={kind} onClick={() => { if (open) minimizeIntercom(); else g.open(); }}
         title={`${g.name}: ${g.coms.map(c => whoIs(c.h)).join(', ')}\n${worst ? `${whoIs(worst.h)} · ${STATE_TEXT[worst.s.state] ?? worst.s.state} · ${worst.s.title || t('windows.conversation')}\n` : ''}${nFlagged ? t(nFlagged > 1 ? 'windows.flag.marksTitle' : 'windows.flag.markTitle', { n: nFlagged }) + '\n' : ''}${drafts.length ? t('windows.unsentDraftWith', { who: drafts.map(c => whoIs(c.h)).join(', ') }) + '\n' : ''}${open ? t('windows.clickToMinimize') : t('windows.clickToGoBackTo', { name: whoIs(g.aTi?.h ?? g.latest.h) })}`}>
         {body}
@@ -224,7 +225,7 @@ export function Bar() {
       onClick={() => { setPeek(null); if (q.x.id !== talking) restoreIntercom(q.x.id); }} />
   ));
   return (
-    <div ref={box} className={'bar-windows interactive' + (sel ? ' selecting' : '')}>
+    <div ref={box} data-testid={testid && `${testid}-bar`} className={'bar-windows interactive' + (sel ? ' selecting' : '')}>
       {sel && <div className="bar-help"><kbd>←→</kbd> {t('menu.select')} <kbd>↑↓</kbd> {t('windows.row')} <kbd>{t('windows.enter')}</kbd> {t('windows.open')} <kbd>X</kbd> {t('menu.close')} <kbd>M</kbd> {t('windows.minimize2')} <kbd>Esc</kbd> {t('windows.exit')}</div>}
       {rooms.length > 0 && (
         <div className="bar-row com">

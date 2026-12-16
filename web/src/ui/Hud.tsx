@@ -61,7 +61,9 @@ function Counter({ icon, n, text, shortcut, level }: { icon: React.ReactNode; n:
   );
 }
 
-export function Hud() {
+// plain: the plain client's top bar (web/src/plain/hud.tsx), which has its own sections, ⌘K switcher and no game menu
+// or economy: no shelter plate, no scrap and no doors
+export function Hud({ plain = false }: { plain?: boolean }) {
   const now = useNow();
   const e = juego.use(s => s);
   const all = [...e.dwellers, ...e.copies];   // con las copias holográficas
@@ -77,9 +79,9 @@ export function Hud() {
     <>
     <div ref={bar} className="power-strip">
       <span className="cable left" /><span className="cable right" />
-      <div className="seg plate-shelter">
+      {!plain && <div className="seg plate-shelter">
         <span className="name" title={e.shelter}>{e.shelter}</span>
-      </div>
+      </div>}
       <div className="seg phosphor hour">
         <span className="hh">{fmtHour.format(now)}</span>
         <span className="date">{fmtDate.format(now)}</span>
@@ -94,18 +96,18 @@ export function Hud() {
       </div>
       <PlanMeter limits={live.use(x => x.planLimits)} now={now} />
       <RunningThings />
-      <div className="seg phosphor scrap" title={t('panels.scrapEarnedWithEveryFinished')}>
+      {!plain && <div className="seg phosphor scrap" title={t('panels.scrapEarnedWithEveryFinished')}>
         <span className="icon">{Icon.nut}</span><span className="n">{e.scrap.toLocaleString(LOC)}</span>
-      </div>
+      </div>}
       {/* las dos puertas de todo lo demás, con su tecla a la vista: el buscador (⌘K) y el menú del juego (Esc) */}
-      <div className="seg doors">
+      {!plain && <div className="seg doors">
         <button className="button-door" onClick={() => openSearch()} title={t('panels.searchConversationsActionsDwellersAnd')}>
           <span className="key">{MAC ? '⌘K' : 'Ctrl+K'}</span><span className="label">{t('panels.search')}</span>
         </button>
         <button className="button-door" onClick={() => { if (juego.get().talkingWith) minimizeIntercom(); juego.set({ panel: 'menu', panelData: null }); }} title={t('panels.gameMenuOptionsShortcutsRestart')}>
           <span className="key">Esc</span><span className="label">{t('panels.menu')}</span>
         </button>
-      </div>
+      </div>}
     </div>
     {e.demo && <span className="mark-demo" title={t('panels.unconfiguredIntegrationsTheyShowSimulated')}>DEMO</span>}
     {restarting && <Restarting />}
@@ -121,7 +123,7 @@ export function Hud() {
 const LIMIT_SHORT: Record<string, string> = { five_hour: t('panels.limit.shortFiveHour'), seven_day: t('panels.limit.shortWeekly') };
 const LIMIT_NAME: Record<string, string> = { five_hour: t('panels.limit.nameFiveHour'), seven_day: t('panels.limit.nameWeekly'), seven_day_opus: t('panels.limit.nameWeeklyOpus'), seven_day_sonnet: t('panels.limit.nameWeeklySonnet') };
 const limitName = (w: string) => LIMIT_NAME[w] ?? t('panels.limit.nameOther', { type: w });
-function PlanMeter({ limits, now }: { limits: PlanLimits; now: number }) {
+export function PlanMeter({ limits, now }: { limits: PlanLimits; now: number }) {
   const types = [...BAR_WINDOWS.filter(w => w === 'five_hour' || limits[w]), ...rejectedWindows(limits).filter(w => !(BAR_WINDOWS as readonly string[]).includes(w))];
   const worst = worstLight(limits, types, now);
   const box = useRef<HTMLDivElement>(null);
