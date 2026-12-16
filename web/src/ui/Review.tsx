@@ -15,7 +15,7 @@ import { openLink, openPage } from './Browsers';
 import { goA } from './Panels';
 import { idCopy } from './copies';
 import { useColorsTasks } from './tasks';
-import { cardReview } from './reviewCard';
+import { cardReview, aiReviewAction } from './reviewCard';
 import { linkMenu } from './linkOptions';
 
 export const REVIEW_ROOM = 'review';
@@ -58,7 +58,7 @@ export function PanelReview() {
   const aiReviewable = (r: Review, p: ReviewPRCard) => !r.missing?.includes(p.repo);
   const aiReview = (p?: ReviewPRCard) => {
     if (!p) return;
-    if (p.ai && p.ai.state !== 'failed' && p.ai.page) { SFX.click(); openAiPage(p.ai.page); return; }
+    if (aiReviewAction(p.ai) === 'open') { SFX.click(); openAiPage(p.ai!.page); return; }
     SFX.click(); setNotice(t('reviewer.reviewing'));
     client.action('review.aiReview', { url: p.url }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); });
   };

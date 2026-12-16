@@ -17,6 +17,7 @@ import { unhandled, type CompareReview, type PRRef } from '@shared/compareReview
 import { SFX } from '../audio/sound';
 import { nextZ, windowShortcut, WindowButtons, CMD } from './windows';
 import { followLink } from './linkOptions';
+import { aiReviewAction } from './reviewCard';
 import { pageLinkTarget } from '@shared/linkOptions';
 
 // dominios: los de la web (y sus subdominios), para abrir dentro sus enlaces; electron/main.cjs tiene sus familias
@@ -378,9 +379,18 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     } else if (d.action === 'dismiss') { markFinding(path, f.id, 'dismissed'); SFX.click(); }
     else if (d.action === 'restore') { markFinding(path, f.id, 'restored'); SFX.click(); }
   };
-  const reviewNow = () => {
+  // «🔍 Review» on a PR's page opens its AI review if it has one (on the board, web/src/ui/reviewCard.ts); `again`:
+  // «New review», which re-reviews
+  const reviewNow = (again = false) => {
     if (!v.path) return;
     const pr = aiRef.current?.pr;
+    const ai = pr && live.get().reviews.reviews.flatMap(r => r.prs).find(p => p.url === pr.url)?.ai;
+    if (pr && !again && aiReviewAction(ai) === 'open') {
+      SFX.click();
+      if (ai!.page === v.path) client.action<CompareReviewState | null>('compare.reviewState', { path: v.path }).then(r => setAiReview(r ?? null)).catch(() => {});
+      else client.action<any>('link.local', { path: ai!.page }).then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
+      return;
+    }
     if (pr) { client.action('review.aiReview', { url: pr.url }).then(() => SFX.click()).catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); }); return; }
     client.action<CompareReview>('compare.review', { path: v.path }).then(r => { setAiReview(x => ({ reviewable: true, ...x, review: r })); SFX.click(); })
       .catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); });
@@ -470,7 +480,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
           {isLocal(v.id) && !v.path && v.session && <button className="console-x vn-notas" onClick={() => sendNotes(v)} title={t('windows.sendNotesHint')}>✎ {t('windows.sendNotes')}</button>}
           <button className="console-x" onClick={() => { if (isLocal(v.id)) { SFX.notAllowed(); return; } if (isRemote(v.id)) { remoteOrder('navegar', 'atras').catch(() => {}); return; } const w = webviews.get(v.id); if (w?.canGoBack()) w.goBack(); else SFX.notAllowed(); }} title={t('windows.backShortcut', { shortcut: `${CMD}[` })}>◂</button>
           <button className="console-x" onClick={() => { if (isLocal(v.id)) setRound(n => n + 1); else if (isRemote(v.id)) remoteOrder('navegar', 'recargar').catch(() => {}); else webviews.get(v.id)?.reload(); }} title={t('windows.reloadShortcut', { shortcut: `${CMD}R` })}>↻</button>
-          {compare && (aiReview?.reviewable || aiReview?.pr) && <AiReviewChip state={aiReview} review={reviewNow} open={() => { setFindingsOpen(x => !x); SFX.click(); }} />}
+          {compare && (aiReview?.reviewable || aiReview?.pr) && <AiReviewChip state={aiReview} review={() => reviewNow()} open={() => { setFindingsOpen(x => !x); SFX.click(); }} />}
           {isLocal(v.id) && v.path && /\.(md|markdown)$/i.test(v.path) && <button className="console-x vn-notas" onClick={() => exportHtml(v.path!)} title={t('windows.exportHtmlHint')}>⤓ {t('windows.exportHtml')}</button>}
           {isLocal(v.id) && v.path && <button className="console-x" onClick={() => revealPage(v.path!)} title={t('windows.showInFinderHint')}>📁</button>}
           <button className="console-x" onClick={() => { window.open(isLocal(v.id) ? new URL(v.url, location.href).href : v.url, '_blank'); SFX.click(); }} title={t('windows.openThisPageInThe')}>↗</button>
@@ -490,7 +500,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
               : <button className="button-workshop" title={t('windows.copyNotesHint')} onClick={copyPageNotes}>📋 {t('windows.copyNotes')}</button>}
           </div>
         </div>}
-        {findingsOpen && compare && aiReview?.review && <FindingsList state={aiReview} canSend={!!session} review={reviewNow} close={() => setFindingsOpen(false)}
+        {findingsOpen && compare && aiReview?.review && <FindingsList state={aiReview} canSend={!!session} review={() => reviewNow(true)} close={() => setFindingsOpen(false)}
           show={id => toPage({ type: 'findingShow', id })} act={(id, action) => toPage({ type: 'findingAct', id, action })} />}
         {image && <div className={'vn-web vn-image' + (realSize ? ' real' : '')} onClick={() => setRealSize(x => !x)}><img src={round ? `${v.url}?v=${round}` : v.url} alt={v.title} /></div>}
         {isLocal(v.id) && !image && <iframe ref={frame} key={v.url + round} className="vn-web vn-page" src={v.url} title={v.title} sandbox={sandboxOf(v.url)} referrerPolicy="no-referrer" />}
