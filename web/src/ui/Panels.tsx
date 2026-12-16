@@ -82,7 +82,7 @@ export function Panels({ plain = false }: { plain?: boolean }) {
   switch (panel) {
     case 'map': return <FloorPlan />;
     case 'busy': return <Busy />;
-    case 'help': return <Help />;
+    case 'help': return <Help plain={plain} />;
     case 'options': return <GameOptions plain={plain} />;
     case 'menu': return <MenuGame plain={plain} />;
     case 'exit': return <Exit />;
@@ -375,15 +375,25 @@ const CONTROLS_GIT: [string, string][] = [
   ['⌘Intro', 'commit de lo preparado (sin nada preparado: se prepara todo)'], ['▾ junto a Commit', 'commit y push, enmendar o deshacer el último'],
   ['⌘1…⌘4', 'cambios, historial, ramas y cajón, GitHub'],
 ];
-function Help() {
+// the plain view's own keys (web/src/plain/Shell.tsx, and the game's single keys it keeps), instead of the 3D ones
+const PLAIN_CONTROLS: [string, string][] = [
+  ['⌘K', 'plain.help.switcher'], ['1…9', 'plain.help.number'], ['j / k', 'plain.help.step'], ['t', 'plain.help.terminal'],
+  ['G', 'plain.help.git'], ['R', 'plain.help.log'], ['Q', 'plain.help.waiting'], ['N / C / L', 'plain.help.rooms'],
+  ['M', 'plain.help.map'], ['Tab', 'plain.help.busy'], ['F1', 'plain.help.manual'], ['Esc', 'plain.help.esc'],
+];
+function Help({ plain }: { plain: boolean }) {
   useKeys(e => { if (e.code === 'Escape' || e.code === 'F1' || e.code === 'Enter') goBack(); });
+  // the plain view has no music deck (⌘J); below, no little robots nor deck either
+  const windowControls = plain ? WINDOW_CONTROLS.filter(([k]) => !k.startsWith('⌘J')) : WINDOW_CONTROLS;
   return (
     <Device label={t('panels.overseerSManual')} width={64} height onClose={goBack}>
       <div className="list-scrollable help-columns">
-        <section><h3>{t('panels.inTheShelter')}</h3><dl className="table-keys">{CONTROLS.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl>
+        <section>{plain
+          ? <><h3>{t('plain.help.keys')}</h3><dl className="table-keys">{PLAIN_CONTROLS.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{t(v)}</dd></React.Fragment>)}</dl></>
+          : <><h3>{t('panels.inTheShelter')}</h3><dl className="table-keys">{CONTROLS.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl></>}
           <h3>{t('panels.toTheSurfaceOutsideThe')}</h3><dl className="table-keys">{SURFACE_CONTROLS.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl></section>
         <section><h3>{t('panels.talkingToADweller')}</h3><dl className="table-keys">{DIALOG_CONTROLS.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl>
-          <h3>{t('panels.intercomsAndTerminals')}</h3><dl className="table-keys">{WINDOW_CONTROLS.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl>
+          <h3>{t('panels.intercomsAndTerminals')}</h3><dl className="table-keys">{windowControls.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl>
           <h3>{t('world.gitClient')}</h3><dl className="table-keys">{CONTROLS_GIT.map(([k, v]) => <React.Fragment key={k}><dt>{tIs(k)}</dt><dd>{tIs(v)}</dd></React.Fragment>)}</dl>
           <h3>{t('panels.signals')}</h3>
           <dl className="table-keys">
@@ -391,9 +401,9 @@ function Help() {
             <dt><span className="glyph-state finished" /> {t('panels.green')}</dt><dd>{t('panels.finishedAndYouHavenT')}</dd>
             <dt><span className="glyph-state error" /> {t('panels.red')}</dt><dd>{t('panels.breakdownTheSessionFailed')}</dd>
             <dt><span className="glyph-state working" /> {t('panels.phosphor')}</dt><dd>{t('panels.workingTheScreensTheSteam')}</dd>
-            <dt>{t('panels.littleRobots')}</dt><dd>{t('panels.helpersSubagentsInTheRoom')}</dd>
+            {!plain && <><dt>{t('panels.littleRobots')}</dt><dd>{t('panels.helpersSubagentsInTheRoom')}</dd></>}
             <dt>DEMO</dt><dd>{t('panels.thatIntegrationShowsSimulatedData')}</dd>
-            <dt>{t('panels.deck')}</dt><dd>{t('panels.bottomLeftWithSpotifyMinimized')}</dd>
+            {!plain && <><dt>{t('panels.deck')}</dt><dd>{t('panels.bottomLeftWithSpotifyMinimized')}</dd></>}
           </dl></section>
       </div>
       <Keys><kbd>Esc</kbd>{t('menu.close')}</Keys>
@@ -450,11 +460,11 @@ const MAC_K = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 function MenuGame({ plain }: { plain: boolean }) {
   const sub = (p: Panel) => () => { SFX.click(); openPanel(p, { since: 'menu' }); };
   const items: (ItemMenu & { f: () => void })[] = [
-    { text: t('menu.backToTheShelter'), hint: 'Esc', f: closePanel },
+    { text: t(plain ? 'plain.menu.close' : 'menu.backToTheShelter'), hint: 'Esc', f: closePanel },
     { text: t('menu.searchConversationsActionsAndRooms'), hint: `${MAC_K}K`, f: () => { closePanel(); openSearch(); } },
-    { text: t('menu.options'), hint: t('menu.soundAndLanguage'), f: sub('options') },
+    { text: t('menu.options'), hint: t(plain ? 'plain.menu.optionsHint' : 'menu.soundAndLanguage'), f: sub('options') },
     { text: t('menu.keyboardShortcuts'), hint: 'F1', f: sub('help') },
-    { text: t('menu.reloadTheView'), hint: t('menu.ifTheShelterGoesBlack'), f: () => { SFX.click(); reloadView(); } },
+    { text: t('menu.reloadTheView'), hint: t(plain ? 'plain.menu.reloadHint' : 'menu.ifTheShelterGoesBlack'), f: () => { SFX.click(); reloadView(); } },
     plain ? { text: t('plain.gameView'), hint: t('menu.gameViewHint'), f: () => switchView('game') }
       : { text: t('menu.plainView'), hint: t('menu.plainViewHint'), f: () => { SFX.click(); switchView('plain'); } },
     { text: t('menu.restartTheGame'), hint: t('menu.appliesServerChangesTerminalsKeep'), f: sub('restart') },
@@ -464,7 +474,7 @@ function MenuGame({ plain }: { plain: boolean }) {
   return (
     <Device label={t('menu.overseerMenu')} width={46}>
       <Options items={items} i={i} setI={setI} onChoose={k => items[k].f()} />
-      <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>Enter</kbd>{t('menu.accept')} <kbd>Esc</kbd>{t('menu.backToTheShelter2')} <kbd>{MAC_K}K</kbd>{t('menu.searchEverythingElse')}</Keys>
+      <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>Enter</kbd>{t('menu.accept')} <kbd>Esc</kbd>{t(plain ? 'menu.close' : 'menu.backToTheShelter2')} <kbd>{MAC_K}K</kbd>{t('menu.searchEverythingElse')}</Keys>
     </Device>
   );
 }

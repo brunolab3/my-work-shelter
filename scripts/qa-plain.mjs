@@ -220,6 +220,7 @@ try {
   const menuText = await deviceText();
   const items = ['Options', 'Keyboard shortcuts', 'Reload the view', 'Game View', 'Restart the game', 'Leave the shelter'];
   check(menuText.includes('OVERSEER MENU') && items.every(x => menuText.includes(x)), 'Esc opens the menu; missing: ' + (items.filter(x => !menuText.includes(x)).join(', ') || 'none'));
+  check(menuText.includes('Close the menu') && !/back to the shelter|sound and language/i.test(menuText), 'the menu has the plain view\'s wording');
   await device.locator('li', { hasText: 'Options' }).first().evaluate(el => el.click());   // the panel walk's terminal window may cover it
   await sleep(300);
   const options = await deviceText();
@@ -231,6 +232,10 @@ try {
   check((await deviceText()).includes('OVERSEER MENU'), 'Esc on the hatch goes back to the menu');
   await pg.keyboard.press('Escape'); await sleep(200);
   check(await device.count() === 0, 'Esc again closes it');
+  await pg.keyboard.press('F1'); await sleep(300);
+  const manual = await deviceText();
+  check(manual.includes('In the plain view') && manual.includes('next / previous task') && !manual.includes('WASD') && !manual.includes('Body Shop'), 'F1 lists the plain view\'s keys (1–9, j/k, t, ⌘K), not the 3D ones');
+  await pg.keyboard.press('Escape'); await sleep(200);
   for (const [key, label] of [['F1', 'OVERSEER\'S MANUAL'], ['m', 'MAP'], ['Tab', 'HAPPENING NOW']]) {
     await pg.keyboard.press(key); await sleep(300);
     check((await deviceText()).toUpperCase().includes(label), `${key} opens its panel (${label})`);
