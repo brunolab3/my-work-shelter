@@ -9,6 +9,7 @@ import { t } from '@shared/language';
 import { live } from '../net/client';
 import { juego } from '../ui/gameState';
 import { idCopy } from '../ui/copies';
+import { claimVisitors } from '../ui/Dialog';
 import { GitClient } from '../ui/git/GitClient';
 import { openGit, windowGit, closePRs } from '../ui/git/window';
 import { PullRequests } from '../ui/git/PullRequests';
@@ -32,16 +33,19 @@ const roomFolder = (roomId: string): string | undefined => { const r = live.get(
 const repoPath = (roomId?: string, task?: PanelProps['task']) => task?.path ?? (roomId && live.get().repos[roomId]?.isGit ? live.get().repos[roomId].path : undefined);
 
 // ---- intercom: the room's talkers (on a task, its holographic copy); opening one opens its intercom, a floating
-// window of the game's model (plain-windows mounts it), with the most urgent one (or the task's copy) opened on arrival
+// window of the game's model (plain-windows mounts it), with the most urgent one (or the task's copy) opened on arrival;
+// conversations open outside the game in the room's folders (the world's visitors) are brought back as the visitor does
 function Intercom({ roomId, task }: PanelProps) {
   const talkers = useTalkersOfRoom(roomId, task?.path);
   const talking = juego.use(e => e.talkingWith);
+  const outside = live.use(e => e.visitors.filter(v => v.roomId === roomId).length);
   const first = task ? idCopy(task.path) : talkers[0]?.id;
   const ready = talkers.some(x => x.id === first);
   useEffect(() => { if (ready && first) juego.set({ talkingWith: first }); }, [roomId, task?.path, ready]);
   return <Launcher>{talkers.length ? talkers.map(x => <button key={x.id} className={'plain-chip' + (x.id === talking ? ' selected' : '')} onClick={() => juego.set({ talkingWith: x.id })}>
     <i className={`plain-light ${x.state}`} />{x.copy ? `◇ ${x.copy.branch}` : x.name}{x.detail && <span className="plain-dim">{x.detail}</span>}</button>)
-    : <span className="plain-dim">{t('plain.noTalkers')}</span>}</Launcher>;
+    : <span className="plain-dim">{t('plain.noTalkers')}</span>}
+    {outside > 0 && <button className="plain-chip" data-testid="plain-visitors" title={t('world.visitorOutside')} onClick={() => claimVisitors(roomId)}>↙ {t('plain.visitors', { n: outside })}</button>}</Launcher>;
 }
 /** A slot whose windows float (intercom, terminals, browsers): only the list that opens them */
 const Launcher = ({ children }: { children: ReactNode }) => <div className="plain-launcher">{children}</div>;
@@ -62,10 +66,13 @@ function Prs() {
 // ---- review: the Review room's board
 function Review() { return <Stage><PanelReview /></Stage>; }
 
-// ---- terminals: the task's (in its worktree) or the room's opens on arrival; the list brings any open one forward
+/** The terminal of a task (in its worktree) or else of its room, as the game's T */
+export const openTerminalOf = (roomId: string, task?: PanelProps['task']) => (task ? openTerminalIn('task:' + task.path, roomId, task.key, task.path) : openTerminal(roomId));
+
+// ---- terminals: the task's or the room's opens on arrival; the list brings any open one forward
 function Terms({ roomId, task }: PanelProps) {
   const list = terminals.use(e => e.list);
-  const open = () => (task ? openTerminalIn('task:' + task.path, roomId, task.key, task.path) : openTerminal(roomId));
+  const open = () => openTerminalOf(roomId, task);
   useEffect(() => { open(); }, [roomId, task?.path]);
   return <Launcher>{list.map(v => <button key={v.id} className="plain-chip" onClick={() => terminalFront(v.id)}>{v.title}</button>)}
     <button className="plain-chip" onClick={open}>+ {t('plain.newTerminal')}</button></Launcher>;

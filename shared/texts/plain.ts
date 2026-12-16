@@ -68,5 +68,6 @@ export const PLAIN: Record<string, LocalizedText> = {
   'plain.noTalkers': { es: 'Nadie con quien hablar en esta sala', en: 'Nobody to talk to in this room' },
   'plain.reopen': { es: 'Volver a abrir', en: 'Open again' },
   'plain.newTerminal': { es: 'Terminal', en: 'Terminal' },
+  'plain.visitors': { es: '{n} fuera del refugio: traerlas', en: '{n} outside the shelter: bring them in' },
   'plain.noBrowsers': { es: 'Ningún navegador abierto: abre un sitio arriba.', en: 'No browser open: open a site above.' },
 };

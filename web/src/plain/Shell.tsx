@@ -1,17 +1,22 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
 // Planning, Deploy, Review, Work, Vault, Settings), the sidebar with the section's rooms and their tasks (holograms in
 // their task's color), the room in front with its tabs (its board, sections.tsx, then the panels, panels.tsx), the ⌘K
-// switcher and one-key jumps (1–9 a task by its number, j/k the next or previous one).
+// switcher and one-key jumps (1–9 a task by its number, j/k the next or previous one, t the terminal in front's room or
+// task, as the game's T). The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
-import { client, live } from '../net/client';
+import { live } from '../net/client';
 import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency } from './model';
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
 import { PANELS, slots, hud, type PanelProps } from './slots';
 import { boardOf, firstPanel } from './sections';
-import { Board, DeployBlock, usePRs } from './Board';
+import { Board } from './Board';
+import { Stage, openTerminalOf } from './panels';
 import { writing } from '../ui-core/keyboard';
 import { takeCmdK } from '../ui/Search';
+import { switchView } from '../ui/Panels';
+import { DeploymentBoard } from '../ui/Deploy';
+import { PLANNING_ROOM } from '@shared/layout';
 
 const useRooms = (): PlainRoom[] => {
   const state = live.use(e => e.state), repos = live.use(e => e.repos), sessions = live.use(e => e.sessions);
@@ -19,8 +24,6 @@ const useRooms = (): PlainRoom[] => {
 };
 // ⌘K is the switcher's, also from inside a terminal or the intercom (the game's finder catches it first and hands it over)
 takeCmdK(() => openSwitcher(!view.get().switcher));
-// back to the game: the stored choice first (plain-electron-switch's `view.set` action), then its page
-const toGame = () => client.action('view.set', { value: 'game' }).catch(() => {}).finally(() => location.assign('/'));
 
 function Light({ urgency }: { urgency: Urgency }) {
   return <i className={`plain-light ${urgency}`} title={t(`plain.urgency.${urgency}`)} />;
@@ -92,10 +95,8 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
   );
 }
 
-function DeployPage() {
-  const { prs, error } = usePRs();
-  return <div className="plain-board plain-page"><DeployBlock prs={prs} error={error} /></div>;
-}
+// the game's deployment plan (the coordination room's, as its room panel opens it): blockers, pre-flight, the plan
+const DeployPage = () => <div className="plain-panel" data-testid="plain-deploy"><Stage><DeploymentBoard roomId={PLANNING_ROOM} goBack={() => {}} /></Stage></div>;
 
 function Switcher({ rooms }: { rooms: PlainRoom[] }) {
   const [query, setQuery] = useState(''), [at, setAt] = useState(0);
@@ -151,6 +152,11 @@ export function Shell() {
       let to;
       if (/^[1-9]$/.test(e.key)) to = taskPlaces(latest.current)[Number(e.key) - 1];
       else if (e.key === 'j' || e.key === 'k') to = stepTask(latest.current, here, e.key === 'j' ? 1 : -1);
+      else if (e.key === 't' && id && here) {
+        const task = latest.current.find(r => r.id === id)?.tasks.find(x => x.id === here.task);
+        e.preventDefault(); openTerminalOf(id, task);
+        return;
+      }
       if (to) { e.preventDefault(); go(to.roomId, to.section, to.task); }
     };
     window.addEventListener('keydown', onKey);
@@ -164,7 +170,7 @@ export function Shell() {
         <Sections />
         <div className="plain-hud" data-testid="plain-hud">
           {Hud && <Hud />}
-          <button className="plain-game-view" onClick={toGame}>{t('plain.gameView')}</button>
+          <button className="plain-game-view" onClick={() => switchView('game')}>{t('plain.gameView')}</button>
         </div>
       </div>
       {loaded ? <div className="plain-body">{body}</div> : <div className="plain-body plain-empty">{t('plain.connecting')}</div>}

@@ -1,6 +1,6 @@
 // The plain client's board (top tab Board): the state of everything on one page, read-only blocks from the live data
 // and the server's existing actions: rooms, running work, plan usage, your PRs and reviews, finished tasks and the
-// deployment plan (also the Deploy tab, full size). Light views of what the game's panels show; the game's own
+// deployment plan's waves (the Deploy tab has the game's own board). Light views of what the game's panels show; the game's own
 // components replace them where they fit (the game's processes list in Running).
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { t } from '@shared/language';
@@ -27,7 +27,7 @@ function useAction<T>(name: string, ms = REFRESH_MS): { data?: T; error?: string
   }, [name, ms]);
   return r;
 }
-export const usePRs = () => { const r = useAction<{ prs?: PRBoard[]; error?: string }>('git.prsBoard'); return { prs: r.data?.prs, error: r.data?.error ?? r.error }; };
+const usePRs = () => { const r = useAction<{ prs?: PRBoard[]; error?: string }>('git.prsBoard'); return { prs: r.data?.prs, error: r.data?.error ?? r.error }; };
 
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return <section className="plain-block" data-testid={`plain-board-${id}`}><h2>{title}</h2>{children}</section>;
@@ -120,7 +120,7 @@ function FinishedBlock({ rooms, prs }: { rooms: PlainRoom[]; prs?: PRBoard[] }) 
   );
 }
 
-export function DeployBlock({ prs, error }: { prs?: PRBoard[]; error?: string }) {
+function DeployBlock({ prs, error }: { prs?: PRBoard[]; error?: string }) {
   const manual = useAction<BlockerManual[]>('deploy.blockers').data, order = useAction<TaskOrder[]>('deploy.order').data;
   const { waves, cycle } = useMemo(() => (prs ? deployWaves(prs, blockersBetween(prs, manual ?? [], order ?? [])) : { waves: [], cycle: [] }), [prs, manual, order]);
   return (
