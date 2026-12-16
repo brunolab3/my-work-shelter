@@ -4,23 +4,11 @@
 // author (or, unknown, one of its room's dwellers, always the same). Pure, for tests.
 import type { InfoRepo, InfoWorktree, SessionSummary } from '@shared/protocol';
 import { t } from '@shared/language';
-import type { DwellerState, DwellerSummary } from '../ui/gameState';
-import { idCopy, pathWorktree, copyCaption } from '../ui/copies';
+import type { DwellerSummary } from '../ui/gameState';
+import { idCopy, pathWorktree, copyCaption, stateOf } from '../ui/copies';
 
 const urgency = (s: SessionSummary) => s.state === 'waiting' ? 0 : s.state === 'error' ? 1 : s.state === 'finished' && s.unread ? 2 : s.state === 'working' || s.state === 'starting' ? 3 : 4;
 const mostUrgent = (l: SessionSummary[]) => l.filter(s => s.state !== 'closed').sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
-
-/** A conversation's state and line as the world's figures show it */
-export function stateOf(s: SessionSummary | undefined): { state: DwellerState; detail: string } {
-  if (!s) return { state: 'idle', detail: '' };
-  const m = s.activity?.mode;
-  if (s.state === 'starting') return { state: 'thinking', detail: t('windows.gettingReady') };
-  if (s.state === 'working') return !m || m === 'think' ? { state: 'thinking', detail: s.activity?.text ?? t('windows.thinking') } : { state: 'working', detail: s.activity?.text ?? '' };
-  if (s.state === 'waiting') return { state: 'waiting', detail: s.pending?.title ?? t('windows.waitingForYou') };
-  if (s.state === 'finished' && s.unread) return { state: 'finished', detail: t('windows.readyTitle', { title: s.title ?? '' }) };
-  if (s.state === 'error') return { state: 'error', detail: s.error ?? t('windows.fault') };
-  return { state: 'idle', detail: s.title ?? '' };
-}
 
 export function plainTalkers(state: any, repos: Record<string, InfoRepo>, sessions: Record<string, SessionSummary>): { dwellers: DwellerSummary[]; copies: DwellerSummary[] } {
   const rooms: any[] = state?.rooms ?? [], cards: any[] = state?.dwellers ?? [];

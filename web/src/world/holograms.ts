@@ -25,7 +25,7 @@ import type { InfoWorktree, SessionSummary } from '@shared/protocol';
 import { taskColor, hasTaskColor, assignedEpics, NO_TASK_COLOR } from '@shared/tasks';
 import { jiraBoard, knowTasks, taskEpic, verificationMark, versionColors } from '../ui/tasks';
 import type { DwellerState, DwellerSummary } from '../ui/gameState';
-import { idCopy, branchCaption, copyCaption, copyTask, pathWorktree } from '../ui/copies';
+import { idCopy, branchCaption, copyCaption, copyTask, pathWorktree, stateOf } from '../ui/copies';
 import { epicOrder, holoSlot } from './copySpot';
 
 const MAX_BY_ROOM = 30;   // alto a propósito: son intangibles, si no caben se solapan sin estorbar
@@ -110,6 +110,9 @@ export function holograph(o: THREE.Object3D, u: Uniforms) {
 type Pose = 'rest' | 'laptop' | 'hands' | 'standing' | 'base';
 const IN_PROJECTOR = new Set<Pose>(['rest', 'laptop', 'hands', 'base']);
 const SEATED_POSES = new Set<Pose | ''>(['rest', 'laptop', 'base']);   // sentada en el proyector (sin nada que hacer, en 'base')
+// the pose a copy wants for its conversation's state: thinking is on the job too, standing with its screens like working
+// (seated is having nothing to do)
+const POSE: Record<DwellerState, Pose> = { thinking: 'hands', working: 'hands', waiting: 'standing', finished: 'standing', error: 'rest', idle: 'base', sleeping: 'base' };
 const WALKING = /^(Walking|Running)/;
 // trabajando no para: de un gesto a otro con las pantallas
 const BUSY = ['Ranged_Magic_Spellcasting_Long', 'Working_A', 'Ranged_Magic_Spellcasting', 'Working_C', 'Working_B', 'Interact'];
@@ -371,19 +374,7 @@ export class Holograms {
   // ---- la sesión de dentro → pose y animación
   private apply(f: Copy, force = false): boolean {
     const s = this.insideSession(f.path);
-    const m = s?.activity?.mode;
-    let state: DwellerState = 'idle', detail = '', wants: Pose = 'base';
-    if (s) {
-      // pensando también está de faena: de pie con sus pantallas, como trabajando (sentada es no tener nada que hacer)
-      if (s.state === 'starting') { state = 'thinking'; detail = t('windows.gettingReady'); wants = 'hands'; }
-      else if (s.state === 'working') {
-        if (!m || m === 'think') { state = 'thinking'; detail = s.activity?.text ?? t('windows.thinking'); wants = 'hands'; }
-        else { state = 'working'; detail = s.activity?.text ?? ''; wants = 'hands'; }
-      } else if (s.state === 'waiting') { state = 'waiting'; detail = s.pending?.title ?? t('windows.waitingForYou'); wants = 'standing'; }
-      else if (s.state === 'finished' && s.unread) { state = 'finished'; detail = t('windows.readyTitle', { title: s.title ?? '' }); wants = 'standing'; }
-      else if (s.state === 'error') { state = 'error'; detail = s.error ?? t('windows.fault'); wants = 'rest'; }
-      else { detail = s.title ?? ''; wants = 'base'; }
-    }
+    const { state, detail } = stateOf(s), wants = POSE[state];
     const signature = [s?.id, state, detail, f.w.changes, f.w.advanced].join('|');
     if (signature === f.signature && !force) return false;
     const before = f.state;

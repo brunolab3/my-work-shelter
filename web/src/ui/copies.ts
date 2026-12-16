@@ -3,7 +3,7 @@
 import type { InfoWorktree, ReviewCopy, SessionSummary } from '@shared/protocol';
 import { live } from '../net/client';
 import { t } from '@shared/language';
-import { juego, type DwellerSummary } from './gameState';
+import { juego, type DwellerState, type DwellerSummary } from './gameState';
 import { taskCaption, taskKey, worktreeTask } from '@shared/tasks';
 import { taskTitle } from './tasks';
 
@@ -45,4 +45,16 @@ export function copyCaption(w: { path: string; branch: string; review?: ReviewCo
   }
   const key = worktreeTask(w), title = taskTitle(key);
   return key && title ? taskCaption(key, title) : otherwise;
+}
+
+/** A conversation's state and line as a talker shows it (world/holograms.ts, the plain client's talkers.ts) */
+export function stateOf(s: SessionSummary | undefined): { state: DwellerState; detail: string } {
+  if (!s) return { state: 'idle', detail: '' };
+  const m = s.activity?.mode;
+  if (s.state === 'starting') return { state: 'thinking', detail: t('windows.gettingReady') };
+  if (s.state === 'working') return !m || m === 'think' ? { state: 'thinking', detail: s.activity?.text ?? t('windows.thinking') } : { state: 'working', detail: s.activity?.text ?? '' };
+  if (s.state === 'waiting') return { state: 'waiting', detail: s.pending?.title ?? t('windows.waitingForYou') };
+  if (s.state === 'finished' && s.unread) return { state: 'finished', detail: t('windows.readyTitle', { title: s.title ?? '' }) };
+  if (s.state === 'error') return { state: 'error', detail: s.error ?? t('windows.fault') };
+  return { state: 'idle', detail: s.title ?? '' };
 }
