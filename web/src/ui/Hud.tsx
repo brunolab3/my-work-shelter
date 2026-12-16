@@ -61,7 +61,7 @@ function Counter({ icon, n, text, shortcut, level }: { icon: React.ReactNode; n:
   );
 }
 
-// plain: the plain client's top bar (web/src/plain/hud.tsx), which has its own sections, ⌘K switcher and no game menu
+// plain: the plain client's top bar (web/src/plain/windows.tsx), which has its own sections, ⌘K switcher and no game menu
 // or economy: no shelter plate, no scrap and no doors
 export function Hud({ plain = false }: { plain?: boolean }) {
   const now = useNow();
@@ -123,7 +123,7 @@ export function Hud({ plain = false }: { plain?: boolean }) {
 const LIMIT_SHORT: Record<string, string> = { five_hour: t('panels.limit.shortFiveHour'), seven_day: t('panels.limit.shortWeekly') };
 const LIMIT_NAME: Record<string, string> = { five_hour: t('panels.limit.nameFiveHour'), seven_day: t('panels.limit.nameWeekly'), seven_day_opus: t('panels.limit.nameWeeklyOpus'), seven_day_sonnet: t('panels.limit.nameWeeklySonnet') };
 const limitName = (w: string) => LIMIT_NAME[w] ?? t('panels.limit.nameOther', { type: w });
-export function PlanMeter({ limits, now }: { limits: PlanLimits; now: number }) {
+function PlanMeter({ limits, now }: { limits: PlanLimits; now: number }) {
   const types = [...BAR_WINDOWS.filter(w => w === 'five_hour' || limits[w]), ...rejectedWindows(limits).filter(w => !(BAR_WINDOWS as readonly string[]).includes(w))];
   const worst = worstLight(limits, types, now);
   const box = useRef<HTMLDivElement>(null);

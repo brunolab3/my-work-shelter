@@ -15,8 +15,7 @@ import { t } from '@shared/language';
 interface PRReview { number: number; title: string; url: string; repo: string; draft: boolean; updated: number }
 const STATE: Record<PRBoard['state'], string> = { open: '', draft: 'dim', merged: 'merged', closed: 'bad' };
 
-/** `readOnly` (a block of the plain client's board): the lists alone, without the header's buttons */
-export function PullRequests({ notify = () => {}, readOnly }: { notify?: (t: string, error?: boolean) => void; readOnly?: boolean }) {
+export function PullRequests({ notify }: { notify: (t: string, error?: boolean) => void }) {
   const [mine, setMine] = useState<{ prs: PRBoard[]; demo?: boolean; error?: string } | null>(null);
   const [toReview, setReview] = useState<{ list: PRReview[]; total: number } | null>(null);
   const [tareas, setTasks] = useState<TaskJira[]>([]);
@@ -43,10 +42,10 @@ export function PullRequests({ notify = () => {}, readOnly }: { notify?: (t: str
             <div className="gg-user">Pull requests{mine?.demo ? <span className="dim"> · DEMO</span> : null}</div>
             <div className="dim">{t('windows.thoseWaitingForYourReview')}</div>
           </div>
-          {!readOnly && <span className="gg-controls">
+          <span className="gg-controls">
             <button className="gc-button" onClick={() => openPRsGitHub()} title={t('windows.githubComPullsYoursThose')}>github.com/pulls ↗</button>
             <button className="gc-button" disabled={loading} onClick={() => read(true)} title={t('windows.askGithubAgain')}>{loading ? t('windows.reading') : t('windows.refresh')}</button>
-          </span>}
+          </span>
         </div>
         {mine?.error && <div className="gd-notice">{mine.error}</div>}
         {!mine && <div className="gd-empty">{t('windows.askingGithub')}</div>}

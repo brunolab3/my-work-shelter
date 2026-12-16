@@ -47,8 +47,7 @@ function openAiPage(path: string) {
   client.action<any>('link.local', { path }).then(r => { if (r?.page) { closePanel(); openPage(r.page.url, r.page.title, undefined, r.page.path); } else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
 }
 
-/** The Review room's board; `readOnly` (a block of the plain client's board): its columns alone, no keys or actions */
-export function PanelReview({ readOnly }: { readOnly?: boolean } = {}) {
+export function PanelReview() {
   const board = live.use(e => e.reviews);
   useColorsTasks();
   const columns = REVIEW_COLUMNS.map(id => ({ id, list: board.reviews.filter(r => r.column === id) }));
@@ -74,7 +73,6 @@ export function PanelReview({ readOnly }: { readOnly?: boolean } = {}) {
   const review = (r: Review, p: ReviewPRCard) => { const a = cardReview(r, p); if (a === 'start') aiReview(p); else open(r); };
   const done = (r?: Review) => { if (!r?.started) return; SFX.click(); client.action('review.finish', { key: r.key }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
   useKeys(e => {
-    if (readOnly) return false;
     if (e.code === 'Escape') closePanel();
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') { setCol(c => Math.min(columns.length - 1, c + 1)); setI(0); SFX.tick(); }
     else if (e.code === 'ArrowLeft' || e.code === 'KeyA') { setCol(c => Math.max(0, c - 1)); setI(0); SFX.tick(); }
@@ -86,7 +84,9 @@ export function PanelReview({ readOnly }: { readOnly?: boolean } = {}) {
     else if (e.code === 'KeyI' && sel) aiReview(sel.prs.find(p => aiReviewable(sel, p)));
     else if (/^Digit[1-9]$/.test(e.code) && sel?.prs[+e.code.slice(5) - 1]) openLink(sel.prs[+e.code.slice(5) - 1].url);
   }, [columns, col, i, sel]);
-  const body = <>
+  return (
+    <Device label={t('reviews.title').toUpperCase()} width={96} height onClose={closePanel}>
+      {notice && <p className="notice-console">{notice}</p>}
       {board.state === 'off' && <p className="voice">{t('reviews.noGithub')}</p>}
       {board.state === 'reading' && <p className="dim">{t('reviews.reading')}</p>}
       {board.error && <p className="dim">{board.error}</p>}
@@ -96,15 +96,15 @@ export function PanelReview({ readOnly }: { readOnly?: boolean } = {}) {
             <h3>{t(`reviews.column.${c.id}`)} <span className="dim">{c.list.length}</span></h3>
             {c.list.map((r, k) => (
               <div key={r.key} className={'card-issue with-task' + (ci === col && k === Math.min(i, c.list.length - 1) ? ' sel' : '')} style={{ '--task': taskColor(r.task) } as React.CSSProperties}
-                onMouseEnter={() => { setCol(ci); setI(k); }} onDoubleClick={() => { if (!readOnly) open(r); }}>
+                onMouseEnter={() => { setCol(ci); setI(k); }} onDoubleClick={() => open(r)}>
                 <span className="mark-task" />{r.started && <span title={t('reviews.hologram')}>◉ </span>}<span className="ident">{r.task ?? ''}</span> {r.title}
                 {r.prs.map(p => (
                   <small key={p.url} className="dim row-pr-review">
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }} onContextMenu={linkMenu(p.url)}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
                     {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
                     {p.ai?.draft && <> · <a href="#" title={t('reviews.page.openHint')} onClick={e => { e.preventDefault(); if (p.ai?.draft) openAiPage(p.ai.draft); }}>{t('reviews.page.open')}</a></>}
-                    {!readOnly && <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
-                      title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>}
+                    <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
+                      title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>
                   </small>))}
                 {r.missing && <small className="dim">{t('reviews.noRoom')}: {r.missing.join(', ')}</small>}
               </div>))}
@@ -112,12 +112,6 @@ export function PanelReview({ readOnly }: { readOnly?: boolean } = {}) {
           </div>
         ))}
       </div>
-  </>;
-  if (readOnly) return <div className="review-board">{body}</div>;
-  return (
-    <Device label={t('reviews.title').toUpperCase()} width={96} height onClose={closePanel}>
-      {notice && <p className="notice-console">{notice}</p>}
-      {body}
       {sel && <div className="button-bar">
         <button className="button-workshop" onClick={() => open(sel)} title={t('reviews.openHint')}>{sel.started ? t('reviews.continue') : t('reviews.open')}</button>
         {sel.started && <button className="button-workshop" onClick={() => done(sel)} title={t('reviews.doneHint')}>X · {t('reviews.done')}</button>}
