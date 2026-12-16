@@ -432,6 +432,7 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.remoteStopped': { es: 'Se ha parado.', en: 'It stopped.' },
   'server.notAGlb': { es: 'no es un glb', en: 'not a glb' },
   'server.unknownLanguage': { es: 'Idioma desconocido.', en: 'Unknown language.' },
+  'server.unknownView': { es: 'Vista desconocida: game o plain.', en: 'Unknown view: game or plain.' },
   'server.malformedMessage': { es: 'Mensaje mal formado.', en: 'Malformed message.' },
   // Main Gate, from GitHub (server/githubClone.ts)
   'server.githubRepoBadRef': { es: 'Escribe owner/nombre o pega la URL del repo en GitHub.', en: 'Type owner/name or paste the repo\'s GitHub URL.' },

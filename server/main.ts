@@ -1298,6 +1298,12 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       setLanguage(d.language); store.change(x => { x.language = d.language; });
       return true;
     }
+    // which client the window opens at start (Esc «Plain View» / the plain client's «Game View»); kept in settings
+    case 'view.set': {
+      if (d.value !== 'game' && d.value !== 'plain') throw new Error(t('server.unknownView'));
+      store.change(x => { if (d.value === 'plain') x.settings.view = 'plain'; else delete x.settings.view; });
+      return true;
+    }
     // el área de un repo (frontend, backend o crítico): su sector y su color
     case 'room.area': {
       const sr = e.rooms.find(s => s.id === d.roomId);
@@ -1833,8 +1839,10 @@ const server = http.createServer((req, res) => {
   // salvo las carátulas de lo que suena en la discoteca (imágenes del CDN de Spotify, que lee la pletina).
   const csp = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://i.scdn.co; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: data: ws://127.0.0.1:${PORT} ws://localhost:${PORT}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; frame-src 'self' http://127.0.0.1:* http://localhost:*`;
   const page = (name = 'index.html') => { const f = path.join(WEB, name); if (!existsSync(f)) return false; res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer' }); res.end(readFileSync(f, 'utf8')); return true; };
-  // the plain client (Esc → «Plain View») gets the game page's headers; until it is built, the game
-  if (existsSync(WEB) && (url === '/' || url === '/index.html' ? page() : url === '/plain.html' ? page('plain.html') || page() : (serve(req, res, WEB, url) || page()))) return;
+  // the plain client (Esc → «Plain View», then every start at / until «Game View») gets the game page's headers;
+  // until it is built, the game
+  const start = () => (store.state.settings.view === 'plain' && page('plain.html')) || page();
+  if (existsSync(WEB) && (url === '/' ? start() : url === '/index.html' ? page() : url === '/plain.html' ? page('plain.html') || page() : (serve(req, res, WEB, url) || page()))) return;
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(t('server.notBuilt'));
 });
 

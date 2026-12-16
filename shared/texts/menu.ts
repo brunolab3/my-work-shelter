@@ -12,7 +12,7 @@ export const MENU: Record<string, LocalizedText> = {
   'menu.ifTheShelterGoesBlack': { es: 'si el refugio se queda en negro; no corta nada', en: 'if the shelter goes black; nothing is interrupted' },
   'menu.plainView': { es: 'Plain View', en: 'Plain View' },
   'menu.gameView': { es: 'Game View', en: 'Game View' },
-  'menu.plainViewHint': { es: 'el mismo trabajo sin el refugio en 3D; al abrir, otra vez el juego', en: 'the same work without the 3D shelter; the game again at the next start' },
+  'menu.plainViewHint': { es: 'el mismo trabajo sin el refugio en 3D, también al volver a abrir, hasta «Game View»', en: 'the same work without the 3D shelter, at every start too, until «Game View»' },
   'menu.restartTheGame': { es: 'Reiniciar el juego', en: 'Restart the game' },
   'menu.appliesServerChangesTerminalsKeep': { es: 'aplica los cambios del servidor; las terminales siguen', en: 'applies server changes; terminals keep running' },
   'menu.goToTheSurface': { es: 'Salir a la superficie', en: 'Go to the surface' },
