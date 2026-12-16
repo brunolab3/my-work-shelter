@@ -10,12 +10,15 @@ import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type Plai
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom } from './view';
 import { PANELS, slots, hud, type PanelId, type PanelProps } from './slots';
 import { Board, DeployBlock, usePRs } from './Board';
+import { writing } from '../ui-core/keyboard';
+import { takeCmdK } from '../ui/Search';
 
 const useRooms = (): PlainRoom[] => {
   const state = live.use(e => e.state), repos = live.use(e => e.repos), sessions = live.use(e => e.sessions);
   return useMemo(() => sidebar(state, repos, sessions), [state, repos, sessions]);
 };
-const typing = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)); };
+// ⌘K is the switcher's, also from inside a terminal or the intercom (the game's finder catches it first and hands it over)
+takeCmdK(() => openSwitcher(!view.get().switcher));
 // back to the game: the stored choice first (plain-electron-switch's `view.set` action), then its page
 const toGame = () => client.action('view.set', { value: 'game' }).catch(() => {}).finally(() => location.assign('/'));
 
@@ -145,8 +148,8 @@ export function Shell() {
   const latest = useRef(all); latest.current = all;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openSwitcher(!view.get().switcher); return; }
-      if (e.metaKey || e.ctrlKey || e.altKey || typing(e) || view.get().switcher) return;
+      // not while typing or inside a game window (the game's own rule), nor a key a device or the intercom already took
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || writing(e) || (e.target as HTMLElement | null)?.tagName === 'SELECT' || view.get().switcher) return;
       const v = view.get(), id = currentRoom(v), here = id && hasSidebar(v.section) ? { task: roomView(v, id).task } : undefined;
       let to;
       if (/^[1-9]$/.test(e.key)) to = taskPlaces(latest.current)[Number(e.key) - 1];

@@ -9,17 +9,14 @@ import { Terminals, terminals, openTerminalIn } from '../ui/Terminals';
 import { Browsers, browsers, openPage } from '../ui/Browsers';
 import { juego } from '../ui/gameState';
 import { Bar } from '../ui/Bar';
-import { takeCmdK } from '../ui/Search';
 import { registerHud } from './slots';
-import { view, openSwitcher } from './view';
+import { view } from './view';
 import '../ui/styles.css';
 import './windows.css';
 
 // its own box takes the room the section tabs leave, which is what the Hud's compaction (fitBar.ts) measures against
 const PlainHud = () => <div className="plain-hud-fit"><Hud plain /></div>;
 registerHud(PlainHud);
-// ⌘K is the plain switcher's, also from inside a terminal or the intercom (the game's finder catches it first)
-takeCmdK(() => openSwitcher(!view.get().switcher));
 
 // the windows open below the room's panel tabs (or the top bar where there are none), so those stay in reach
 // (windows.css: --plain-windows-top); measured again when the view or the window's size changes
