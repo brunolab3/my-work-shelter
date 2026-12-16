@@ -1,9 +1,10 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
 // opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
-// panel mounts, ⌘K switches rooms and runs the game's finder, ⌘F finds in a page, Planning has trophies and the career
-// ladder, R opens the logbook, and no request or module loads Three.js (the detector is checked against the game page
-// first, which must load it). Test ids (the shell's contract): plain-board, plain-tab-<section>, plain-sidebar,
-// plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
+// panel mounts, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
+// Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
+// detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
+// plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
+// plain-panel-<name>, plain-switcher.
 // Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
 // notice and the Dock badge, and the window over its memory limit offers «Reload now».
@@ -11,7 +12,7 @@
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withToken } from './token.mjs';
@@ -27,12 +28,22 @@ for (const n of ['qa-alpha', 'qa-beta']) { mkdirSync(path.join(REPOS, n)); execF
 const COPY = path.join(REPOS, 'qa-alpha', '.claude', 'worktrees', 'QA-1');
 const git = (...a) => execFileSync('git', ['-c', 'user.name=qa', '-c', 'user.email=qa@example.com', ...a], { cwd: path.join(REPOS, 'qa-alpha') });
 git('commit', '-q', '--allow-empty', '-m', 'qa'); git('worktree', 'add', '-q', '-b', 'QA-1-copy', COPY);
+// a past conversation of qa-alpha in the server's own Claude config (CLAUDE_CONFIG_DIR), for ⌘K's «recent» to resume
+const CLAUDE = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-claude-')), OLD = '6f1c2a54-0b7e-4c1e-9d3a-2f5b8e7a9c10';
+for (const cwd of new Set([path.join(REPOS, 'qa-alpha'), realpathSync(path.join(REPOS, 'qa-alpha'))])) {
+  const folder = path.join(CLAUDE, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')); mkdirSync(folder, { recursive: true });
+  const at = new Date(Date.now() - 3600e3).toISOString(), base = { sessionId: OLD, cwd, gitBranch: 'main', version: '2.0.0', isSidechain: false, userType: 'external' };
+  writeFileSync(path.join(folder, OLD + '.jsonl'), [
+    { ...base, type: 'user', uuid: 'a1', parentUuid: null, timestamp: at, message: { role: 'user', content: 'QA old conversation to resume' } },
+    { ...base, type: 'assistant', uuid: 'a2', parentUuid: 'a1', timestamp: at, message: { role: 'assistant', model: 'x', content: [{ type: 'text', text: 'ok' }] } },
+  ].map(x => JSON.stringify(x)).join('\n') + '\n');
+}
 const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'intercom', 'worklog'];
 const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
 // a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
 for (let i = 0; i < 40 && (await up()); i++) await new Promise(r => setTimeout(r, 250));
 if (await up()) { console.error(`Port ${PORT} is taken: set SHELTER_PUERTO_QA`); process.exit(1); }
-const server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORT), SHELTER_SALIR_SIN_CLIENTES: '1' }, stdio: 'ignore' });
+const server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, CLAUDE_CONFIG_DIR: CLAUDE, SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORT), SHELTER_SALIR_SIN_CLIENTES: '1' }, stdio: 'ignore' });
 let failures = 0;
 const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -166,6 +177,15 @@ try {
   await pg.keyboard.type('shelter map'); await sleep(200); await pg.keyboard.press('Enter'); await sleep(400);
   check(!(await pg.isVisible(id('plain-switcher'))) && await pg.evaluate(() => window.__game.get().panel === 'map'), '⌘K "shelter map" + Enter runs the finder\'s action (the map opens)');
   await pg.evaluate(() => window.__game.set({ panel: null, panelData: null })); await sleep(200);
+  // and its recent conversations: Enter resumes one in its dweller's intercom (a tab to resume it, nothing sent)
+  await pg.keyboard.press('Meta+k'); await pg.waitForSelector(id('plain-switcher'), { timeout: 5000 }).catch(() => {});
+  check(await pg.waitForSelector(id('plain-find-rec:' + OLD), { timeout: 10000 }).then(() => true, () => false), '⌘K lists a recent conversation of the shelter\'s');
+  await pg.keyboard.type('QA old conversation'); await sleep(200);
+  check(await pg.$eval(`${id('plain-switcher')} li.selected`, x => x.dataset.testid).catch(() => null) === 'plain-find-rec:' + OLD, 'typing its title puts it first');
+  await pg.keyboard.press('Enter');
+  check(await pg.waitForFunction(old => window.__intercoms.get().list.some(c => c.tabs.some(x => x.view.resume?.claudeId === old)), OLD, { timeout: 5000 }).then(() => true, () => false), 'Enter resumes it in its dweller\'s intercom');
+  await pg.screenshot({ path: `${dir}/plain-resume.png` });
+  await pg.evaluate(() => { window.__game.set({ talkingWith: null }); window.__intercoms.set({ list: [] }); }); await sleep(200);
   // ⌘F: the find bar (web/src/ui/FindBar.tsx) on the «Página» window; with the focus in its <iframe>, Electron calls
   // window.__findShortcut, as here
   writeFileSync(path.join(DATA, 'qa-plan.md'), '# Plan\n\nPush the branch. Then push again.\n');
@@ -272,5 +292,5 @@ try {
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
   await pg.screenshot({ path: `${dir}/plain.png` }); console.log('->', `${dir}/plain.png`);
-} finally { await b.close(); server.kill(); for (let i = 0; i < 40 && (await up()); i++) await sleep(250); }
+} finally { await b.close(); server.kill(); rmSync(CLAUDE, { recursive: true, force: true }); for (let i = 0; i < 40 && (await up()); i++) await sleep(250); }
 console.log(failures ? `${failures} FALLOS` : 'todo OK'); process.exit(failures ? 1 : 0);

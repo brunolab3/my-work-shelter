@@ -1,8 +1,8 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
 // Planning, Deploy, Review, Work, Vault, Settings), the sidebar with the section's rooms and their tasks (holograms in
 // their task's color), the room in front with its tabs (its board, sections.tsx, then the panels, panels.tsx), the ⌘K
-// switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the next or previous one, t the terminal in front's room or
-// task, as the game's T). The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
+// switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the next or previous one, t the
+// terminal in front's room or task, as the game's T). The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
@@ -107,12 +107,9 @@ function Switcher({ rooms }: { rooms: PlainRoom[] }) {
   const [query, setQuery] = useState(''), [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null), ul = useRef<HTMLUListElement>(null);
   const { rows } = useFinderRows(query);
-  // with nothing typed, the open conversations (those waiting for you first) go before the rooms and tasks
-  const list = useMemo<Item[]>(() => {
-    const found = rows.filter(r => !r.id.startsWith('room:') && !GAME_ONLY.has(r.id)), first = query.trim() ? [] : found.filter(r => r.id.startsWith('sess:'));
-    return [...first.map(row => ({ row })), ...matches(rooms, query).slice(0, 50).map(place => ({ place })),
-      ...found.filter(r => !first.includes(r)).map(row => ({ row }))];
-  }, [rooms, query, rows]);
+  // the rooms and tasks first, then the finder's in its order
+  const list = useMemo<Item[]>(() => [...matches(rooms, query).slice(0, 50).map(place => ({ place })),
+    ...rows.filter(r => !r.id.startsWith('room:') && !GAME_ONLY.has(r.id)).map(row => ({ row }))], [rooms, query, rows]);
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => setAt(0), [query]);
   useEffect(() => { ul.current?.querySelector('li.selected')?.scrollIntoView({ block: 'nearest' }); }, [at]);

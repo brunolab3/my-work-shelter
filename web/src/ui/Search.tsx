@@ -219,7 +219,6 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
   return { rows, recent };
 }
 
-
 function Window() {
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
