@@ -449,6 +449,7 @@ function MenuGame() {
     { text: t('menu.options'), hint: t('menu.soundAndLanguage'), f: sub('options') },
     { text: t('menu.keyboardShortcuts'), hint: 'F1', f: sub('help') },
     { text: t('menu.reloadTheView'), hint: t('menu.ifTheShelterGoesBlack'), f: () => { SFX.click(); reloadView(); } },
+    { text: t('menu.plainView'), hint: t('menu.plainViewHint'), f: () => { SFX.click(); location.assign('/plain.html'); } },
     { text: t('menu.restartTheGame'), hint: t('menu.appliesServerChangesTerminalsKeep'), f: sub('restart') },
     { text: t('menu.leaveTheShelter'), hint: t('menu.surfacePhoneOrClose'), danger: true, f: sub('exit') },
   ];
