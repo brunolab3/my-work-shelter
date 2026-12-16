@@ -34,7 +34,7 @@ export function PlanningModes({ active, onBoard, onUpdate }: { active: 'board' |
   );
 }
 
-export function WorkLog({ goBack, onBoard }: { goBack: () => void; onBoard: () => void }) {
+export function WorkLog({ goBack, onBoard }: { goBack: () => void; onBoard?: () => void }) {
   const [data, setData] = useState<WorkLogData | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -66,7 +66,7 @@ export function WorkLog({ goBack, onBoard }: { goBack: () => void; onBoard: () =
   let keyless = false;
   return (
     <Device label={`${t('panels.planning')} · ${t('worklog.title')}${data?.demo ? ' · DEMO' : ''}`} width={92} height onClose={goBack}>
-      <PlanningModes active="update" onBoard={onBoard} />
+      {onBoard && <PlanningModes active="update" onBoard={onBoard} />}
       <p className="voice">{t('worklog.intro')}</p>
       {data?.demo && <p className="dim">{t('worklog.demo')}</p>}
       {error && <p className="notice-console">{error}</p>}

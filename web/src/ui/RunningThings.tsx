@@ -62,7 +62,18 @@ export function RunningThings() {
   );
 }
 
-function Lists({ snap }: { snap: RunningSnapshot }) {
+/** The popover's lists on their own (a block of the plain client's board): read now and every RUNNING_REFRESH_MS;
+ *  read-only, nothing to stop or reload */
+export function RunningList() {
+  const [snap, setSnap] = useState<RunningSnapshot | null>(null);
+  useEffect(() => {
+    const read = () => client.action<RunningSnapshot>('processes').then(setSnap).catch(() => {});
+    read(); const i = setInterval(read, RUNNING_REFRESH_MS); return () => clearInterval(i);
+  }, []);
+  return <div className="processes-list">{snap ? <Lists snap={snap} readOnly /> : <div className="dim">{t('panels.running.reading')}</div>}</div>;
+}
+
+function Lists({ snap, readOnly }: { snap: RunningSnapshot; readOnly?: boolean }) {
   // the helpers as one line, where their memory puts it among the game's processes
   const helpersAt = snap.game.findIndex(p => p.mb < snap.helpers.mb);
   const gameRows = snap.game.map(p => <Row key={p.pid} p={p} name={PART[p.part]} />);
@@ -74,7 +85,7 @@ function Lists({ snap }: { snap: RunningSnapshot }) {
     <div className="dim">{t('panels.running.total', { total: formatMb(snap.totalMb), threshold: formatMb(memoryThreshold()) })}</div>
     <section>
       <h4>{t('panels.running.game')} <span className="dim">{formatMb(snap.gameMb)}</span></h4>
-      <WindowReload />
+      {!readOnly && <WindowReload />}
       {gameRows}
     </section>
     <section>
@@ -87,13 +98,13 @@ function Lists({ snap }: { snap: RunningSnapshot }) {
       {!snap.dwellers.some(d => d.children.length) && <div className="dim">{t('panels.running.noJobs')}</div>}
       {snap.dwellers.filter(d => d.children.length).map(d => <React.Fragment key={d.pid}>
         <div className="process-of">{who(d.sessionId)}</div>
-        {d.children.map(c => <Row key={c.pid} p={c} stoppable />)}
+        {d.children.map(c => <Row key={c.pid} p={c} stoppable={!readOnly} />)}
       </React.Fragment>)}
     </section>
     <section>
       <h4>{t('panels.running.devServers')}</h4>
       {!snap.devServers.length && <div className="dim">{t('panels.running.noDevServers')}</div>}
-      {snap.devServers.map(p => <Row key={p.pid} p={p} by={by(p)} stoppable={p.sessionId != null} />)}
+      {snap.devServers.map(p => <Row key={p.pid} p={p} by={by(p)} stoppable={!readOnly && p.sessionId != null} />)}
     </section>
   </>;
 }

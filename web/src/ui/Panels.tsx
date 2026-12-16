@@ -260,7 +260,8 @@ function FloorPlan() {
 
 const ROOM_KEY: Record<string, string> = { comms: 'N', calendar: 'C', logistics: 'L', bodyshop: 'P' };
 const ago = (ts: number) => { const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? t('windows.nMinAgo', { n: Math.max(1, m) }) : m < 2880 ? t('windows.nHAgo', { n: Math.round(m / 60) }) : t('windows.nDaysAgo', { n: Math.round(m / 1440) }); };
-function RoomCard({ room, dwellers }: { room: any; dwellers: DwellerSummary[] }) {
+/** A room's card (the floor plan's; also a block of the plain client's board): read-only */
+export function RoomCard({ room, dwellers }: { room: any; dwellers: DwellerSummary[] }) {
   const repo = live.use(e => e.repos[room.id]);
   const notices = live.use(e => e.notifications);
   const events = live.use(e => e.events);

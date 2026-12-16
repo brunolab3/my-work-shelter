@@ -1,17 +1,17 @@
 // The plain client's board (top tab Board): the state of everything on one page, read-only blocks from the live data
 // and the server's existing actions: rooms, running work, plan usage, your PRs and reviews, finished tasks and the
 // deployment plan (also the Deploy tab, full size). Light views of what the game's panels show; the game's own
-// components replace them once web/src/ui/ no longer pulls in the 3D engine.
+// components replace them where they fit (the game's processes list in Running).
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { t } from '@shared/language';
 import type { PRBoard } from '@shared/board';
 import { BAR_WINDOWS, describeReset, limitLight } from '@shared/planLimits';
-import { formatMb, type RunningSnapshot } from '@shared/runningThings';
 import { blockersBetween, deployWaves, type BlockerManual, type TaskOrder } from '@shared/deploy';
 import { REVIEW_COLUMNS } from '@shared/reviews';
 import { pRTask } from '@shared/tasks';
 import { client, live } from '../net/client';
 import { UsageGraph } from '../ui/UsageGraph';
+import { RunningList } from '../ui/RunningThings';
 import { go } from './view';
 import { finishedTasks, type PlainRoom } from './model';
 
@@ -59,16 +59,15 @@ function RoomsBlock({ rooms }: { rooms: PlainRoom[] }) {
 }
 
 function RunningBlock() {
-  const snap = useAction<RunningSnapshot>('processes', 15_000).data;
   const sessions = live.use(e => e.sessions), state = live.use(e => e.state);
   const name = (id: string) => (state?.dwellers ?? []).find((h: any) => h.id === id)?.name ?? id;
   const room = (id: string) => (state?.rooms ?? []).find((s: any) => s.id === id)?.name ?? id;
   const open = Object.values(sessions).filter(s => s.state !== 'closed').sort((a, b) => b.updated - a.updated);
   return (
     <Block id="running" title={t('plain.board.running')}>
-      <p>{snap ? t('plain.board.memory', { mb: formatMb(snap.totalMb) }) : t('plain.board.reading')}</p>
       {open.length ? <ul className="plain-list">{open.map(s => <li key={s.id}><span className={`plain-state ${s.state}`}>{t(`plain.state.${s.state}`)}</span> <b>{name(s.dwellerId)}</b> <span className="plain-dim">{room(s.roomId)} · {s.title}</span></li>)}</ul>
         : <Empty text={t('plain.board.noConversations')} />}
+      <RunningList />
     </Block>
   );
 }

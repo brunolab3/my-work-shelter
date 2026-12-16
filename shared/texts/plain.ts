@@ -40,7 +40,6 @@ export const PLAIN: Record<string, LocalizedText> = {
   'plain.board.roomLine': { es: '{tasks} tareas · {conversations} conversaciones', en: '{tasks} tasks · {conversations} conversations' },
   'plain.board.tokens': { es: '{n} mil tokens', en: '{n}k tokens' },
   'plain.board.running': { es: 'En marcha', en: 'Running' },
-  'plain.board.memory': { es: 'Memoria total: {mb}', en: 'Total memory: {mb}' },
   'plain.board.reading': { es: 'Leyendo…', en: 'Reading…' },
   'plain.board.noConversations': { es: 'Ninguna conversación abierta', en: 'No open conversations' },
   'plain.board.plan': { es: 'Uso del plan', en: 'Plan usage' },
@@ -68,4 +67,8 @@ export const PLAIN: Record<string, LocalizedText> = {
   'plain.state.finished': { es: 'terminada', en: 'finished' },
   'plain.state.idle': { es: 'en reposo', en: 'idle' },
   'plain.state.error': { es: 'error', en: 'error' },
+  'plain.noTalkers': { es: 'Nadie con quien hablar en esta sala', en: 'Nobody to talk to in this room' },
+  'plain.reopen': { es: 'Volver a abrir', en: 'Open again' },
+  'plain.newTerminal': { es: 'Terminal', en: 'Terminal' },
+  'plain.noBrowsers': { es: 'Ningún navegador abierto: abre un sitio arriba.', en: 'No browser open: open a site above.' },
 };
