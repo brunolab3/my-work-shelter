@@ -318,6 +318,7 @@ Useful variables: `SHELTER_DATOS` (alternative data folder), `SHELTER_PUERTO` (a
 | `web/src/engine/` | Three.js: scene, materials, textures, camera | another visual style |
 | `web/src/world/` | the 3D shelter: rooms, dwellers and their routine, helpers, visitors, holograms, sky | a new room: `salas/`; another routine: `dweller.ts` |
 | `web/src/ui/` | the React interface: top bar, intercom, terminals, browsers, devices, git client | a device or an activity: `Activities.tsx` |
+| `web/src/plain/` | the plain client (`/plain.html`, Esc → «Plain View»): the same server and UI without the 3D world, in sections with a sidebar | a section's board: `sections.tsx`; a panel: `panels.tsx` |
 | `electron/` | the game window, the embedded browsers and Spotify's windowless Chrome | |
 | `scripts/` | startup, app install and end-to-end QA (`qa-*`) | |
 
