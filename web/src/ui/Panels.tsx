@@ -401,7 +401,7 @@ function GameOptions() {
   const [, refresh] = useState(0);
   const au = sound.settings;
   const pct = ['0 %', '10 %', '20 %', '30 %', '40 %', '50 %', '60 %', '70 %', '80 %', '90 %', '100 %'];
-  const vol = (k: string) => ({ lbl: t(({ master: 'menu.masterVolume', ambient: 'menu.ambience', music: 'menu.roomMusic', sfx: 'menu.effects', ui: 'menu.interface', voces: 'menu.dwellerChatter', keyboard: 'menu.typingYourKeyboard' } as any)[k]), values: pct, current: Math.round((au as any)[k] * 10), set: (n: number) => { sound.save({ [k]: n / 10 }); refresh(x => x + 1); SFX.tick(); } });
+  const vol = (k: string) => ({ lbl: t(({ master: 'menu.masterVolume', ambiente: 'menu.ambience', musica: 'menu.roomMusic', sfx: 'menu.effects', ui: 'menu.interface', voces: 'menu.dwellerChatter', teclado: 'menu.typingYourKeyboard' } as any)[k]), values: pct, current: Math.round((au as any)[k] * 10), set: (n: number) => { sound.save({ [k]: n / 10 }); refresh(x => x + 1); SFX.tick(); } });
   const rows: Row[] = [
     // cambiar de idioma recarga la vista: los carteles de las salas se pintan al montarlas
     { lbl: t('menu.language') + (language() === 'es' ? ' · Language' : ''), values: LANGUAGES.map(x => x.text), current: Math.max(0, LANGUAGES.findIndex(x => x.value === language())), set: k => { const v = LANGUAGES[k].value; if (v === language()) return; setLanguage(v); client.action('language', { language: v }).catch(() => {}).finally(reloadView); } },

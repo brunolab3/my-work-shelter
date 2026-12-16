@@ -16,7 +16,7 @@ live.subscribe(() => {
   const v = live.get(); const e = v.state;
   const unseen = v.notifications.filter((n: any) => !n.view);
   const demo = Object.values(v.integrations).some((i: any) => i.mode === 'demo');
-  const p: any = { notificationsWithoutSee: unseen.length, demo };
+  const p: any = { unseenNotifications: unseen.length, demo };
   if (e) { p.shelter = e.name || GAME_NAME; p.scrap = e.jugador?.scrap ?? 0; }
   const j = juego.get();
   if (Object.keys(p).some(k => (j as any)[k] !== p[k] && JSON.stringify((j as any)[k]) !== JSON.stringify(p[k]))) juego.set(p);
