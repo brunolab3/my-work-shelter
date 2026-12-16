@@ -31,7 +31,9 @@ kbd { font: 10px Menlo, monospace; color: var(--dim); border: 1px solid var(--li
 .plain-switcher { width: min(560px, 90vw); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 .plain-switcher input { width: 100%; box-sizing: border-box; padding: 12px 14px; font: inherit; font-size: 15px; background: none; color: var(--text); border: 0; border-bottom: 1px solid var(--line); outline: none; }
 .plain-switcher ul { list-style: none; margin: 0; padding: 4px 0; max-height: 50vh; overflow-y: auto; }
-.plain-switcher li { padding: 6px 14px; cursor: pointer; }
+.plain-switcher li { padding: 6px 14px; cursor: pointer; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.plain-switcher li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain-switcher li.plain-switcher-section { cursor: default; padding: 8px 14px 2px; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
 .plain-switcher li.selected { background: #263449; }
 .plain-panel[hidden] { display: none; }
 button:focus:not(:focus-visible) { outline: none; }

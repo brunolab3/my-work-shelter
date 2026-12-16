@@ -1,19 +1,19 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
 // Planning, Deploy, Review, Work, Vault, Settings), the sidebar with the section's rooms and their tasks (holograms in
 // their task's color), the room in front with its tabs (its board, sections.tsx, then the panels, panels.tsx), the ⌘K
-// switcher and one-key jumps (1–9 a task by its number, j/k the next or previous one, t the terminal in front's room or
+// switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the next or previous one, t the terminal in front's room or
 // task, as the game's T). The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
-import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency } from './model';
+import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency, type Match } from './model';
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
 import { PANELS, slots, hud, type PanelProps } from './slots';
 import { boardOf, firstPanel } from './sections';
 import { Board } from './Board';
 import { Stage, openTerminalOf } from './panels';
 import { writing } from '../ui-core/keyboard';
-import { takeCmdK } from '../ui/Search';
+import { takeCmdK, useFinderRows, runRow, type Row } from '../ui/Search';
 import { switchView } from '../ui/Panels';
 import { DeploymentBoard } from '../ui/Deploy';
 import { PLANNING_ROOM } from '@shared/layout';
@@ -98,13 +98,30 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
 // the game's deployment plan (the coordination room's, as its room panel opens it): blockers, pre-flight, the plan
 const DeployPage = () => <div className="plain-panel" data-testid="plain-deploy"><Stage><DeploymentBoard roomId={PLANNING_ROOM} goBack={() => {}} /></Stage></div>;
 
+// ⌘K: the rooms and tasks of the shell, then the game's finder (Search.tsx: conversations, actions, PR lists,
+// dwellers; its «go to» rooms are the switcher's own already)
+// the finder's actions with nothing to show here: the economy's panels (Panels drops their keys too) and the 3D scene
+const GAME_ONLY = new Set(['bodyshop', 'inventory', 'adapt']);
+type Item = { place: Match; row?: undefined } | { row: Row; place?: undefined };
 function Switcher({ rooms }: { rooms: PlainRoom[] }) {
   const [query, setQuery] = useState(''), [at, setAt] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  const list = useMemo(() => matches(rooms, query).slice(0, 50), [rooms, query]);
+  const input = useRef<HTMLInputElement>(null), ul = useRef<HTMLUListElement>(null);
+  const { rows } = useFinderRows(query);
+  // with nothing typed, the open conversations (those waiting for you first) go before the rooms and tasks
+  const list = useMemo<Item[]>(() => {
+    const found = rows.filter(r => !r.id.startsWith('room:') && !GAME_ONLY.has(r.id)), first = query.trim() ? [] : found.filter(r => r.id.startsWith('sess:'));
+    return [...first.map(row => ({ row })), ...matches(rooms, query).slice(0, 50).map(place => ({ place })),
+      ...found.filter(r => !first.includes(r)).map(row => ({ row }))];
+  }, [rooms, query, rows]);
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => setAt(0), [query]);
-  const pick = (i: number) => { const m = list[i]; if (m) go(m.roomId, m.section, m.task ?? null); };
+  useEffect(() => { ul.current?.querySelector('li.selected')?.scrollIntoView({ block: 'nearest' }); }, [at]);
+  const pick = (i: number) => {
+    const m = list[i];
+    if (m?.place) go(m.place.roomId, m.place.section, m.place.task ?? null);
+    else if (m?.row) { openSwitcher(false); runRow(m.row); }
+  };
+  const section = (m?: Item) => m && (m.place ? t('plain.switcherPlaces') : m.row.section);
   return (
     <div className="plain-switcher-back" onMouseDown={e => { if (e.target === e.currentTarget) openSwitcher(false); }}>
       <div className="plain-switcher" role="dialog" data-testid="plain-switcher">
@@ -115,12 +132,14 @@ function Switcher({ rooms }: { rooms: PlainRoom[] }) {
             else if (e.key === 'Enter') { e.preventDefault(); pick(at); }
             else if (e.key === 'Escape') { e.preventDefault(); openSwitcher(false); }
           }} />
-        <ul>
-          {list.map((m, i) => (
-            <li key={m.task ?? m.roomId} className={i === at ? 'selected' : ''} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>
-              <b>{m.label}</b> <span className="plain-dim">{m.task ? m.detail : t(`plain.section.${m.section}`)}</span>
-            </li>
-          ))}
+        <ul ref={ul}>
+          {list.map((m, i) => [
+            section(m) !== section(list[i - 1]) && <li key={'§' + i} className="plain-switcher-section">{section(m)}</li>,
+            <li key={m.place ? m.place.task ?? m.place.roomId : m.row.id} data-testid={m.row && `plain-find-${m.row.id}`} className={i === at ? 'selected' : ''} onMouseEnter={() => setAt(i)} onClick={() => pick(i)}>
+              {m.place ? <><b>{m.place.label}</b> <span className="plain-dim">{m.place.task ? m.place.detail : t(`plain.section.${m.place.section}`)}</span></>
+                : <>{m.row.state && <Light urgency={m.row.state === 'waiting' || m.row.state === 'error' ? m.row.state : m.row.state === 'working' || m.row.state === 'starting' ? 'working' : 'idle'} />}<b>{m.row.text}</b> {m.row.hint && <span className="plain-dim">{m.row.hint}</span>}{m.row.key && <kbd>{m.row.key}</kbd>}</>}
+            </li>,
+          ])}
           {!list.length && <li className="plain-dim">{t('plain.noMatches')}</li>}
         </ul>
       </div>

@@ -140,27 +140,28 @@ const USES = 'shelter.search.uses';
 const uses = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(USES) || '{}'); } catch { return {}; } };
 function log(id: string) { try { const u = uses(); u[id] = (u[id] ?? 0) + 1; localStorage.setItem(USES, JSON.stringify(u)); } catch {} }
 
-interface Row { id: string; section: string; text: string; hint?: string; key?: string; state?: string; f: () => void; p: number }
+export interface Row { id: string; section: string; text: string; hint?: string; key?: string; state?: string; f: () => void; p: number }
 const STATE_ORDER: Record<string, number> = { waiting: 0, error: 1, working: 2, starting: 2, finished: 3, idle: 4 };
 const TXT_STATE: Record<string, string> = { waiting: 'te espera', error: 'avería', working: 'trabajando', starting: 'arrancando', finished: 'terminado', idle: 'listo' };
+
+/** Runs a picked row, counted for the recurring ones (the finder closed first) */
+export function runRow(f: Row) { log(f.id.startsWith('sess:') || f.id.startsWith('rec:') ? 'conversations' : f.id); SFX.click(); f.f(); }
 
 export function Search() {
   const open = search.use(e => e.open);
   return open ? <Window /> : null;
 }
 
-function Window() {
-  const [q, setQ] = useState('');
-  const [i, setI] = useState(0);
+/** The finder's results for what is typed: open and recent conversations, scheduled messages, actions (PR lists and
+ *  pre-flights among them) and, typing, dwellers and rooms; also the plain client's switcher's (web/src/plain/Shell.tsx) */
+export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversation[] | null } {
   const [recent, setRecent] = useState<RecentConversation[] | null>(recentLast);
-  const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const sessions = live.use(e => e.sessions);
   const dwellers = juego.use(e => e.dwellers);
   const copies = juego.use(e => e.copies);
   const rooms: any[] = live.use(e => e.state?.rooms ?? []);
   const scheduled = live.use(e => e.scheduled);
-  useEffect(() => { input.current?.focus(); client.action<RecentConversation[]>('conversations.recent', { limit: 20 }).then(r => { recentLast = r; setRecent(r); }).catch(() => setRecent(x => x ?? [])); }, []);
+  useEffect(() => { client.action<RecentConversation[]>('conversations.recent', { limit: 20 }).then(r => { recentLast = r; setRecent(r); }).catch(() => setRecent(x => x ?? [])); }, []);
 
   const rows = useMemo<Row[]>(() => {
     const words = normal(q).split(/\s+/).filter(Boolean);
@@ -207,7 +208,7 @@ function Window() {
     if (typed && taskHasPRs(typed, jiraBoard.get().prs) && !out.some(f => f.id === 'preflight:' + typed)) { const a = preflightAction(typed); out.push({ id: a.id, section: t('windows.actions'), text: a.text, hint: a.hint, f: a.f, p: 4 }); }
     if (searching) {
       for (const h of dwellers) { const p = score(words, t('windows.talkToName', { name: h.name }), `${h.nickname} ${h.nameRoom} habitante`); if (p) out.push({ id: 'dweller:' + h.id, section: t('panels.dwellers'), text: t('windows.talkToName', { name: h.name }), hint: h.nameRoom, f: () => { onShelter(); goA(h.room, h.id, true); }, p }); }
-      for (const s of rooms) { const p = score(words, t('panels.goToRoom', { room: s.name }), `${s.type} sala`); if (p) out.push({ id: 'sala:' + s.id, section: t('panels.searchRooms'), text: t('panels.goToRoom', { room: s.name }), hint: s.path ? s.path.replace(/^\/Users\/[^/]+/, '~') : undefined, f: () => { onShelter(); goA(s.id); }, p }); }
+      for (const s of rooms) { const p = score(words, t('panels.goToRoom', { room: s.name }), `${s.type} sala`); if (p) out.push({ id: 'room:' + s.id, section: t('panels.searchRooms'), text: t('panels.goToRoom', { room: s.name }), hint: s.path ? s.path.replace(/^\/Users\/[^/]+/, '~') : undefined, f: () => { onShelter(); goA(s.id); }, p }); }
     }
     // con algo escrito, por secciones en el orden de la mejor de cada una
     if (!searching) return out;
@@ -215,10 +216,21 @@ function Window() {
     for (const f of out) best.set(f.section, Math.max(best.get(f.section) ?? 0, f.p));
     return out.sort((a, b) => (best.get(b.section)! - best.get(a.section)!) || (a.section === b.section ? b.p - a.p : a.section.localeCompare(b.section))).slice(0, 40);
   }, [q, sessions, recent, dwellers, copies, rooms, scheduled]);
+  return { rows, recent };
+}
+
+
+function Window() {
+  const [q, setQ] = useState('');
+  const [i, setI] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const { rows, recent } = useFinderRows(q);
+  useEffect(() => { input.current?.focus(); }, []);
 
   useEffect(() => { setI(0); }, [q]);
   useEffect(() => { list.current?.querySelector('.row-search.active')?.scrollIntoView({ block: 'nearest' }); }, [i]);
-  const pick = (k: number) => { const f = rows[k]; if (!f) { SFX.notAllowed(); return; } log(f.id.startsWith('sess:') || f.id.startsWith('rec:') ? 'conversations' : f.id); closeSearch(false); SFX.click(); f.f(); };
+  const pick = (k: number) => { const f = rows[k]; if (!f) { SFX.notAllowed(); return; } closeSearch(false); runRow(f); };
 
   return (
     <div className="search-backdrop interactive" onMouseDown={e => { if (e.target === e.currentTarget) closeSearch(); }}>

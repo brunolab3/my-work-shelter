@@ -1,9 +1,9 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
 // opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
-// panel mounts, ⌘K switches rooms, Planning has trophies and the career ladder, R opens the logbook, and no request or
-// module loads Three.js (the detector is checked against the game page first, which must load it). Test ids (the shell's
-// contract): plain-board, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in
-// front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
+// panel mounts, ⌘K switches rooms and runs the game's finder, ⌘F finds in a page, Planning has trophies and the career
+// ladder, R opens the logbook, and no request or module loads Three.js (the detector is checked against the game page
+// first, which must load it). Test ids (the shell's contract): plain-board, plain-tab-<section>, plain-sidebar,
+// plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
 // Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
 // notice and the Dock badge, and the window over its memory limit offers «Reload now».
@@ -11,7 +11,7 @@
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withToken } from './token.mjs';
@@ -76,7 +76,7 @@ try {
 
   const pg = await b.newPage({ viewport: { width: 1400, height: 900 } });
   pg.on('pageerror', e => check(false, 'page error: ' + e.message));
-  await pg.addInitScript(() => localStorage.setItem('shelter.language', 'en'));
+  await pg.addInitScript(() => { try { localStorage.setItem('shelter.language', 'en'); } catch {} });   // not in a sandboxed page (⌘F's)
   // Electron's window bridge (electron/preload), only what the notices and the memory watch use
   await pg.addInitScript(() => {
     const q = window.__qaWindow = { notices: [], badges: [], reloads: 0, memory: () => {} };
@@ -122,6 +122,29 @@ try {
     await pg.keyboard.press('Escape'); await sleep(200);
     check(!(await pg.isVisible(id('plain-switcher'))), 'Esc closes the switcher');
   }
+  // ⌘K is also the game's finder (web/src/ui/Search.tsx): its actions (PR lists among them) and conversations
+  await pg.keyboard.press('Meta+k'); await pg.waitForSelector(id('plain-switcher'), { timeout: 5000 }).catch(() => {});
+  check(await pg.waitForSelector(id('plain-find-prs'), { timeout: 5000 }).then(() => true, () => false), '⌘K lists the finder\'s actions (its pull requests list among them)');
+  await pg.screenshot({ path: `${dir}/plain-finder.png` });
+  check(!(await pg.$(id('plain-find-bodyshop'))) && !(await pg.$(id('plain-find-inventory'))), 'but not the game-only ones (Body Shop, inventory)');
+  await pg.keyboard.type('shelter map'); await sleep(200); await pg.keyboard.press('Enter'); await sleep(400);
+  check(!(await pg.isVisible(id('plain-switcher'))) && await pg.evaluate(() => window.__game.get().panel === 'map'), '⌘K "shelter map" + Enter runs the finder\'s action (the map opens)');
+  await pg.evaluate(() => window.__game.set({ panel: null, panelData: null })); await sleep(200);
+  // ⌘F: the find bar (web/src/ui/FindBar.tsx) on the «Página» window; with the focus in its <iframe>, Electron calls
+  // window.__findShortcut, as here
+  writeFileSync(path.join(DATA, 'qa-plan.md'), '# Plan\n\nPush the branch. Then push again.\n');
+  const { page } = await pg.evaluate(p => window.__client.action('link.local', { path: p }), path.join(DATA, 'qa-plan.md'));
+  await pg.evaluate(p => window.__windows.openPage(p.url, p.title, undefined, p.path), page);
+  if (await pg.waitForSelector('.window-browser iframe.vn-page', { timeout: 8000 }).then(() => true, () => false)) {
+    await sleep(800); await pg.click('.window-browser iframe.vn-page', { position: { x: 200, y: 200 } });
+    check(await pg.evaluate(() => window.__findShortcut()), '⌘F (window.__findShortcut) takes the page window');
+    check(await pg.waitForSelector('.vn-body .bar-find', { timeout: 5000 }).then(() => true, () => false), 'the find bar opens on it');
+    await pg.keyboard.type('push');
+    check(await pg.waitForFunction(() => document.querySelector('.bar-find-count')?.textContent === '1/2', null, { timeout: 5000 }).then(() => true, () => false), 'and finds the page\'s matches (1/2)');
+    await pg.keyboard.press('Escape'); await sleep(300);
+    check(!(await pg.$('.bar-find')), 'Esc closes the find bar');
+    await pg.evaluate(() => window.__windows.browsers.set({ list: [] })); await sleep(200);
+  } else check(false, 'the «Página» window opens for ⌘F');
   // the Deploy tab is the game's deployment board
   await pg.click(id('plain-tab-deploy')); await sleep(500);
   check(await pg.waitForSelector(`${id('plain-deploy')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Deploy shows the game\'s deployment board');
