@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { t, locale } from '@shared/language';
 import { client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
 import { openLink } from './Browsers';

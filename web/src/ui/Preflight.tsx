@@ -6,9 +6,9 @@
 // over whatever is open (not a panel): Esc or a click outside closes it and leaves everything underneath as it was.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
-import { keyboard } from '../engine/keyboard';
+import { keyboard } from '../ui-core/keyboard';
 import { Keys, useKeys } from './device';
 import { Store } from './store';
 import { openLink } from './Browsers';

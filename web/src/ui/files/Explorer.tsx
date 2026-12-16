@@ -14,8 +14,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type * as Monaco from 'monaco-editor';
 import { live, client } from '../../net/client';
 import { t, language } from '@shared/language';
-import { SFX } from '../../audio/sound';
-import { firstMapNow } from '../../engine/focus';
+import { SFX } from '../../ui-core/audio';
+import { firstMapNow } from '../../ui-core/focus';
 import { WindowButtons, CMD, MAC, nextZ } from '../windows';
 import { openTerminalIn } from '../Terminals';
 import { openGit } from '../git/window';

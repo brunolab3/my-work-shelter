@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { juego } from './gameState';
 import { t, language, tIs } from '@shared/language';
 import { live, client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { Device, Options, Keys, useMenu, useKeys, type ItemMenu } from './device';
 import { SHOP } from '@shared/catalog';
 import { INTEGRATION_STATE_SHORT } from '@shared/labels';

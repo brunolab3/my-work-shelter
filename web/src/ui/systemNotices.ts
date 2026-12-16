@@ -6,7 +6,7 @@ import { live } from '../net/client';
 import { juego } from './gameState';
 import { openConversation } from './Dialog';
 import { sessionOwner } from './copies';
-import { firstMapNow } from '../engine/focus';
+import { firstMapNow } from '../ui-core/focus';
 import { noticeChanges, dockBadge } from './pendingNotices';
 import { t, tIs } from '@shared/language';
 import type { SessionSummary } from '@shared/protocol';

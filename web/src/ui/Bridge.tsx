@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { juego } from './gameState';
 import { t, tIs } from '@shared/language';
 import { live, client, type Notice } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { Device, Keys, useKeys } from './device';
 import { LOOK } from '@shared/labels';
 import { GAME_NAME } from '@shared/protocol';

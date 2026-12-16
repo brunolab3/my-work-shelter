@@ -1,18 +1,5 @@
-// Ritmo de pintado con el juego en primer plano. Pintar el refugio cuesta lo mismo con poca o mucha resolución (unas
-// 650 llamadas de dibujo por fotograma): lo que gasta CPU es cuántos fotogramas se pintan. En automático, 60 fps mientras
-// algo se mueve por tu mano (anda el Supervisor, se mueve la cámara, ratón o teclas sobre el refugio), 30 si solo se mira
-// (los habitantes se ven igual de fluidos) y 10 con una ventana maximizada encima. Se guarda en este navegador.
-
-export type FrameRate = 'auto' | '60' | '30';
-export const FRAME_RATES: FrameRate[] = ['auto', '60', '30'];
-const KEY = 'shelter.frameRate';
-
-let current: FrameRate = (() => {
-  try { const v = localStorage.getItem(KEY); if (FRAME_RATES.includes(v as FrameRate)) return v as FrameRate; } catch {}
-  return 'auto';
-})();
-export function frameRate(): FrameRate { return current; }
-export function setFrameRate(v: FrameRate) { current = v; try { localStorage.setItem(KEY, v); } catch {} }
+// How fast the engine paints, from the frame-rate setting (ui-core/frameRate.ts) and what is going on on screen.
+import type { FrameRate } from '../ui-core/frameRate';
 
 /** la cámara se ha movido (con margen: su suavizado se acerca al objetivo sin llegar nunca del todo) */
 export function cameraMoved(a: ArrayLike<number>, b: ArrayLike<number>, margin = 1e-4): boolean {

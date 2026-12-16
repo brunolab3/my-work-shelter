@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego } from './gameState';
 import { t, language, tIs } from '@shared/language';
 import { live, client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
 import { describeWhenShort, describeWhen } from '@shared/scheduled';

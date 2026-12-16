@@ -2,15 +2,10 @@
 // de cerca (la vista previa, que se mueve) o para sacarle una miniatura (cada pieza puesta sobre quien se está vistiendo).
 import * as THREE from 'three';
 import { Character } from '../character';
-import type { Look, Slot } from '@shared/appearance';
+import type { Look } from '@shared/appearance';
+import type { Focus, StudioView } from '../../ui-core/portraits';
 
-export type Focus = 'cara' | 'cabeza' | 'torso' | 'piernas' | 'body' | 'espalda';
-export const FOCUS: Record<Slot | 'colores', Focus> = {
-  cara: 'cara', cejas: 'cara', pelo: 'cabeza', barba: 'cara', cabeza: 'cabeza', sombrero: 'cabeza', gafas: 'cara',
-  torso: 'torso', brazos: 'torso', piernas: 'piernas', espalda: 'espalda', complemento: 'body', colores: 'body',
-};
-
-export class Studio {
+export class Studio implements StudioView {
   r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam: THREE.PerspectiveCamera;
   p: Character | null = null;
   private goal = new THREE.Vector3(0, 1, 0); private distance = 4; private heightCam = 1;
@@ -66,6 +61,8 @@ export class Studio {
     if (e === 'espalda') this.rotation = Math.PI + 0.45;
     if (immediate) { this.goal.copy(this.obj.goal); this.distance = d; this.heightCam = this.obj.heightCam; }
   }
+
+  resize(width: number, height: number) { this.r.setSize(width, height, false); this.cam.aspect = width / height; this.cam.updateProjectionMatrix(); }
 
   update(dt: number) {
     const k = 1 - Math.exp(-dt * 7);

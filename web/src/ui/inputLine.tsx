@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Attachment } from '@shared/protocol';
 import { client, live, addNotice } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { MAC } from './windows';
 import { t } from '@shared/language';
 

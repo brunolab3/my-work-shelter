@@ -6,7 +6,7 @@
 import React, { useState } from 'react';
 import { live, client } from '../net/client';
 import { juego } from './gameState';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { REVIEW_COLUMNS, type Review, type ReviewPRCard } from '@shared/reviews';

@@ -13,7 +13,7 @@ import { juego } from './gameState';
 import { intercoms } from './Dialog';
 import { memoryReloadButton, reloadForMemory, windowMemory } from './memoryReload';
 import { formatAge, memoryThreshold, pollWhileOpen, shortCommand } from './runningList';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 
 const PART: Record<GamePart, string> = {
   server: t('panels.running.part.server'), supervisor: t('panels.running.part.supervisor'), main: t('panels.running.part.main'),

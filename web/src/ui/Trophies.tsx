@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { t, locale } from '@shared/language';
 import { client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { Device, Keys, useKeys } from './device';
 import { openLink } from './Browsers';
 import { DEFAULT_SOURCES, fileText, type RequirementState, type TrophyKind, type TrophyRule, type TrophyState } from '@shared/trophies';

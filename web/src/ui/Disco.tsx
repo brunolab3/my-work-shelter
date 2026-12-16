@@ -10,13 +10,13 @@
 // la despliega para manejarla con el teclado (Espacio, ←→ ±10 s, ⇧←→ temas, ↑↓ volumen, Intro abre Spotify, Esc sale).
 import React, { useEffect, useRef, useState } from 'react';
 import type { MusicState } from '@shared/protocol';
-import { firstMapNow } from '../engine/focus';
+import { firstMapNow } from '../ui-core/focus';
 import { live } from '../net/client';
-import { SFX, sound } from '../audio/sound';
+import { SFX, sound } from '../ui-core/audio';
 import { openBrowser, onFront, minimize, browsers, evaluateIn, IN_ELECTRON } from './Browsers';
 import { Store } from './store';
 import { juego } from './gameState';
-import { writing } from '../engine/keyboard';
+import { writing } from '../ui-core/keyboard';
 import { MAC, CMD } from './windows';
 import { t } from '@shared/language';
 import { selection as barSelection } from './Bar';

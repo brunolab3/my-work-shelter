@@ -8,8 +8,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { live, client } from '../../net/client';
 import { t } from '@shared/language';
-import { SFX } from '../../audio/sound';
-import { firstMapNow } from '../../engine/focus';
+import { SFX } from '../../ui-core/audio';
+import { firstMapNow } from '../../ui-core/focus';
 import { windowShortcut, WindowButtons, CMD, MAC } from '../windows';
 import { openTerminalIn } from '../Terminals';
 import { openFiles } from '../files/window';

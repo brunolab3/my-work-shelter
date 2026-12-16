@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Engine } from '../engine/render';
 import { ShelterCamera } from '../engine/camera';
-import { keyboard } from '../engine/keyboard';
+import { keyboard } from '../ui-core/keyboard';
 import { BACKGROUND, HEIGHT, SLAB, FLOOR, FRAME, MODULE, box, world, type Room, type Interactive } from './rooms/common';
 import { VARIANTS } from '../engine/palette';
 import { buildRoom, type SavedRoom } from './rooms';

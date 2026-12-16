@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego, type Panel } from './gameState';
 import { t, tIs } from '@shared/language';
 import { live, client } from '../net/client';
-import { SFX, sound } from '../audio/sound';
+import { SFX, sound } from '../ui-core/audio';
 import { Device, Options, Keys, closePanel, useMenu, useKeys, type ItemMenu } from './device';
 import { PIECES, HARVESTS, SHOP, SIGNALS, arma as weaponData } from '@shared/catalog';
 import type { LogInput, SessionSummary } from '@shared/protocol';

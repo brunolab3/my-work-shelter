@@ -1,8 +1,8 @@
 // Piezas comunes de los aparatos del refugio (intercomunicador, plano, cámara acorazada, opciones…): carcasa de chapa con rejilla
 // y piloto, pantalla de fósforo, menús con teclado (↑↓ o W/S, Enter/E/Espacio, Esc) y filas de ajuste con ←→.
 import React, { useEffect, useRef, useState } from 'react';
-import { keyboard } from '../engine/keyboard';
-import { SFX } from '../audio/sound';
+import { keyboard } from '../ui-core/keyboard';
+import { SFX } from '../ui-core/audio';
 import { juego } from './gameState';
 import { t } from '@shared/language';
 

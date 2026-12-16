@@ -2,7 +2,7 @@
 // la barra, fila ARCH). Se abre con F en el refugio (en una sala con carpeta, con la suya), desde el panel de la sala o
 // desde el cliente de git, con el repo que se está viendo.
 import { Store } from '../store';
-import { SFX } from '../../audio/sound';
+import { SFX } from '../../ui-core/audio';
 import { nextZ } from '../windows';
 
 export interface FilesWindow { isOpen: boolean; minimized: boolean; maximized: boolean; z: number; root: string | null; open: { rel: string; line?: number } | null }

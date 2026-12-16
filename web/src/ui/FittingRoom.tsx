@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego } from './gameState';
 import { live, client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t, tIs } from '@shared/language';
 import { Device, Options, Keys, closePanel, useMenu, useKeys } from './device';
 import {
@@ -13,7 +13,7 @@ import {
   HUMAN_SLOTS, SLOTS_ROBOT, REQUIRED, COLORS_OF, SLOT_NAME, REGIONS, PIECE, STOCK,
   type Look, type Slot, type Region, type Piece,
 } from '@shared/appearance';
-import { Studio, FOCUS, thumbnail, type Focus } from '../world/figure/studio';
+import { FOCUS, thumbnail, studio as openStudio, type Focus, type StudioView } from '../ui-core/portraits';
 
 type Cat = Slot | 'colores';
 const COLS = 5;
@@ -253,17 +253,18 @@ function RowColor({ region, especie, value, fallback, active, onSet }: { region:
 // ---------------------------------------------------------------- la vista grande, que se mueve
 function Preview({ look, focus, onMount }: { look: Look; focus: Focus; onMount: (r: Set<number>, d: Partial<Record<Region, string>>) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const studio = useRef<Studio | null>(null);
+  const studio = useRef<StudioView | null>(null);
   const focusRef = useRef(focus); focusRef.current = focus;
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const div = box.current!; const cv = document.createElement('canvas'); div.prepend(cv);
     const { width, height } = div.getBoundingClientRect();
-    const e = new Studio(cv, Math.max(50, width), Math.max(50, height)); studio.current = e;
+    const e = openStudio(cv, Math.max(50, width), Math.max(50, height)); studio.current = e;
+    if (!e) { cv.remove(); return; }
     let t0 = performance.now(), raf = 0;
     const loop = () => { const t = performance.now(); e.update(Math.min(0.05, (t - t0) / 1000)); t0 = t; raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
-    const ro = new ResizeObserver(() => { const r = div.getBoundingClientRect(); if (r.width > 10 && r.height > 10) { e.r.setSize(r.width, r.height, false); e.cam.aspect = r.width / r.height; e.cam.updateProjectionMatrix(); e.frame(focusRef.current); } });
+    const ro = new ResizeObserver(() => { const r = div.getBoundingClientRect(); if (r.width > 10 && r.height > 10) { e.resize(r.width, r.height); e.frame(focusRef.current); } });
     ro.observe(div);
     // arrastrar para girar
     let x0: number | null = null;

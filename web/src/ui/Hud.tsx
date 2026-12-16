@@ -14,8 +14,8 @@ import { openLink, openNotice } from './Browsers';
 import { useKeys } from './device';
 import { RunningThings } from './RunningThings';
 import { useFitBar } from './fitBar';
-import { keyboard } from '../engine/keyboard';
-import { SFX } from '../audio/sound';
+import { keyboard } from '../ui-core/keyboard';
+import { SFX } from '../ui-core/audio';
 import { nextEvent, urgency, alertDue, type MeetingEvent } from '@shared/meeting';
 import { BAR_WINDOWS, PACE_YELLOW, describeReset, limitLight, rejectedWindows, windowPace, windowStart, worstLight, type PlanLimit, type PlanLimits } from '@shared/planLimits';
 

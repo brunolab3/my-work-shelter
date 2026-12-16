@@ -2,7 +2,12 @@ import './migrateStorage';
 import { createRoot } from 'react-dom/client';
 import * as THREE from 'three';
 import { Engine } from './engine/render';
-import { watchFirstMap, watchPresence } from './engine/focus';
+import { watchFirstMap, watchPresence } from './ui-core/focus';
+import { plugAudio } from './ui-core/audio';
+import { plugPortraits } from './ui-core/portraits';
+import { SFX, sound } from './audio/sound';
+import { physicsKey } from './audio/keyboard';
+import { Studio, thumbnail } from './world/figure/studio';
 import { watchSystemNotices } from './ui/systemNotices';
 import { watchMemory } from './ui/memoryReload';
 import { Shelter } from './world/shelter';
@@ -30,6 +35,10 @@ async function loadSources() {
   const families = ['800 40px "Refugio Titulo"', '600 40px "Refugio Rotulo"', '400 20px "Refugio Mono"', '500 20px "Refugio Mono"', '600 20px "Refugio Mono"', '20px "Refugio CRT"'];
   await Promise.all(families.map(f => document.fonts.load(f, 'ÁÑáñ¿¡')));
 }
+
+// the UI's sounds and portraits come from the game's audio engine and 3D studio
+plugAudio({ sfx: SFX, get settings() { return sound.settings; }, save: a => sound.save(a), radio: () => sound.radio(), dimAmbient: on => sound.dimAmbient(on), physicsKey });
+plugPortraits({ thumbnail, studio: (canvas, width, height) => new Studio(canvas, width, height) });
 
 const sources = loadSources();
 const motor = new Engine(document.getElementById('world')!);

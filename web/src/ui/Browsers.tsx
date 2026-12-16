@@ -14,7 +14,7 @@ import { pagesInText, samePage, relativeLinks, carryAnswers, linksPages, IMAGE_F
 import { sessionTask } from '@shared/tasks';
 import { t } from '@shared/language';
 import { unhandled, type CompareReview, type PRRef } from '@shared/compareReview';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { nextZ, windowShortcut, WindowButtons, CMD } from './windows';
 import { followLink } from './linkOptions';
 import { aiReviewAction } from './reviewCard';

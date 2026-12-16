@@ -3,7 +3,7 @@
 // rebasando los de encima). Primero el plan; Enter lo hace.
 import React, { useEffect, useState } from 'react';
 import { client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { knowTasks, useColorsTasks } from './tasks';

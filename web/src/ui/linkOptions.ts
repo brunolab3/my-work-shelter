@@ -3,7 +3,7 @@
 // right click opens a small list at it with all of them: the first is marked and taken with Enter, ↑↓ move, Esc or a
 // click elsewhere closes it.
 import { client, addNotice } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
 import { webLinkOptions, fileLinkOptions, copyText, type LinkOption, type LinkAction, type LocalKind } from '@shared/linkOptions';
 import { openPage, openWeb, canOpenInside, isLocalServer, revealPage, urlSpot } from './Browsers';

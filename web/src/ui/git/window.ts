@@ -2,7 +2,7 @@
 // minimizar a la barra, fila GIT). Se abre desde el puesto de Control de Versiones, con G en el refugio (en una sala de
 // repo, con ese repo) o desde el panel de cualquier sala de repo.
 import { Store } from '../store';
-import { SFX } from '../../audio/sound';
+import { SFX } from '../../ui-core/audio';
 import { nextZ } from '../windows';
 
 export type ViewGit = 'changes' | 'history' | 'branches' | 'github';

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego, type Panel } from './gameState';
 import { live, client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t, tIs, trBio } from '@shared/language';
 import { Device, Options, Keys, closePanel, useMenu, useKeys, type ItemMenu } from './device';
 import { generateRecruit } from '@shared/recruits';

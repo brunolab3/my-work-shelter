@@ -1349,7 +1349,7 @@ td.gap { background: repeating-linear-gradient(135deg, transparent 0 5px, #fffff
 .music-volume input { flex: 1; min-width: 0; accent-color: var(--amber); }
 
 
-/* fuera de primer plano el juego no anima nada (engine/focus.ts): las animaciones se quedan donde están */
+/* out of the foreground the game animates nothing (ui-core/focus.ts): animations stay where they are */
 html.in-background *, html.in-background *::before, html.in-background *::after { animation-play-state: paused !important; }
 
 /* ---------- Chapa y Pintura: el probador (vista grande, pestañas, miniaturas y paletas) ---------- */

@@ -6,8 +6,8 @@
 export type Bus = 'ambiente' | 'musica' | 'sfx' | 'ui' | 'voces' | 'teclado';
 export const BUSES: Bus[] = ['ambiente', 'musica', 'sfx', 'ui', 'voces', 'teclado'];
 
-export interface SettingsAudio { master: number; ambiente: number; musica: number; sfx: number; ui: number; voces: number; teclado: number; silence: boolean }
-const SETTINGS_DEF: SettingsAudio = { master: 0.8, ambiente: 0.7, musica: 0.6, sfx: 0.85, ui: 0.7, voces: 0.7, teclado: 0.6, silence: false };
+import { SETTINGS_DEF, type SettingsAudio } from '../ui-core/audio';
+export type { SettingsAudio };
 
 export interface TouchOptions {
   bus?: Bus; vol?: number; var?: number; pan?: number; minInterval?: number; rate?: number; delay?: number;

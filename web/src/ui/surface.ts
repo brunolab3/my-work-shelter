@@ -1,7 +1,7 @@
 // Salir a la superficie desde el juego: una conversación o una terminal sigue en una terminal de tu escritorio
 // (iTerm, o Terminal). Lo hace el servidor (server/desktop.ts); aquí solo se pide y se avisa si no se puede.
 import { client, addNotice } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 
 // `remoto`: las conversaciones salen con Remote Control (se siguen también desde el móvil)
 export function takeASurface(what: { sessions?: string[]; terminals?: string[]; all?: boolean; remote?: boolean; windowNew?: boolean }) {

@@ -4,7 +4,7 @@
 // Abre al momento con lo último que se leyó (guardado en la página) y lo pone al día por detrás.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { live, client } from '../net/client';
-import { SFX } from '../audio/sound';
+import { SFX } from '../ui-core/audio';
 import { t, tIs } from '@shared/language';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
