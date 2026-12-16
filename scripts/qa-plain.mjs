@@ -24,12 +24,16 @@ const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vau
 const REPOS = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-repos-'));
 for (const n of ['qa-alpha', 'qa-beta']) { mkdirSync(path.join(REPOS, n)); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(REPOS, n) }); }
 const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'intercom', 'worklog'];
+const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
+// a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
+for (let i = 0; i < 40 && (await up()); i++) await new Promise(r => setTimeout(r, 250));
+if (await up()) { console.error(`Port ${PORT} is taken: set SHELTER_PUERTO_QA`); process.exit(1); }
 const server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORT), SHELTER_SALIR_SIN_CLIENTES: '1' }, stdio: 'ignore' });
 let failures = 0;
 const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const id = s => `[data-testid="${s}"]`;
-for (let i = 0; i < 120 && !(await fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false)); i++) await sleep(250);
+for (let i = 0; i < 120 && !(await up()); i++) await sleep(250);
 // Three.js sets window.__THREE__ when it loads; its bundle carries that name (minifying keeps property strings)
 const threeIn = async pg => {
   const hits = [];
@@ -42,36 +46,50 @@ const threeIn = async pg => {
 };
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
+  // the shelter's setup goes through the plain page (no 3D), so it holds even if the game page fails to load
+  const setup = await b.newPage();
+  await setup.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' });
+  await setup.waitForFunction(() => !!window.__live?.get().state, null, { timeout: 30000 });
+  await setup.evaluate(root => window.__client.action('save', { patch: { doneWelcome: true, reposRoot: root } }), REPOS);
+  await setup.close();
+
+  // the game page: its own errors (a worktree has no downloaded models, so GLTFLoader gets the page instead of a .glb)
+  // are noted, not failed; a step that throws fails its check and the next ones, and the plain checks still run
   const game = await b.newPage();
+  const gameErrors = [];
+  game.on('pageerror', e => gameErrors.push(e.message));
   const gameThree = await threeIn(game);
-  await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
-  await game.waitForFunction(() => !!window.__THREE__, null, { timeout: 60000 }).catch(() => {});
-  await sleep(500);
-  check(gameThree.length > 0, 'the detector sees Three.js in the game page: ' + gameThree.join(', '));
-  check(await game.evaluate(() => !!window.__game && !document.querySelector('[data-testid="plain-sidebar"]')), 'the default start (/) is still the game');
-  // Esc menu → «Plain View» takes the same tab to the plain client (the token carries over in sessionStorage); the choice
-  // sticks across reloads until «Game View» in the plain client
-  const isPlain = () => game.waitForSelector(id('plain-tab-rooms'), { timeout: 30000 }).then(() => true, () => false);
-  const isGame = () => game.waitForFunction(() => !!window.__game, null, { timeout: 30000 }).then(() => true, () => false);
-  await game.waitForFunction(() => typeof window.__ready === 'function', null, { timeout: 60000 });
-  await game.evaluate(async root => { await window.__ready(); await window.__client.action('save', { patch: { doneWelcome: true, reposRoot: root } }); window.__game.set({ panel: 'menu', panelData: null }); }, REPOS);
-  const entry = game.getByText('Plain View', { exact: true });
-  check(await entry.waitFor({ timeout: 5000 }).then(() => true, () => false), 'the Esc menu has «Plain View»');
-  if (await entry.count()) {
-    await entry.evaluate(el => el.click());   // the 3D page keeps the menu from ever being «stable» for Playwright
-    check(await isPlain(), '«Plain View» opens the plain client: ' + game.url().split('#')[0]);
+  const steps = ['the detector sees Three.js in the game page', 'the default start (/) is still the game', 'the Esc menu has «Plain View»',
+    '«Plain View» opens the plain client', 'the choice sticks: / opens the plain client after it', 'the plain client has «Game View»',
+    '«Game View» goes back to the game', 'and / opens the game again'];
+  let done = 0;
+  const step = (ok, detail = '') => check(ok, steps[done++] + (detail ? ': ' + detail : ''));
+  try {
     await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
-    check(await isPlain(), 'the choice sticks: / opens the plain client after it');
+    await game.waitForFunction(() => !!window.__THREE__, null, { timeout: 60000 }).catch(() => {});
+    await sleep(500);
+    step(gameThree.length > 0, gameThree.join(', '));
+    step(await game.evaluate(() => !!window.__game && !document.querySelector('[data-testid="plain-sidebar"]')));
+    // Esc menu → «Plain View» takes the same tab to the plain client (the token carries over in sessionStorage); the
+    // choice sticks across reloads until «Game View» in the plain client
+    const isPlain = () => game.waitForSelector(id('plain-tab-rooms'), { timeout: 30000 }).then(() => true, () => false);
+    const isGame = () => game.waitForFunction(() => !!window.__game, null, { timeout: 30000 }).then(() => true, () => false);
+    await game.evaluate(() => window.__game.set({ panel: 'menu', panelData: null }));
+    const entry = game.getByText('Plain View', { exact: true });
+    step(await entry.waitFor({ timeout: 5000 }).then(() => true, () => false));
+    await entry.evaluate(el => el.click());   // the 3D page keeps the menu from ever being «stable» for Playwright
+    step(await isPlain(), game.url().split('#')[0]);
+    await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
+    step(await isPlain());
     if (await game.$(id('plain-tab-settings'))) await game.click(id('plain-tab-settings'));
-    const back = game.getByText('Game View', { exact: true });
-    check(await back.first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'the plain client has «Game View»');
-    if (await back.count()) {
-      await back.first().click();
-      check(await isGame(), '«Game View» goes back to the game');
-      await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
-      check(await isGame(), 'and / opens the game again');
-    }
-  }
+    const back = game.getByText('Game View', { exact: true }).first();
+    step(await back.waitFor({ timeout: 5000 }).then(() => true, () => false));
+    await back.click();
+    step(await isGame());
+    await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
+    step(await isGame());
+  } catch (e) { while (done < steps.length) step(false, 'not reached: ' + e.message.split('\n')[0]); }
+  if (gameErrors.length) console.log(`note: the game page threw ${gameErrors.length} error(s), not counted: ${[...new Set(gameErrors)].slice(0, 3).join(' | ').slice(0, 300)}`);
   await game.close();
 
   const pg = await b.newPage({ viewport: { width: 1400, height: 900 } });
@@ -231,5 +249,5 @@ try {
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
   await pg.screenshot({ path: `${dir}/plain.png` }); console.log('->', `${dir}/plain.png`);
-} finally { await b.close(); server.kill(); }
+} finally { await b.close(); server.kill(); for (let i = 0; i < 40 && (await up()); i++) await sleep(250); }
 console.log(failures ? `${failures} FALLOS` : 'todo OK'); process.exit(failures ? 1 : 0);
