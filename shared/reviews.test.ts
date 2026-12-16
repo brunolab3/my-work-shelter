@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, reviewOfSession, type ReviewPR } from './reviews';
+import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, reviewOfSession, type ReviewPR,
+  cleanDraft, setCommentPost, answerQuestion, unsentAnswers, toPost, postingLines, reviewPayload, cannotPost, excerptOf, inDiff, reviewSeries, firstWords } from './reviews';
 
 const pr = (o: Partial<ReviewPR> = {}): ReviewPR => ({
   repo: 'acme/web', number: 1, url: `https://github.com/${o.repo ?? 'acme/web'}/pull/${o.number ?? 1}`, title: 'Something', author: 'ana', draft: false,
@@ -79,5 +80,76 @@ describe('Review room', () => {
     expect(reviewOfSession(g, { roomId: 'review', cwd: '/r', worktree: '/r/web-1/sub' })?.pr.number).toBe(1);
     expect(reviewOfSession(g, { roomId: 'review', cwd: '/r/web-10' })).toBeUndefined();
     expect(reviewOfSession(g, { roomId: 'web', cwd: '/r/web-1' })).toBeUndefined();
+  });
+});
+
+describe('the review page: what gets posted', () => {
+  const input = { event: 'REQUEST_CHANGES', body: ' Needs a fix. ', questions: ['Is the retry wanted?', ''], comments: [
+    { file: 'b/src/a.ts', line: 12, start_line: 10, body: 'This drops the error when the call fails and the user never sees it' },
+    { file: 'src/b.ts', line: 3, body: 'Typo' },
+    { file: 'src/c.ts', line: 0, body: 'no line' }, { file: '', line: 4, body: 'no file' }, { file: 'src/d.ts', line: 5, body: '  ' }] };
+  const ids = (p: string) => (i: number) => `${p}${i}`;
+
+  it('cleans the reviewer\'s draft: comments with a file, a line and a text, every new one will post', () => {
+    const d = cleanDraft(input, 'h1', undefined, ids('a'), 7);
+    expect(d).toMatchObject({ head: 'h1', event: 'REQUEST_CHANGES', body: 'Needs a fix.', updated: 7 });
+    expect(d.comments.map(c => [c.id, c.file, c.start, c.line, c.post])).toEqual([['a0', 'src/a.ts', 10, 12, true], ['a1', 'src/b.ts', undefined, 3, true]]);
+    expect(d.questions.map(q => q.text)).toEqual(['Is the retry wanted?']);
+    expect(cleanDraft({ event: 'MERGE' }, 'h', undefined, ids('x')).event).toBe('COMMENT');
+  });
+
+  it('a comment the reviewer keeps as it was keeps the Overseer\'s switch; a question asked again keeps its answer', () => {
+    let d = cleanDraft(input, 'h1', undefined, ids('a'));
+    d = answerQuestion(setCommentPost(d, 'a1', false), d.questions[0].id, ' Yes, once ');
+    const again = cleanDraft({ ...input, comments: [...input.comments.slice(0, 2), { file: 'src/e.ts', line: 1, body: 'New one' }] }, 'h2', d, ids('b'));
+    expect(again.comments.map(c => [c.id, c.post])).toEqual([['a0', true], ['a1', false], ['b2', true]]);
+    expect(again.questions[0]).toMatchObject({ answer: 'Yes, once', sent: false });
+    const edited = cleanDraft({ ...input, comments: [{ file: 'src/b.ts', line: 3, body: 'Typo: recieve' }] }, 'h2', d, ids('c'));
+    expect(edited.comments.map(c => [c.id, c.post])).toEqual([['c0', true]]);
+  });
+
+  it('only the comments that will post are listed, named by place and first words, and posted', () => {
+    const d = setCommentPost(cleanDraft(input, 'h1', undefined, ids('a')), 'a1', false);
+    expect(toPost(d).map(c => c.id)).toEqual(['a0']);
+    expect(postingLines(d)).toEqual(['src/a.ts:10-12 — This drops the error when the call fails and the…']);
+    expect(reviewPayload(d)).toEqual({ commit_id: 'h1', body: 'Needs a fix.', event: 'REQUEST_CHANGES',
+      comments: [{ path: 'src/a.ts', line: 12, side: 'RIGHT', start_line: 10, start_side: 'RIGHT', body: input.comments[0].body }] });
+    expect(firstWords('one  two\nthree', 2)).toBe('one two…');
+  });
+
+  it('nothing to post, or changes asked without a summary, can\'t be posted; an approval alone can', () => {
+    const none = cleanDraft({ comments: [{ file: 'a', line: 1, body: 'x' }] }, 'h', undefined, ids('a'));
+    expect(cannotPost(undefined)).toBe('none');
+    expect(cannotPost(setCommentPost(none, 'a0', false))).toBe('empty');
+    expect(cannotPost(none)).toBeUndefined();
+    expect(cannotPost({ ...none, event: 'REQUEST_CHANGES' })).toBe('bodyNeeded');
+    expect(cannotPost({ ...none, comments: [], event: 'APPROVE' })).toBeUndefined();
+  });
+
+  it('answers go to the reviewer once each', () => {
+    let d = cleanDraft(input, 'h', undefined, ids('a'));
+    d = answerQuestion(d, d.questions[0].id, 'Yes');
+    const first = unsentAnswers(d);
+    expect(first.questions.map(q => q.answer)).toEqual(['Yes']);
+    expect(unsentAnswers(first.after).questions).toEqual([]);
+    expect(unsentAnswers(answerQuestion(first.after, d.questions[0].id, 'No')).questions.map(q => q.answer)).toEqual(['No']);
+  });
+
+  it('a comment\'s excerpt: its lines with a few around, and whether GitHub takes it inline', () => {
+    const text = Array.from({ length: 20 }, (_, i) => `l${i + 1}`).join('\n') + '\n';
+    expect(excerptOf(text, 12, 10)).toEqual({ from: 7, lines: ['l7', 'l8', 'l9', 'l10', 'l11', 'l12', 'l13', 'l14', 'l15'] });
+    expect(excerptOf(text, 1, 1, 2)).toEqual({ from: 1, lines: ['l1', 'l2', 'l3'] });
+    expect(excerptOf(text, 21)).toBeUndefined();
+    expect(inDiff([{ newStart: 8, newCount: 7 }], 14)).toBe(true);
+    expect(inDiff([{ newStart: 8, newCount: 7 }], 15)).toBe(false);
+    expect(inDiff(undefined, 1)).toBe(false);
+  });
+
+  it('a stacked PR\'s series: the PRs it waits for (its base is their branch) and those that wait for it, nearest first', () => {
+    const a = pr({ number: 1, branch: 'a', base: 'main' }), b = pr({ number: 2, branch: 'b', base: 'a' }), c = pr({ number: 3, branch: 'c', base: 'b' });
+    const other = pr({ repo: 'acme/api', number: 9, branch: 'x', base: 'b' });
+    expect(reviewSeries(c, [a, b, c, other])).toEqual({ waitsFor: [b, a], blocks: [] });
+    expect(reviewSeries(a, [a, b, c, other])).toEqual({ waitsFor: [], blocks: [b, c] });
+    expect(reviewSeries(other, [a, b, c, other])).toEqual({ waitsFor: [], blocks: [] });
   });
 });

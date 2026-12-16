@@ -3,7 +3,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
-import { createReadStream, existsSync, statSync, mkdirSync, writeFileSync, readdirSync, rmSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, statSync, mkdirSync, writeFileSync, readdirSync, rmSync, readFileSync, mkdtempSync } from 'node:fs';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -281,6 +281,8 @@ const sessions = new Sessions({
   mcpAssignment: (id, ask, sid) => { const s = store.state.rooms.find(x => x.id === id && x.type === 'coordination' && x.path); return s ? mcpAssignment(ctxAssignment(s.path!), { coordination: roomNameIs(s), roomId: s.id, sessionId: sid, ask }) : undefined; },
   mcpRooms: (id, sid, inWorktree) => mcpRooms(ctxRooms, id, sid, inWorktree),
   mcpReviewer: (file, sid) => (prAiReviews.owns(file) ? prAiReviews.mcp(file, sid) : compareReviewer.mcp(file, sid)),
+  mcpReviewDraft: (cwd, ask) => prAiReviews.draftServer(cwd, ask),
+  reviewDraftPending: cwd => prAiReviews.pendingDraft(cwd),
   mcpPlan: id => { const s = store.state.rooms.find(x => x.id === id && x.type === 'repo'); return s && plans.ofRoom(id).length ? mcpPlan(ctxPlan, { roomId: id, room: s.name }) : undefined; },
   preflight: { state: cwd => preflightToolset.state(cwd), respond: (cwd, item, state, note) => preflightToolset.respond(cwd, item, state, note) },
   trustedFolders: () => ((store.state.settings as any).trustedFolders ?? []) as string[],
@@ -1046,6 +1048,19 @@ const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   sessions: () => sessions.list(),
   changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); broadcast({ t: 'reviews', board: reviewBoard() }); },
   notice: text => broadcast({ t: 'notice', level: 'info', text }),
+  // the review the Overseer OKed on its review page (post_review): the one external write of the AI review (SECURITY.md)
+  post: async (repo, number, payload) => {
+    const { gh } = await ghConnected();
+    if (!gh) throw new Error(t('reviews.page.noGitHub'));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'shelter-review-'));
+    try {
+      const file = path.join(dir, 'review.json');
+      writeFileSync(file, JSON.stringify(payload), { mode: 0o600 });
+      const out = await gh(['api', '--method', 'POST', `repos/${repo}/pulls/${number}/reviews`, '--input', file]);
+      try { return String(JSON.parse(out)?.html_url ?? '') || undefined; } catch { return undefined; }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  },
+  prs: () => reviewRoom.reviews().flatMap(r => r.prs),
 });
 sessions.on('session', (s: SessionSummary) => { prAiReviews.sessionChanged(s).catch(() => {}); });
 sessions.on('reviewPost', (id: string, cmd: string) => { prAiReviews.posted(id, cmd).catch(() => {}); });
@@ -1419,6 +1434,8 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       if (!p) throw new Error(t('reviews.notFound', { key: String(d.url ?? '—') }));
       return prAiReviews.start(p);
     }
+    // the review page's buttons (server/reviewPage.ts): a comment switched, an answer, the answers or the post asked for
+    case 'reviews.page.act': return prAiReviews.act(d.path, d.type, d.id, d.value);
     case 'workLog.read': return workLog.read(workLogSources);
     case 'workLog.ladder': return workLog.ensureLadder();
     // the Overseer asks for the ladder's verification: one conversation with the dweller of the ladder's room

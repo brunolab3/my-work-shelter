@@ -94,6 +94,10 @@ export interface RoomsResolver {
   mcpRooms?(roomId: string, sessionId: string, inWorktree: boolean): McpSdkServerConfigWithInstance | undefined;
   // a compare page's reviewer: its only tool, report_findings (server/compareReview.ts)
   mcpReviewer?(file: string, sessionId: string): McpSdkServerConfigWithInstance | undefined;
+  // a PR's AI review drafting its GitHub review: save_review_draft and post_review (server/prAiReview.ts), in its folder
+  mcpReviewDraft?(cwd: string, ask: (title: string, input: InputView[]) => Promise<boolean>): McpSdkServerConfigWithInstance | undefined;
+  // whether the review in that folder has a draft not posted yet: then only post_review posts, with its list (reviewGate)
+  reviewDraftPending?(cwd: string): boolean;
   // the task's pre-flight (server/preflight.ts): the dweller's tools
   preflight?: {
     state(cwd: string): Promise<string>;
@@ -393,6 +397,8 @@ export class Sessions extends EventEmitter {
   private async reviewGate(x: Session, cmd: string): Promise<Record<string, unknown>> {
     const post = reviewPostOf(cmd);
     if (!post) return {};
+    // a review page's draft: what gets posted is the list the Overseer OKs there, nothing else (post_review)
+    if (this.resolver.reviewDraftPending?.(x.r.worktree ?? x.r.cwd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('reviews.page.useTool') } };
     // one yes covers the rest of this conversation's posts (comments, replies, resolves): not kept across restarts
     // what went through is told (a PR's AI review is sent once its review is posted, prAiReview.ts)
     if (x.reviewGranted) { this.emit('reviewPost', x.r.id, post); return {}; }
@@ -457,6 +463,7 @@ export class Sessions extends EventEmitter {
       this.resolver.mcpRooms?.(x.r.roomId, x.r.id, !!(x.r.worktree ?? worktreeRoot(x.r.cwd) ?? options.extraArgs?.worktree)),
       // the compare page of its changes, to review them with notes in the game before pushing (server/compare.ts)
       mcpReview(() => x.r.worktree ?? x.r.cwd, this.resolver.preflight, () => x.r.claudeId),
+      x.r.roomId === 'review' ? this.resolver.mcpReviewDraft?.(x.r.worktree ?? x.r.cwd, (title, input) => this.confirm(x, title, input)) : undefined,
     ];
     options.mcpServers = { ...(options.mcpServers ?? {}), ...Object.fromEntries(servers.flatMap(s => (s ? [[s.name, s]] : []))) };
     x.q = query({ prompt: queue, options: options });

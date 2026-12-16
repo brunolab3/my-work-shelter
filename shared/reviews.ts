@@ -2,6 +2,7 @@
 // Jira key when it has one). Pure: used by the client, the server and the tests.
 import { branchTask, byPRNumber, textKey } from './tasks.ts';
 import type { PRAiReview } from './compareReview.ts';
+import { blockersBetween } from './deploy.ts';
 
 export type ReviewColumn = 'review' | 'changes' | 'approved';
 export const REVIEW_COLUMNS: ReviewColumn[] = ['review', 'changes', 'approved'];
@@ -109,4 +110,124 @@ export function reviewPostOf(cmd: string): string | null {
     if (rest[0] === 'graphql' ? /\bmutation\b/.test(chunk) : writes && rest.some(x => /(pulls\/\d+\/(reviews|comments)|pulls\/comments\/\d+|issues\/\d+\/comments|issues\/comments\/\d+)/.test(x))) return chunk.trim();
   }
   return null;
+}
+
+// ---------------------------------------------------------------- the review page (server/prAiReview.ts, server/reviewPage.ts)
+// The GitHub review a PR's AI review drafts (`save_review_draft`): its summary, its verdict, its inline comments with the
+// code they point at, and its questions for the Overseer. Each comment either «will post» or is «kept here» (the
+// Overseer switches it on the page); `post_review` posts only the ones that will, after the Overseer's OK on that list.
+
+export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
+export const REVIEW_EVENTS: ReviewEvent[] = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'];
+/** The code a comment points at: its lines at the draft's head, from `from` (a few lines around it) */
+export interface Excerpt { from: number; lines: string[] }
+export interface DraftComment {
+  id: string; file: string; line: number; start?: number;   // start: the first line of a range ending at `line`
+  body: string; post: boolean;                              // post: «will post» (true) or «kept here»
+  excerpt?: Excerpt; outside?: boolean;                     // outside: not in the PR's diff, so GitHub won't take it inline
+}
+export interface DraftQuestion { id: string; text: string; answer?: string; sent?: boolean }
+export interface ReviewDraft {
+  head: string; event: ReviewEvent; body: string; comments: DraftComment[]; questions: DraftQuestion[]; updated: number;
+  posted?: { at: number; count: number; url?: string };     // once posted: when, how many comments, the review's link
+}
+export const MAX_DRAFT_COMMENTS = 30, MAX_QUESTIONS = 10;
+
+const txt = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const sameComment = (a: Pick<DraftComment, 'file' | 'line' | 'body'>, b: Pick<DraftComment, 'file' | 'line' | 'body'>) => a.file === b.file && a.line === b.line && a.body === b.body;
+/** What `save_review_draft` sends, cleaned, over the draft before: a comment kept as it was keeps the Overseer's switch
+ *  (and its id), a question asked again keeps its answer. New comments will post unless they are outside the diff */
+export function cleanDraft(v: any, head: string, before: ReviewDraft | undefined, idOf: (i: number) => string, now = Date.now()): ReviewDraft {
+  const event: ReviewEvent = REVIEW_EVENTS.includes(v?.event) ? v.event : 'COMMENT';
+  const comments = (Array.isArray(v?.comments) ? v.comments : []).slice(0, MAX_DRAFT_COMMENTS).flatMap((c: any, i: number): DraftComment[] => {
+    const file = txt(c?.file, 500).replace(/^(a|b)\//, ''), body = txt(c?.body, 8000), line = Number(c?.line), start = Number(c?.start_line);
+    if (!file || !body || !Number.isInteger(line) || line < 1) return [];
+    const x: DraftComment = { id: idOf(i), file, line, ...(Number.isInteger(start) && start >= 1 && start < line ? { start } : {}), body, post: true };
+    const was = before?.comments.find(b => sameComment(b, x));
+    return [was ? { ...x, id: was.id, post: was.post } : x];
+  });
+  const questions = (Array.isArray(v?.questions) ? v.questions : []).slice(0, MAX_QUESTIONS).flatMap((q: any, i: number): DraftQuestion[] => {
+    const text = txt(q, 2000);
+    if (!text) return [];
+    const was = before?.questions.find(b => b.text === text);
+    return [was ?? { id: idOf(i) + 'q', text }];
+  });
+  return { head, event, body: txt(v?.body, 20000), comments, questions, updated: now };
+}
+
+/** The Overseer switches a comment between «will post» and «kept here» */
+export function setCommentPost(d: ReviewDraft, id: string, post: boolean): ReviewDraft {
+  return { ...d, comments: d.comments.map(c => (c.id === id ? { ...c, post } : c)) };
+}
+/** The Overseer answers one of the reviewer's questions on the page (not sent yet) */
+export function answerQuestion(d: ReviewDraft, id: string, answer: string): ReviewDraft {
+  return { ...d, questions: d.questions.map(q => (q.id === id ? { ...q, answer: answer.trim().slice(0, 4000) || undefined, sent: false } : q)) };
+}
+/** Answers not yet sent to the reviewer, and the draft once they are */
+export function unsentAnswers(d: ReviewDraft): { questions: DraftQuestion[]; after: ReviewDraft } {
+  const questions = d.questions.filter(q => q.answer && !q.sent);
+  return { questions, after: { ...d, questions: d.questions.map(q => (questions.includes(q) ? { ...q, sent: true } : q)) } };
+}
+
+/** The comments that get posted: those that will, and only them */
+export const toPost = (d: ReviewDraft) => d.comments.filter(c => c.post);
+/** The first words of a comment, for the list the OK names */
+export function firstWords(body: string, n = 10): string {
+  const w = body.replace(/\s+/g, ' ').trim().split(' ');
+  return w.length > n ? w.slice(0, n).join(' ') + '…' : w.join(' ');
+}
+/** Where a comment points: `file:12` or `file:10-12` */
+export const commentPlace = (c: Pick<DraftComment, 'file' | 'line' | 'start'>) => `${c.file}:${c.start ? `${c.start}-` : ''}${c.line}`;
+/** The list the page shows before posting, and the OK names: one line per comment that will post */
+export const postingLines = (d: ReviewDraft) => toPost(d).map(c => `${commentPlace(c)} — ${firstWords(c.body)}`);
+
+/** The GitHub review to post (`POST /repos/{repo}/pulls/{n}/reviews`): the summary, the verdict and only the comments
+ *  that will post, on the draft's head */
+export function reviewPayload(d: ReviewDraft) {
+  return {
+    commit_id: d.head, body: d.body, event: d.event,
+    comments: toPost(d).map(c => ({ path: c.file, line: c.line, side: 'RIGHT', ...(c.start ? { start_line: c.start, start_side: 'RIGHT' } : {}), body: c.body })),
+  };
+}
+/** Why a draft can't be posted: nothing to post, or a request for changes without a summary (GitHub asks for one) */
+export function cannotPost(d: ReviewDraft | undefined): 'none' | 'empty' | 'bodyNeeded' | undefined {
+  if (!d) return 'none';
+  if (!d.body && !toPost(d).length && d.event !== 'APPROVE') return 'empty';
+  if (!d.body && d.event === 'REQUEST_CHANGES') return 'bodyNeeded';
+  return undefined;
+}
+
+/** The lines of a file around `start..line` (`around` lines each side), for a comment's excerpt */
+export function excerptOf(text: string, line: number, start = line, around = 3): Excerpt | undefined {
+  const all = text.split('\n');
+  if (all.length && all[all.length - 1] === '') all.pop();
+  if (line < 1 || line > all.length) return undefined;
+  const from = Math.max(1, Math.min(start, line) - around), to = Math.min(all.length, line + around);
+  return { from, lines: all.slice(from - 1, to).map(l => l.slice(0, 400)) };
+}
+/** Whether a line is in the PR's diff (the new side of its hunks, with their context): GitHub takes inline comments
+ *  only there. `hunks` from `git diff -U3` (hunksByFile in shared/compareReview.ts) */
+export const inDiff = (hunks: { newStart: number; newCount: number }[] | undefined, line: number) => !!hunks?.some(h => line >= h.newStart && line < h.newStart + h.newCount);
+
+/** The PR's series when it is stacked: the PRs it waits for and those waiting for it, by the pre-flight's blockers
+ *  (`blockersBetween` in shared/deploy.ts: a PR whose base is another's branch) among the PRs the Review room knows */
+export function reviewSeries(pr: ReviewPR, prs: ReviewPR[]): { waitsFor: ReviewPR[]; blocks: ReviewPR[] } {
+  const board = prs.map(p => ({ number: p.number, title: p.title, url: p.url, repo: p.repo, branch: p.branch, base: p.base, state: 'open' as const, updated: p.updated }));
+  const blockers = blockersBetween(board, []);
+  const byUrl = new Map(prs.map(p => [p.url, p]));
+  // the whole chain below and above it, nearest first
+  const walk = (start: string, next: (url: string) => string[]) => {
+    const out: ReviewPR[] = [], seen = new Set([start]);
+    for (let q = next(start); q.length;) {
+      const url = q.shift()!;
+      if (seen.has(url)) continue;
+      seen.add(url); const p = byUrl.get(url); if (p) out.push(p);
+      q.push(...next(url));
+    }
+    return out;
+  };
+  return {
+    waitsFor: walk(pr.url, u => blockers.filter(b => b.from === u).map(b => b.by)),
+    blocks: walk(pr.url, u => blockers.filter(b => b.by === u).map(b => b.from)),
+  };
 }

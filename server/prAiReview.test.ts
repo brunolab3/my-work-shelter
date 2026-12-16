@@ -4,7 +4,7 @@
 // once the Review room moves the copy, the PR leaving, and a copy of its own from before retired
 import { describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCompare, readSidecar } from './compare.ts';
@@ -37,6 +37,7 @@ function setupIn(data: string, room: string) {
   const pages = path.join(data, 'compares'), root = path.join(data, 'review');
   const started: Parameters<CtxPRAiReview['start']>[0][] = [], notices: string[] = [], prepared: string[] = [];
   const open: SessionSummary[] = [];
+  const posts: { repo: string; number: number; payload: any }[] = [], prs: ReviewPR[] = [];
   const ctx: CtxPRAiReview = {
     root: () => root, git,
     // the Review room's start (reviewRoom.ts): `<repo>-<n>`, detached at the PR's head
@@ -52,8 +53,10 @@ function setupIn(data: string, room: string) {
     start: async o => { started.push(o); return 's' + started.length; },
     session: id => ({ id, dwellerId: 'h1', roomId: 'review', claudeId: 'c-' + id, cwd: root, state: 'finished', unread: false, title: '' } as SessionSummary),
     sessions: () => open, changed: () => {}, notice: text => { notices.push(text); },
+    post: async (repo, number, payload) => { posts.push({ repo, number, payload }); return `https://github.com/${repo}/pull/${number}#pullrequestreview-1`; },
+    prs: () => prs,
   };
-  return { reviews: new PRAiReviews(data, ctx), started, notices, open, root, data, prepared };
+  return { reviews: new PRAiReviews(data, ctx), started, notices, open, root, data, prepared, posts, prs };
 }
 /** What the Review room does when the author pushes: the copy moves to the PR's new head */
 const move = async (room: string, folder: string, head: string) => { await git(folder, ['fetch', '-q', 'origin', 'pull/1/head']); await git(folder, ['checkout', '-q', '--detach', head]); };
@@ -134,6 +137,56 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     await reviews.follow([]);
     expect(reviews.ofPR(pr.url)).toBeUndefined();
     expect(existsSync(e.folder)).toBe(true);
+  });
+
+  it('drafts the GitHub review on its review page: each comment with its code, switched by the Overseer, and posts only the list they OK', async () => {
+    const { room, head } = origin();
+    const { reviews, started, posts, prs } = setup(room);
+    const pr = prOf(head);
+    prs.push(pr, { ...prOf(head), number: 2, url: 'https://github.com/acme/web/pull/2', branch: 'next', base: pr.branch, title: 'Next' });
+    await reviews.start(pr);
+    const e = started[0];
+    await reviews.report(e.file, 's1', []);
+    await reviews.draft('s1', 'my notes');
+    expect(started[1].prompt).toContain('save_review_draft');
+    expect(reviews.draftServer('/elsewhere', async () => true)).toBeUndefined();
+    expect(reviews.draftServer(e.folder, async () => true)).toBeDefined();
+    expect(reviews.pendingDraft(e.folder)).toBe(false);
+
+    const saved = await reviews.saveDraft(e.folder, { event: 'REQUEST_CHANGES', body: 'Two things.', questions: ['Is <b>c</b> meant?'], comments: [
+      { file: 'a.ts', line: 3, start_line: 2, body: 'c should be <script>3</script>' }, { file: 'a.ts', line: 1, body: 'Fine' }, { file: 'nope.ts', line: 9, body: 'Ghost' }] });
+    const page = reviews.ofPR(pr.url)!.draft!;
+    expect(saved).toContain(page);
+    expect(reviews.pendingDraft(e.folder)).toBe(true);
+    const html = readFileSync(page, 'utf8');
+    // the code it points at, the reviewer's text escaped, the series, the question
+    expect(html).toContain('const c = 4;');
+    expect(html).toContain('c should be &lt;script&gt;3&lt;/script&gt;');
+    expect(html).not.toContain('<b>c</b>');
+    expect(html).toContain('acme/web#2');
+    // a line outside the diff starts «kept here»
+    const ids = () => (reviews as any).list_[pr.url].draft.comments.map((c: any) => [c.file, c.post, !!c.outside]);
+    expect(ids()).toEqual([['a.ts', true, false], ['a.ts', true, false], ['nope.ts', false, true]]);
+
+    // the Overseer keeps one here and answers the question; the answers go to its conversation once
+    const draft = (reviews as any).list_[pr.url].draft;
+    await reviews.act(page, 'toggle', draft.comments[1].id, false);
+    await reviews.act(page, 'answer', draft.questions[0].id, 'Yes');
+    expect((await reviews.act(page, 'send', undefined, undefined)).send).toMatchObject({ sessionId: 's2', text: expect.stringContaining('Yes') });
+    expect((await reviews.act(page, 'send', undefined, undefined)).send).toBeUndefined();
+
+    // the OK names the exact list; a no posts nothing, a yes posts only it
+    const asked: any[] = [];
+    expect(await reviews.postDraft(e.folder, async (title, input) => { asked.push({ title, input }); return false; })).not.toMatch(/github\.com/);
+    expect(posts).toHaveLength(0);
+    expect(asked[0].input.find((x: any) => x.type === 'code').text).toBe('a.ts:2-3 — c should be <script>3</script>');
+    expect(await reviews.postDraft(e.folder, async () => true)).toContain('pullrequestreview-1');
+    expect(posts).toEqual([{ repo: 'acme/web', number: 1, payload: { commit_id: head, body: 'Two things.', event: 'REQUEST_CHANGES',
+      comments: [{ path: 'a.ts', line: 3, start_line: 2, side: 'RIGHT', start_side: 'RIGHT', body: 'c should be <script>3</script>' }] } }]);
+    expect(reviews.ofPR(pr.url)?.state).toBe('sent');
+    expect(reviews.pendingDraft(e.folder)).toBe(false);
+    expect(await reviews.postDraft(e.folder, async () => true)).not.toContain('pullrequestreview');
+    expect(posts).toHaveLength(1);
   });
 
   it('waits while the review conversation works; a repo with no room has no AI review; a restart fails the one running', async () => {

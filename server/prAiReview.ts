@@ -2,16 +2,24 @@
 // copy (`<repo>-<n>`, started if it wasn't) and its conversation, so one hologram per PR (⏳ while it waits for the
 // Overseer). That conversation, resumed read-only on Opus, makes a first pass (`report_findings` into a compare page of
 // the PR, the same cards as compareReview.ts), waits for the Overseer's notes from that page, then is resumed without
-// the limits to draft and post the GitHub review (`reviewGate` asks first). The Review room moves the copy when the
-// author pushes; the same conversation then reviews only the new commits. They run in parallel, never queued.
-// Read-only towards GitHub but for the posts `reviewGate` lets through: `git fetch` with the Overseer's credentials.
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+// the limits to draft the GitHub review: `save_review_draft` puts it on its review page (server/reviewPage.ts), where
+// the Overseer switches each comment between «will post» and «kept here» and answers its questions, and `post_review`
+// posts only that list after the Overseer's OK on it (other posts are refused meanwhile, `reviewGate`). The Review room
+// moves the copy when the author pushes; the same conversation then reviews only the new commits. They run in parallel,
+// never queued. Read-only towards GitHub but for that OKed review and the posts `reviewGate` lets through: `git fetch`
+// with the Overseer's credentials.
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import type { SessionSummary } from '../shared/protocol.ts';
+import { z } from 'zod';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
+import type { InputView, SessionSummary } from '../shared/protocol.ts';
 import { readSidecar, writeSidecar } from './compare.ts';
 import { reportServer } from './compareReview.ts';
-import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview, type PRAiReview, type PRRef } from '../shared/compareReview.ts';
-import { type ReviewPR } from '../shared/reviews.ts';
+import { MCP } from './mcpServers.ts';
+import { reviewPageHtml, eventText } from './reviewPage.ts';
+import { cleanFindings, reviewFrom, hunksByFile, MAX_FINDINGS, type CompareReview, type PRAiReview, type PRRef } from '../shared/compareReview.ts';
+import { cleanDraft, setCommentPost, answerQuestion, unsentAnswers, excerptOf, inDiff, cannotPost, postingLines, reviewPayload, reviewSeries, toPost,
+  MAX_DRAFT_COMMENTS, MAX_QUESTIONS, type ReviewDraft, type ReviewPR } from '../shared/reviews.ts';
 import { branchTask, textKey } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
 import { removeCopy } from './reviewCopy.ts';
@@ -23,6 +31,7 @@ export interface PRAi {
   pr: PRRef; branch: string; base: string; roomId: string;
   folder: string; file: string; head: string; state: CompareReview['state']; findings: number;
   sessionId?: string; claudeId?: string;
+  draft?: ReviewDraft; draftFile?: string;   // the GitHub review it drafts (save_review_draft) and its review page
 }
 
 export interface CtxPRAiReview {
@@ -46,6 +55,9 @@ export interface CtxPRAiReview {
   sessions(): SessionSummary[];
   changed(): void;                                     // the Review room's holograms and board
   notice(text: string): void;
+  /** posts a review on a PR (`POST /repos/{repo}/pulls/{n}/reviews` with the Overseer's GitHub): its link */
+  post?(repo: string, number: number, payload: ReturnType<typeof reviewPayload>): Promise<string | undefined>;
+  prs?(): ReviewPR[];                                  // the Review room's PRs, for a stacked PR's series
 }
 
 const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWith(path.resolve(dir) + path.sep);
@@ -60,8 +72,10 @@ export class PRAiReviews {
   private list_: Record<string, PRAi> = {};   // by PR url
   private shown = '';                          // the holograms last published
   private file: string;
+  private pages: string;                       // the review pages' folder
   constructor(dir: string, private ctx: CtxPRAiReview) {
     this.file = path.join(dir, 'pr-ai-reviews.json');
+    this.pages = path.join(dir, 'review-pages');
     try { if (existsSync(this.file)) { const j = JSON.parse(readFileSync(this.file, 'utf8')); if (j?.reviews && typeof j.reviews === 'object') this.list_ = j.reviews; } } catch {}
   }
   private save() { const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify({ reviews: this.list_ }), { mode: 0o600 }); renameSync(tmp, this.file); }
@@ -71,7 +85,7 @@ export class PRAiReviews {
   /** The board's view of a PR's AI review */
   ofPR(url: string): PRAiReview | undefined {
     const e = this.list_[url];
-    return e && { state: e.state, page: e.file, findings: e.findings };
+    return e && { state: e.state, page: e.file, findings: e.findings, ...e.draft && e.draftFile ? { draft: e.draftFile } : {} };
   }
   /** Whether it reviews the PR's new commits in its review's conversation itself (the Review room then doesn't tell them) */
   follows(url: string) { const e = this.list_[url]; return !!e && !ownCopy(e); }
@@ -245,6 +259,7 @@ export class PRAiReviews {
       if (ownCopy(e)) { if (!conversations.length) { await this.retireOwnCopy(e); delete this.list_[url]; this.save(); this.publish(true); } continue; }
       if (!p || !existsSync(e.folder)) {
         if (conversations.length || e.state === 'reviewing') continue;
+        if (e.draftFile) rmSync(e.draftFile, { force: true });
         delete this.list_[url]; this.save(); this.publish(true);
         continue;
       }
@@ -254,6 +269,119 @@ export class PRAiReviews {
       Object.assign(e, { branch: p.branch, base: p.base, pr: { ...e.pr, title: p.title } });
       await this.review(e).catch(err => this.fail(e, firstLine(err)));
     }
+  }
+
+  // ---------------------------------------------------------------- its draft and review page (server/reviewPage.ts)
+  /** The AI review whose folder holds a conversation (its own, or one opened there by hand): the one that drafts */
+  private ofFolder(cwd: string) { return Object.values(this.list_).find(e => !ownCopy(e) && inside(e.folder, cwd)); }
+  /** Whether a conversation's review has a draft not posted yet: then nothing gets posted but its list (`reviewGate`) */
+  pendingDraft(cwd: string) { const d = this.ofFolder(cwd)?.draft; return !!d && !d.posted; }
+  private ofPage(file: unknown) { const f = path.resolve(String(file ?? '')); return Object.values(this.list_).find(e => e.draftFile && path.resolve(e.draftFile) === f); }
+
+  /** `save_review_draft`: the draft over the one before (the Overseer's switches and answers stay), each comment with
+   *  its code at the head and whether it is in the PR's diff (one outside starts «kept here»); then its page */
+  async saveDraft(cwd: string, input: unknown): Promise<string> {
+    const e = this.ofFolder(cwd);
+    if (!e) return t('reviews.page.notAReview');
+    const head = (e.head || (await this.ctx.git(e.folder, ['rev-parse', 'HEAD']))).trim();
+    const before = e.draft?.posted ? undefined : e.draft;
+    const stamp = Date.now().toString(36);
+    const d = cleanDraft(input, head, before, i => `${stamp}-${i}`);
+    const base = (await this.ctx.git(e.folder, ['merge-base', `origin/${e.base}`, head]).catch(() => '')).trim();
+    const hunks = base ? hunksByFile(await this.ctx.git(e.folder, ['diff', '-U3', base, head]).catch(() => '')) : {};
+    const texts = new Map<string, string | undefined>();
+    for (const c of d.comments) {
+      if (!texts.has(c.file)) texts.set(c.file, await this.ctx.git(e.folder, ['show', `${head}:${c.file}`]).catch(() => undefined));
+      const text = texts.get(c.file);
+      if (text !== undefined) c.excerpt = excerptOf(text, c.line, c.start);
+      if (base && !inDiff(hunks[c.file], c.line)) { c.outside = true; if (!before?.comments.some(b => b.id === c.id)) c.post = false; }
+    }
+    e.draft = d;
+    await this.renderDraft(e);
+    if (e.state === 'waiting') await this.setState(e, 'drafting');
+    this.save(); this.publish(true);
+    return t('reviews.page.saved', { link: e.draftFile!, n: toPost(d).length, of: d.comments.length, questions: d.questions.length });
+  }
+  private async setState(e: PRAi, state: CompareReview['state']) {
+    const s = await readSidecar(e.file);
+    if (s?.review) await this.write(e, { ...s.review, state }); else { e.state = state; this.save(); }
+  }
+  private async renderDraft(e: PRAi) {
+    if (!e.draft) return;
+    mkdirSync(this.pages, { recursive: true });
+    e.draftFile ??= path.join(this.pages, `review-${e.pr.repo.replace(/[^\w.-]+/g, '-')}-${e.pr.number}.html`);
+    const p = this.ctx.prs?.().find(x => x.url === e.pr.url);
+    const series = p ? reviewSeries(p, this.ctx.prs!()) : { waitsFor: [], blocks: [] };
+    const tmp = e.draftFile + '.tmp';
+    writeFileSync(tmp, reviewPageHtml({ pr: e.pr, branch: e.branch, base: e.base, state: e.state, draft: e.draft, series }), { mode: 0o600 });
+    renameSync(tmp, e.draftFile);
+  }
+
+  /** The review page's buttons (web/src/ui/Browsers.tsx): switch a comment, answer a question, send the answers or ask
+   *  for the post. What has to reach the reviewer comes back as a message for the client to send to its conversation */
+  async act(file: unknown, type: unknown, id: unknown, value: unknown): Promise<{ send?: { sessionId: string; text: string } }> {
+    const e = this.ofPage(file);
+    if (!e?.draft) throw new Error(t('reviews.page.gone'));
+    const to = () => { const id = e.sessionId ?? this.conversationsIn(e).find(s => s.state !== 'closed')?.id; if (!id) throw new Error(t('reviews.page.noConversation')); return id; };
+    if (type === 'toggle' && !e.draft.posted) e.draft = setCommentPost(e.draft, String(id), value === true);
+    else if (type === 'answer') e.draft = answerQuestion(e.draft, String(id), String(value ?? ''));
+    else if (type === 'send') {
+      const { questions, after } = unsentAnswers(e.draft);
+      if (!questions.length) return {};
+      const sessionId = to();
+      e.draft = after;
+      await this.renderDraft(e); this.save();
+      return { send: { sessionId, text: [t('reviews.page.answersMessage', { page: e.draftFile! }), ...questions.map((q, i) => t('reviews.page.answerItem', { n: i + 1, question: q.text, answer: q.answer! }))].join('\n\n') } };
+    }
+    else if (type === 'ask') return cannotPost(e.draft) || e.draft.posted ? {} : { send: { sessionId: to(), text: t('reviews.page.postNow', { page: e.draftFile! }) } };
+    else return {};
+    await this.renderDraft(e); this.save(); this.publish(true);
+    return {};
+  }
+
+  /** `post_review`: the Overseer's OK on exactly the list the page shows (count, file, line, first words), then that
+   *  list and nothing else is posted. A list changed while asking is not posted */
+  async postDraft(cwd: string, ask: (title: string, input: InputView[]) => Promise<boolean>): Promise<string> {
+    const e = this.ofFolder(cwd), d = e?.draft;
+    if (!e || !d) return t('reviews.page.cannot.none');
+    if (d.posted) return t('reviews.page.alreadyPosted');
+    const why = cannotPost(d);
+    if (why) return t(`reviews.page.cannot.${why}`);
+    if (!this.ctx.post) return t('reviews.page.noGitHub');
+    const payload = reviewPayload(d), lines = postingLines(d);
+    const ok = await ask(t('reviews.page.okTitle', { pr: label(e.pr), n: lines.length }), [
+      { type: 'text', text: t('reviews.page.okList', { event: eventText(d.event), n: lines.length, page: e.draftFile ?? '' }) },
+      { type: 'code', text: lines.join('\n') || '—' },
+      ...d.body ? [{ type: 'text' as const, text: d.body.slice(0, 3000) }] : [],
+    ]);
+    if (!ok) return t('server.reviewPostDenied');
+    if (JSON.stringify(reviewPayload(e.draft!)) !== JSON.stringify(payload)) return t('reviews.page.changedWhileAsking');
+    const url = await this.ctx.post(e.pr.repo, e.pr.number, payload);
+    e.draft = { ...e.draft!, posted: { at: Date.now(), count: payload.comments.length, ...url ? { url } : {} } };
+    await this.renderDraft(e);
+    await this.setState(e, 'sent');
+    this.publish(true);
+    return t('reviews.page.postedTool', { n: payload.comments.length, url: url ?? e.pr.url });
+  }
+
+  /** The drafting tools of a conversation in an AI review's folder (none elsewhere) */
+  draftServer(cwd: string, ask: (title: string, input: InputView[]) => Promise<boolean>) {
+    if (!this.ofFolder(cwd)) return undefined;
+    return createSdkMcpServer({
+      name: MCP.reviewDraft, version: '1.0.0',
+      tools: [
+        tool('save_review_draft', t('reviews.page.toolSave', { max: MAX_DRAFT_COMMENTS }), {
+          event: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES']).describe(t('reviews.page.paramEvent')),
+          body: z.string().describe(t('reviews.page.paramBody')),
+          comments: z.array(z.object({
+            file: z.string().describe(t('reviewer.paramFile')), line: z.number().int().describe(t('reviews.page.paramLine')),
+            start_line: z.number().int().optional().describe(t('reviews.page.paramStart')), body: z.string().describe(t('reviews.page.paramComment')),
+          })).max(MAX_DRAFT_COMMENTS),
+          questions: z.array(z.string()).max(MAX_QUESTIONS).optional().describe(t('reviews.page.paramQuestions')),
+        }, async a => ({ content: [{ type: 'text' as const, text: await this.saveDraft(cwd, a) }] })),
+        tool('post_review', t('reviews.page.toolPost'), {}, async () => ({ content: [{ type: 'text' as const, text: await this.postDraft(cwd, ask).catch(err => t('reviews.page.postFailed', { error: firstLine(err) })) }] })),
+      ],
+    });
   }
 
   /** The copy of its own an AI review had before sharing the PR's review (a worktree of its room): it goes */

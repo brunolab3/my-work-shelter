@@ -28,7 +28,9 @@ It is designed as a local application for a single person on their Mac:
   post on a PR (`gh pr review`, `gh pr comment`, `gh api` writes to a PR's reviews or comments, GraphQL mutations), which
   always asks the Overseer first, in every permission mode (`reviewGate` in `server/sessions.ts`; the Review room's
   dwellers draft reviews, never publish them by themselves; the game itself only reads, plus `git fetch` of the PRs to
-  review); a Jira status
+  review); a PR AI review's drafted review, which the game posts itself (`POST repos/{repo}/pulls/{n}/reviews` with the
+  Overseer's GitHub) only after the Overseer's OK naming its exact list of comments, with only those (`post_review` in
+  `server/prAiReview.ts`; while that draft is pending, the conversation's other posts are refused); a Jira status
   transition, when the Overseer drags a card on the Jira board and confirms it in the game, or clicks «Move to done» in a
   verified task's pre-flight (only one of the transitions Jira's workflow offers for that issue, re-checked before the
   single `POST /rest/api/3/issue/{key}/transitions`; no dweller tool can do it); and the Slack remote control below, which sends approval requests (secrets masked) and

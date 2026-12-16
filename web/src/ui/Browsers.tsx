@@ -341,6 +341,21 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     addEventListener('message', listen);
     return () => removeEventListener('message', listen);
   }, [v.id, v.path, v.session]);
+  // a PR's review page (server/reviewPage.ts): its buttons go to the server, which rewrites the page (it reloads on its
+  // own); what has to reach the reviewer comes back as a message to its conversation
+  useEffect(() => {
+    if (!isLocal(v.id) || !v.path) return;
+    const path = v.path;
+    const listen = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || e.data?.shelter !== 'reviewPage') return;
+      const { type, id, value } = e.data;
+      client.action<{ send?: { sessionId: string; text: string } }>('reviewPage.act', { path, type: String(type), id: typeof id === 'string' ? id : undefined, value: type === 'answer' ? String(value ?? '').slice(0, 4000) : value === true })
+        .then(r => { if (r?.send) { client.send({ t: 'send', sessionId: r.send.sessionId, text: r.send.text }); SFX.shortSuccess(); } else SFX.click(); })
+        .catch(err => { SFX.notAllowed(); addNotice('error', String((err as Error)?.message ?? err)); setRound(x => x + 1); });
+    };
+    addEventListener('message', listen);
+    return () => removeEventListener('message', listen);
+  }, [v.id, v.path]);
   // a compare page's AI review (server/compareReview.ts): asked for with «🔍 Review», followed while it is on screen, and
   // its findings drawn in the page (server/page/notes.js)
   const [aiReview, setAiReview] = React.useState<CompareReviewState | null>(null);

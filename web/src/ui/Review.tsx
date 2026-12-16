@@ -1,7 +1,8 @@
 // The Review room's board (shared/reviews.ts, server/reviewRoom.ts): others' PRs that ask for the Overseer's review in
 // three columns, one card per review (one PR, in its task's colour). Enter opens the review: its copy and its
 // conversation, where its hologram stands in the room; C opens the PR's compare page; X retires it (the PR stays on the board).
-// Each PR row has a «Review» button: it starts the PR's AI review, or opens the review's conversation once under way.
+// Each PR row has a «Review» button: it starts the PR's AI review, or opens the review's conversation once under way;
+// once that review drafted its GitHub review, «📝 review page» opens it (server/reviewPage.ts).
 import React, { useState } from 'react';
 import { live, client } from '../net/client';
 import { juego } from './gameState';
@@ -101,6 +102,7 @@ export function PanelReview() {
                   <small key={p.url} className="dim row-pr-review">
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }} onContextMenu={linkMenu(p.url)}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
                     {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
+                    {p.ai?.draft && <> · <a href="#" title={t('reviews.page.openHint')} onClick={e => { e.preventDefault(); if (p.ai?.draft) openAiPage(p.ai.draft); }}>{t('reviews.page.open')}</a></>}
                     <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
                       title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>
                   </small>))}

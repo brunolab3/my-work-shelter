@@ -27,7 +27,7 @@ export interface CompareReview {
 /** The PR of someone else that a page shows (server/prAiReview.ts) */
 export interface PRRef { repo: string; number: number; url: string; title: string; author: string }
 /** A PR's AI review, as its card on the Review board shows it */
-export interface PRAiReview { state: CompareReview['state']; page: string; findings: number }
+export interface PRAiReview { state: CompareReview['state']; page: string; findings: number; draft?: string }   // draft: its review page, once drafted
 
 /** Still to look at: neither used, dismissed nor outdated */
 export const unhandled = (r?: CompareReview) => (r?.findings ?? []).filter(f => !f.used && !f.dismissed && !f.outdated).length;
