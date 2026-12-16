@@ -1,0 +1,115 @@
+// QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
+// opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
+// panel mounts, ⌘K switches rooms, and no request or module loads Three.js (the detector is checked against the game
+// page first, which must load it). Test ids (the shell's contract): plain-board, plain-tab-<section>, plain-sidebar,
+// plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>, plain-panel-<name>, plain-switcher.
+// Own server in an empty test shelter with two empty git repos as its repos root, no Claude sessions. Needs the built
+// client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
+import { chromium } from 'playwright';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { withToken } from './token.mjs';
+const ROOT = path.resolve(import.meta.dirname, '..');
+const [dir = '_capturas'] = process.argv.slice(2); mkdirSync(dir, { recursive: true });
+const PORT = Number(process.env.SHELTER_PUERTO_QA || 3797);
+const DATA = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-')); process.env.SHELTER_DATOS = DATA;
+const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vault', 'settings'];
+// two git repos as the shelter's repos root: they become the «Rooms» section's rooms (the default rooms are special ones)
+const REPOS = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-repos-'));
+for (const n of ['qa-alpha', 'qa-beta']) { mkdirSync(path.join(REPOS, n)); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(REPOS, n) }); }
+const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'intercom', 'worklog'];
+const server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORT), SHELTER_SALIR_SIN_CLIENTES: '1' }, stdio: 'ignore' });
+let failures = 0;
+const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const id = s => `[data-testid="${s}"]`;
+for (let i = 0; i < 120 && !(await fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false)); i++) await sleep(250);
+// Three.js sets window.__THREE__ when it loads; its bundle carries that name (minifying keeps property strings)
+const threeIn = async pg => {
+  const hits = [];
+  pg.on('response', async r => {
+    if (!/javascript/.test(r.headers()['content-type'] ?? '')) return;
+    const body = await r.text().catch(() => '');
+    if (/\bthree\b/i.test(new URL(r.url()).pathname) || body.includes('__THREE__')) hits.push(new URL(r.url()).pathname);
+  });
+  return hits;
+};
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+try {
+  const game = await b.newPage();
+  const gameThree = await threeIn(game);
+  await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
+  await game.waitForFunction(() => !!window.__THREE__, null, { timeout: 60000 }).catch(() => {});
+  await sleep(500);
+  check(gameThree.length > 0, 'the detector sees Three.js in the game page: ' + gameThree.join(', '));
+  check(await game.evaluate(() => !!window.__game && !document.querySelector('[data-testid="plain-sidebar"]')), 'the default start (/) is still the game');
+  // Esc menu → «Plain View» takes the same tab to the plain client (the token carries over in sessionStorage); the choice
+  // sticks across reloads until «Game View» in the plain client
+  const isPlain = () => game.waitForSelector(id('plain-tab-rooms'), { timeout: 30000 }).then(() => true, () => false);
+  const isGame = () => game.waitForFunction(() => !!window.__game, null, { timeout: 30000 }).then(() => true, () => false);
+  await game.waitForFunction(() => typeof window.__ready === 'function', null, { timeout: 60000 });
+  await game.evaluate(async root => { await window.__ready(); await window.__client.action('save', { patch: { doneWelcome: true, reposRoot: root } }); window.__game.set({ panel: 'menu', panelData: null }); }, REPOS);
+  const entry = game.getByText('Plain View', { exact: true });
+  check(await entry.waitFor({ timeout: 5000 }).then(() => true, () => false), 'the Esc menu has «Plain View»');
+  if (await entry.count()) {
+    await entry.evaluate(el => el.click());   // the 3D page keeps the menu from ever being «stable» for Playwright
+    check(await isPlain(), '«Plain View» opens the plain client: ' + game.url().split('#')[0]);
+    await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
+    check(await isPlain(), 'the choice sticks: / opens the plain client after it');
+    if (await game.$(id('plain-tab-settings'))) await game.click(id('plain-tab-settings'));
+    const back = game.getByText('Game View', { exact: true });
+    check(await back.first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'the plain client has «Game View»');
+    if (await back.count()) {
+      await back.first().click();
+      check(await isGame(), '«Game View» goes back to the game');
+      await game.goto(withToken(`http://127.0.0.1:${PORT}/`), { waitUntil: 'load' });
+      check(await isGame(), 'and / opens the game again');
+    }
+  }
+  await game.close();
+
+  const pg = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  pg.on('pageerror', e => check(false, 'page error: ' + e.message));
+  await pg.addInitScript(() => localStorage.setItem('shelter.language', 'en'));
+  const plainThree = await threeIn(pg);
+  await pg.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' });
+  check(await pg.waitForSelector(id('plain-board'), { timeout: 30000 }).then(() => true, () => false), 'it opens on the board');
+  const sections = await Promise.all(SECTIONS.map(s => pg.$(id('plain-tab-' + s)).then(Boolean)));
+  check(sections.every(Boolean), 'the section tabs are there; missing: ' + (SECTIONS.filter((_, i) => !sections[i]).join(', ') || 'none'));
+  if (sections[1]) { await pg.click(id('plain-tab-rooms')); await sleep(300); }
+  check(await pg.waitForSelector(id('plain-sidebar'), { timeout: 10000 }).then(() => true, () => false), 'Rooms shows the sidebar');
+  await pg.waitForSelector(`[data-testid^="plain-room-"]`, { timeout: 15000 }).catch(() => {});
+  const rooms = await pg.$$eval(`[data-testid^="plain-room-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
+  check(rooms.length >= 2, 'the test shelter\'s rooms are listed: ' + rooms.join(', '));
+  if (rooms.length) {
+    await pg.click(id('plain-room-' + rooms[0])); await sleep(300);
+    for (const p of PANELS) {
+      const tab = await pg.$(id('plain-paneltab-' + p));
+      if (tab) await tab.click({ timeout: 5000 }).catch(() => check(false, `the ${p} tab can be clicked (a window covers it?)`));
+      const ok = await pg.waitForSelector(id('plain-panel-' + p), { state: 'visible', timeout: 10000 }).then(() => true, () => false);
+      check(ok, `panel ${p} mounts` + (tab ? '' : ' (no plain-paneltab-' + p + ')'));
+      await pg.screenshot({ path: `${dir}/plain-${p}.png` });
+    }
+  }
+  const current = () => pg.$$eval(`[data-testid^="plain-room-"][aria-current="page"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
+  if (rooms.length >= 2) {
+    const to = rooms[rooms.length - 1];
+    const name = (await pg.$eval(id('plain-room-' + to), x => x.textContent ?? '')).trim();
+    await pg.keyboard.press('Meta+k');
+    check(await pg.waitForSelector(id('plain-switcher'), { state: 'visible', timeout: 5000 }).then(() => true, () => false), '⌘K opens the switcher');
+    await pg.keyboard.type(name); await sleep(200); await pg.keyboard.press('Enter'); await sleep(400);
+    check(!(await pg.isVisible(id('plain-switcher'))), 'Enter closes the switcher');
+    const now = await current();
+    check(now.length === 1 && now[0] === to, `⌘K "${name}" switches to room ${to}: current ${JSON.stringify(now)}`);
+    await pg.keyboard.press('Meta+k'); await pg.waitForSelector(id('plain-switcher'), { timeout: 5000 }).catch(() => {});
+    await pg.keyboard.press('Escape'); await sleep(200);
+    check(!(await pg.isVisible(id('plain-switcher'))), 'Esc closes the switcher');
+  }
+  await sleep(1000);
+  check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
+  check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
+  await pg.screenshot({ path: `${dir}/plain.png` }); console.log('->', `${dir}/plain.png`);
+} finally { await b.close(); server.kill(); }
+console.log(failures ? `${failures} FALLOS` : 'todo OK'); process.exit(failures ? 1 : 0);
