@@ -1,14 +1,14 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
 // Planning, Deploy, Review, Work, Vault, Settings), the sidebar with the section's rooms and their tasks (holograms in
-// their task's color), the room in front with its panel tabs, the ⌘K switcher and one-key jumps (1–9 a task by its
-// number, j/k the next or previous one). Panels are slots (slots.ts) filled once the game's own no longer pull in the
-// 3D engine.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// their task's color), the room in front with its tabs (its board, sections.tsx, then the panels, panels.tsx), the ⌘K
+// switcher and one-key jumps (1–9 a task by its number, j/k the next or previous one).
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { client, live } from '../net/client';
 import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency } from './model';
-import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom } from './view';
-import { PANELS, slots, hud, type PanelId, type PanelProps } from './slots';
+import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
+import { PANELS, slots, hud, type PanelProps } from './slots';
+import { boardOf, firstPanel } from './sections';
 import { Board, DeployBlock, usePRs } from './Board';
 import { writing } from '../ui-core/keyboard';
 import { takeCmdK } from '../ui/Search';
@@ -45,10 +45,11 @@ function Sidebar({ rooms, all }: { rooms: PlainRoom[]; all: PlainRoom[] }) {
   const numbers = new Map(taskPlaces(all).map((p, i) => [p.task!, i + 1]));
   const current = currentRoom(v);
   return (
-    <nav className="plain-sidebar" data-testid="plain-sidebar">
+    <nav className="plain-sidebar" data-testid="plain-sidebar" title={t('plain.keysHint')}>
       {!rooms.length && <p className="plain-dim plain-pad">{t('plain.noRooms')}</p>}
       {rooms.map(r => {
-        const here = current === r.id, task = roomView(v, r.id).task;
+        // a saved task whose worktree is gone counts as none (the main copy)
+        const here = current === r.id, saved = roomView(v, r.id).task, task = r.tasks.some(x => x.id === saved) ? saved : undefined;
         return (
           <div key={r.id} className="plain-room-group">
             <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (here && !task ? ' selected' : '') + (here ? ' here' : '')} onClick={() => go(r.id, r.section, null)}>
@@ -64,23 +65,19 @@ function Sidebar({ rooms, all }: { rooms: PlainRoom[]; all: PlainRoom[] }) {
 }
 
 // Every slot is in the page (hidden when not in front); only the one in front mounts its panel
-function Slot({ name, shown, props }: { name: PanelId; shown: boolean; props?: PanelProps }) {
-  const Panel = slots.use(x => x[name]);
-  return (
-    <section className="plain-panel" data-testid={`plain-panel-${name}`} hidden={!shown}>
-      {shown && props && (Panel ? <Panel {...props} /> : <>
-        <p>{t('plain.panelPending', { panel: t(`plain.panel.${name}`) })}</p>
-        {props.task && <p className="plain-dim">{props.task.path}</p>}
-      </>)}
-    </section>
-  );
+function Slot({ name, Panel, shown, props }: { name: RoomPanel; Panel?: ComponentType<PanelProps>; shown: boolean; props?: PanelProps }) {
+  return <section className="plain-panel" data-testid={`plain-panel-${name}`} hidden={!shown}>{shown && props && Panel && <Panel {...props} />}</section>;
 }
 
 function Main({ rooms }: { rooms: PlainRoom[] }) {
-  const v = view.use(x => x);
+  const v = view.use(x => x), panels = slots.use(x => x);
   const room = rooms.find(r => r.id === currentRoom(v));
   if (!room) return <main className="plain-main"><div className="plain-empty">{t('plain.pickRoom')}</div>{PANELS.map(p => <Slot key={p} name={p} shown={false} />)}</main>;
-  const rv = roomView(v, room.id), task = room.tasks.find(x => x.id === rv.task);
+  const Board = boardOf(room.type), first = firstPanel(room.type);
+  const rv = roomView(v, room.id, first), task = room.tasks.find(x => x.id === rv.task);
+  const shown = rv.panel === 'room' && !Board ? first : rv.panel;
+  const tabs: RoomPanel[] = Board ? ['room', ...PANELS] : [...PANELS];
+  const props: PanelProps = { roomId: room.id, task: task && { key: task.key, branch: task.branch, path: task.path } };
   return (
     <main className="plain-main">
       <header className="plain-header">
@@ -88,9 +85,9 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
         <span className="plain-dim">{task ? `${task.key} · ${task.branch}` : t('plain.mainCopy')}</span>
       </header>
       <div className="plain-tabs" role="tablist">
-        {PANELS.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={rv.panel === p} className={rv.panel === p ? 'selected' : ''} onClick={() => showPanel(p)}>{t(`plain.panel.${p}`)}</button>)}
+        {tabs.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? room.name : t(`plain.panel.${p}`)}</button>)}
       </div>
-      {PANELS.map(p => <Slot key={p} name={p} shown={rv.panel === p} props={{ roomId: room.id, task: task && { key: task.key, branch: task.branch, path: task.path } }} />)}
+      {tabs.map(p => <Slot key={p} name={p} Panel={p === 'room' ? Board : panels[p]} shown={shown === p} props={props} />)}
     </main>
   );
 }
@@ -142,7 +139,7 @@ function Sections() {
 
 export function Shell() {
   const all = useRooms();
-  const connected = live.use(e => e.connected), loaded = live.use(e => !!e.state);
+  const loaded = live.use(e => !!e.state);
   const switcher = view.use(v => v.switcher), section = view.use(v => v.section);
   const Hud = hud.use(x => x.component);
   const latest = useRef(all); latest.current = all;
@@ -166,10 +163,7 @@ export function Shell() {
       <div className="plain-top">
         <Sections />
         <div className="plain-hud" data-testid="plain-hud">
-          {Hud ? <Hud /> : <>
-            <span className="plain-dim">{t('plain.keysHint')}</span>
-            <span className={'plain-status' + (connected ? ' ok' : '')}>{connected ? t('plain.connected') : t('plain.connecting')}</span>
-          </>}
+          {Hud && <Hud />}
           <button className="plain-game-view" onClick={toGame}>{t('plain.gameView')}</button>
         </div>
       </div>

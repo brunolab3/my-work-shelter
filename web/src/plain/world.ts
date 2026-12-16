@@ -25,7 +25,7 @@ addEventListener('shelter:go', (ev: Event) => {
   const room = h?.room ?? roomId;
   const type = live.get().state?.rooms?.find((r: any) => r.id === room)?.type;
   if (room && room !== currentRoom(view.get())) go(room, sectionOf(type) ?? 'rooms');
-  if (h && talk) { showPanel('intercom' as any); juego.set({ talkingWith: h.id }); }
+  if (h && talk) { showPanel('intercom'); juego.set({ talkingWith: h.id }); }
 });
 
 const URGENCY: Record<string, number> = { waiting: 0, error: 1, finished: 2, working: 3, thinking: 3 };

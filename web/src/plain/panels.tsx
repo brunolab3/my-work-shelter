@@ -1,8 +1,9 @@
 // The game's own panels in the plain client's slots (slots.ts), with no 3D scene. Git, PRs, Review, Files and the work
 // log mount the game's component on a stage (`#ui` inside the slot: the game's styles apply and its fixed windows fill
 // the slot, not the page) on the room or task in front. The intercom, terminals and pages are floating windows of the
-// game's model (plain-windows mounts them): their slots only list and open them. The world's part (who is in each room, who is talked to, «go to») comes from
-// world.ts. What the plain page can't do: the talkers' busts (they are 3D renders), so the intercom shows none.
+// game's model (windows.tsx mounts them): their slots only list and open them. The world's part (who is in each room,
+// who is talked to, «go to») comes from world.ts. What the plain page can't do: the talkers' busts (they are 3D
+// renders), so the intercom shows none.
 import { useEffect, type ReactNode } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
@@ -47,7 +48,7 @@ function Intercom({ roomId, task }: PanelProps) {
 const Launcher = ({ children }: { children: ReactNode }) => <div className="plain-launcher">{children}</div>;
 
 // ---- git: the git window on the task's worktree or the room's repo
-export function Git({ roomId, task }: Partial<PanelProps>) {
+function Git({ roomId, task }: PanelProps) {
   const open = windowGit.use(e => e.open && !e.minimized);
   const path = repoPath(roomId, task);
   useEffect(() => { openGit({ ...(path ? { path } : {}), view: 'changes' }); }, [path]);
@@ -66,7 +67,7 @@ function Review() { return <Stage><PanelReview /><PreflightPopover /></Stage>; }
 function Terms({ roomId, task }: PanelProps) {
   const list = terminals.use(e => e.list);
   const open = () => (task ? openTerminalIn('task:' + task.path, roomId, task.key, task.path) : openTerminal(roomId));
-  useEffect(open, [roomId, task?.path]);
+  useEffect(() => { open(); }, [roomId, task?.path]);
   return <Launcher>{list.map(v => <button key={v.id} className="plain-chip" onClick={() => terminalFront(v.id)}>{v.title}</button>)}
     <button className="plain-chip" onClick={open}>+ {t('plain.newTerminal')}</button></Launcher>;
 }
@@ -107,10 +108,10 @@ let was = { git: false, prs: false, files: false, review: false };
 const follow = () => {
   const g = windowGit.get(), f = filesWindow.get();
   const now = { git: g.open && !g.minimized, prs: !!g.prs, files: f.isOpen && !f.minimized, review: juego.get().panel === 'review' };
-  if (now.prs) { closePRs(); showPanel('prs' as any); }
-  else if (now.git && !was.git) showPanel('git' as any);
-  else if (now.files && !was.files) showPanel('files' as any);
-  else if (now.review && !was.review) showPanel('review' as any);
+  if (now.prs) { closePRs(); showPanel('prs'); }
+  else if (now.git && !was.git) showPanel('git');
+  else if (now.files && !was.files) showPanel('files');
+  else if (now.review && !was.review) showPanel('review');
   was = now;
 };
 for (const s of [windowGit, filesWindow, juego] as { subscribe: (f: () => void) => unknown }[]) s.subscribe(follow);

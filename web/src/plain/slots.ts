@@ -1,6 +1,6 @@
-// The plain client's slots: the mount points the panels (plain-panels) and the top bar's Hud (plain-windows) plug into. A slot shows its registered
-// component for the room and task in front, or a placeholder while none is registered. Slot names and their
-// data-testid (`plain-panel-<name>`) are a fixed contract with plain-panels and plain-qa.
+// The plain client's slots: the mount points the panels (panels.tsx) and the top bar's Hud (windows.tsx) plug into. A
+// slot shows its registered component for the room and task in front. Slot names and their data-testid
+// (`plain-panel-<name>`) are a fixed contract with QA (scripts/qa-plain*.mjs).
 import type { ComponentType } from 'react';
 import { Store } from '../ui/store';
 

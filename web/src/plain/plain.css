@@ -5,13 +5,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 kbd { font: 10px Menlo, monospace; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: auto; }
 .plain-frame { display: flex; flex-direction: column; height: 100%; }
 .plain-top { display: flex; gap: 12px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.plain-status { margin-left: auto; color: #e3b341; }
-.plain-status.ok { color: #3fb950; }
 .plain-body { flex: 1; display: flex; min-height: 0; }
 .plain-empty { align-items: center; justify-content: center; display: flex; color: var(--dim); flex: 1; }
 .plain-dim { color: var(--dim); }
 .plain-sidebar { width: 260px; overflow-y: auto; border-right: 1px solid var(--line); padding: 8px 0; background: var(--panel); }
-.plain-sidebar-title { padding: 4px 14px 8px; color: var(--dim); text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
 .plain-room, .plain-task { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 14px; box-sizing: border-box; }
 .plain-room { font-weight: 600; }
 .plain-room.here { color: #fff; }
@@ -42,7 +39,6 @@ button:focus:not(:focus-visible) { outline: none; }
 .plain-sections button { padding: 4px 10px; border-radius: 5px; color: var(--dim); }
 .plain-sections button.selected { color: var(--text); background: #263449; }
 .plain-hud { margin-left: auto; display: flex; gap: 12px; align-items: center; }
-.plain-hud .plain-status { margin-left: 0; }
 .plain-game-view { border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; }
 .plain-pad { padding: 4px 14px; }
 .plain-task.hologram .plain-key { font-weight: 600; }
