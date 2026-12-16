@@ -13,7 +13,7 @@ import { firstMapNow } from '../../engine/focus';
 import { windowShortcut, WindowButtons, CMD, MAC } from '../windows';
 import { openTerminalIn } from '../Terminals';
 import { openFiles } from '../files/window';
-import { windowGit, choosePath, lastPath, minimizeGit, closeGit, onFrontGit, toggleMaximizeGit, type ViewGit, type WindowGit } from './window';
+import { windowGit, choosePath, lastPath, minimizeGit, closeGit, onFrontGit, toggleMaximizeGit, togglePRs, closePRs, onFrontPRs, type ViewGit, type WindowGit } from './window';
 import { DiffViewer, type PatchThat } from './DiffViewer';
 import { HistoryView } from './History';
 import { GitHub } from './GitHub';
@@ -57,7 +57,30 @@ export function GitClient() {
   if (!v.open) return null;
   // el repo: el elegido; si no, el último que usaste; si no, el que más cambios tiene
   const path = [v.path, lastPath()].find(r => r && repos.some(x => x.path === r)) ?? [...repos].sort((a, b) => b.changes - a.changes)[0]?.path ?? null;
-  return <Window v={v} repos={repos} path={path} />;
+  return <><Window v={v} repos={repos} path={path} />{v.prs && !v.minimized ? <PRsSide z={v.prs} /> : null}</>;
+}
+
+// The «Pull requests» tab's lists in a side page where the «Página» window goes (on the left, full height); outside the
+// git window, so its shortcuts don't apply here. ×, Esc or the tab close it
+function PRsSide({ z }: { z: number }) {
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(id); }, [notice]);
+  // focused when it opens and when clicked, so Esc reaches it
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
+  return (
+    <div ref={box} tabIndex={-1} className="window-browser beside interactive git-prs-side" style={{ zIndex: z }} role="dialog" aria-label={t('windows.pullRequests')}
+      onPointerDown={() => { if (windowGit.get().prs !== z) onFrontPRs(); if (!box.current?.contains(document.activeElement)) box.current?.focus(); }}
+      onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closePRs(); SFX.close(); } }}>
+      <div className="vt-head vn-head">
+        <span className="grid" />
+        <span className="vt-title">⑂ {t('windows.pullRequests')}</span>
+        <span className="buttons-window"><button className="console-x" onClick={() => { closePRs(); SFX.click(); }} title={t('windows.closeWhat', { what: t('windows.thePullRequests') })}>×</button></span>
+      </div>
+      <div className="vn-body"><PullRequests notify={(text, error) => setNotice({ text, error })} /></div>
+      {notice && <div className={'gc-notice' + (notice.error ? ' error' : '')} onClick={() => setNotice(null)} title={t('windows.clickToDismiss')}>{notice.text}</div>}
+    </div>
+  );
 }
 
 function Window({ v, repos, path }: { v: WindowGit; repos: Repo[]; path: string | null }) {
@@ -138,7 +161,7 @@ function Window({ v, repos, path }: { v: WindowGit; repos: Repo[]; path: string 
     else if (e.key === 'Enter' && fileSel) { e.preventDefault(); openFile(fileSel); }
   };
 
-  const actions = { maximized: v.maximized, closeTab: closeGit, closeWindow: closeGit, minimize: minimizeGit, toggleMaximize: toggleMaximizeGit, goTab: (n: number) => { const vs: ViewGit[] = ['changes', 'history', 'branches', 'github', 'prs']; if (vs[n - 1]) windowGit.set({ view: vs[n - 1] }); }, moveTab: () => {} };
+  const actions = { maximized: v.maximized, closeTab: closeGit, closeWindow: closeGit, minimize: minimizeGit, toggleMaximize: toggleMaximizeGit, goTab: (n: number) => { const vs: ViewGit[] = ['changes', 'history', 'branches', 'github']; if (vs[n - 1]) windowGit.set({ view: vs[n - 1] }); else if (n === 5) togglePRs(); }, moveTab: () => {} };
   const total = (state?.staged.length ?? 0) + (state?.changes.length ?? 0) + (state?.conflicts.length ?? 0);
   const signature = state ? `${state.head}|${state.branch}|${total}|${state.ahead}|${state.behind}` : '';
 
@@ -184,9 +207,11 @@ function Window({ v, repos, path }: { v: WindowGit; repos: Repo[]; path: string 
           </aside>
           <main className="gc-main">
             <div className="gc-tabs">
-              {([['changes', t('windows.changes')], ['history', t('windows.history')], ['branches', t('windows.branchesStash')], ['github', 'GitHub'], ['prs', 'Pull requests']] as [ViewGit, string][]).map(([id, txt], i) => (
+              {([['changes', t('windows.changes')], ['history', t('windows.history')], ['branches', t('windows.branchesStash')], ['github', 'GitHub']] as [ViewGit, string][]).map(([id, txt], i) => (
                 <button key={id} className={'gc-tab' + (v.view === id ? ' active' : '')} onClick={() => { windowGit.set({ view: id }); SFX.tick(); }} title={`${txt} (${CMD}${i + 1})`}>{txt}{id === 'branches' && state?.drawer ? <small> · {t('windows.nInTheStash', { n: state.drawer })}</small> : null}</button>
               ))}
+              {/* not a view of this window: its lists open in a side page */}
+              <button className={'gc-tab' + (v.prs ? ' active' : '')} aria-pressed={!!v.prs} onClick={togglePRs} title={`${t('windows.prsOpenBeside')} (${CMD}5)`}>{t('windows.pullRequests')} ⇤</button>
               <span className="gc-tabs-right">
                 <button className={'gc-button' + (parallel ? ' on' : '')} onClick={() => { setParallel(p => { localStorage.setItem('shelter.git.parallel', p ? '0' : '1'); return !p; }); SFX.toggle(); }} title={t('windows.unifiedOrSideBySide')}>{parallel ? t('windows.sideBySide') : t('windows.unified')}</button>
                 <button className="gc-button" onClick={() => openFiles({ root: path, ...(fileSel && fileSel.letter !== 'D' ? { rel: fileSel.path } : {}) })} title={t('windows.browseAndEditTheFiles')}>{t('windows.files3')}</button>
@@ -200,7 +225,6 @@ function Window({ v, repos, path }: { v: WindowGit; repos: Repo[]; path: string 
               {v.view === 'history' && <HistoryView path={path} signature={signature} parallel={parallel} notify={notify} />}
               {v.view === 'branches' && <Branches path={path} state={state} signature={signature} busy={!!busy} act={act} confirm={setConfirm} notify={notify} />}
               {v.view === 'github' && <GitHub notify={notify} />}
-              {v.view === 'prs' && <PullRequests notify={notify} />}
             </div>
           </main>
         </div>

@@ -859,6 +859,12 @@ span.vt-list-mark { cursor: default; }
 /* la ventana «Página» (planes, comparaciones): a la izquierda, a toda la altura, al lado del intercomunicador */
 .window-browser.beside:not(.maximized) { left: calc(var(--u) * 1.2); top: calc(var(--u) * 5.2); bottom: calc(var(--u) * 1.6); width: calc(100vw - min(50vw, calc(var(--u) * 52)) - var(--u) * 3.6); }
 .window-browser.beside:not(.maximized) .vn-body { flex: 1; aspect-ratio: auto; min-height: 0; }
+/* the git window's «Pull requests» lists in that same side page, in the git window's colours */
+.git-prs-side { --g-bg: #0d1117; --g-panel: #161b22; --g-border: #30363d; --g-text: #e6edf3; --g-dim: #8b949e; --g-green: #3fb950; --g-red: #f85149; --g-amber: #d29922; --g-blue: #58a6ff; }
+.git-prs-side .vn-body { display: flex; flex-direction: column; background: var(--g-bg); color: var(--g-text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.git-prs-side .vn-body button { font: inherit; }
+.git-prs-side .vn-body .dim { color: var(--g-dim); }
+.git-prs-side:focus { outline: none; }
 .vn-remote { position: absolute; inset: 0; overflow: hidden; }
 .vn-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
 .vn-keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; pointer-events: none; }
