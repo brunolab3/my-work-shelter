@@ -6,7 +6,7 @@ import { live } from '../net/client';
 import { juego, type DwellerSummary } from '../ui/gameState';
 import { plainTalkers } from './talkers';
 import { view, go, showPanel, currentRoom } from './view';
-import { sectionOf } from './model';
+import { sectionOf, taskId } from './model';
 
 let signature = '';
 const publish = () => {
@@ -24,7 +24,9 @@ addEventListener('shelter:go', (ev: Event) => {
   const h = juego.get().dwellers.find(x => x.id === dwellerId) ?? juego.get().copies.find(x => x.id === dwellerId);
   const room = h?.room ?? roomId;
   const type = live.get().state?.rooms?.find((r: any) => r.id === room)?.type;
-  if (room && room !== currentRoom(view.get())) go(room, sectionOf(type) ?? 'rooms');
+  // a talker is in its task (a holographic copy) or the room's main copy (a dweller); a room alone keeps its view
+  const task = h?.copy ? taskId(room, h.copy.path) : h ? null : undefined;
+  if (room && (task !== undefined || room !== currentRoom(view.get()))) go(room, sectionOf(type) ?? 'rooms', task);
   if (h && talk) { showPanel('intercom'); juego.set({ talkingWith: h.id }); }
 });
 

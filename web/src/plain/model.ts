@@ -23,6 +23,8 @@ const urgencyOf = (s: SessionSummary): Urgency =>
     : s.state === 'working' || s.state === 'starting' || (s.background ?? 0) > 0 ? 'working' : 'idle';
 const mostUrgent = (l: SessionSummary[]): Urgency => l.map(urgencyOf).reduce<Urgency>((a, b) => (RANK[b] < RANK[a] ? b : a), 'idle');
 const trim = (p: string) => p.replace(/\/+$/, '');
+/** A task's id: its room and its worktree's folder */
+export const taskId = (roomId: string, path: string) => `${roomId}:${trim(path)}`;
 const inFolder = (s: SessionSummary, path: string) => { const p = trim(path), w = trim(s.worktree ?? s.cwd); return w === p || w.startsWith(p + '/'); };
 
 /** Every room the plain client shows, by section and then in the saved order (`comRoomOrder`), each one's tasks by key */
@@ -33,7 +35,7 @@ export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: R
     const tasks = (repos[r.id]?.worktrees ?? []).filter(w => !w.main).map(w => {
       const its = mine.filter(s => inFolder(s, w.path));
       const key = worktreeTask(w) ?? w.branch ?? trim(w.path).split('/').pop()!;
-      return { id: `${r.id}:${trim(w.path)}`, key, branch: w.branch, path: w.path, changes: w.changes, conversations: its.length, urgency: mostUrgent(its), hologram: its.length > 0, color: taskColor(key) };
+      return { id: taskId(r.id, w.path), key, branch: w.branch, path: w.path, changes: w.changes, conversations: its.length, urgency: mostUrgent(its), hologram: its.length > 0, color: taskColor(key) };
     }).sort((a, b) => a.key.localeCompare(b.key));
     return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, conversations: mine.length, urgency: mostUrgent(mine), tasks };
   });
