@@ -1819,7 +1819,9 @@ const server = http.createServer((req, res) => {
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) { res.writeHead(403); res.end(); return; }
   let url: string;
   try { url = decodeURIComponent((req.url || '/').split('?')[0]); } catch { res.writeHead(400); res.end(); return; }
-  if (url.startsWith('/assets/') && serve(req, res, ASSETS, url.slice(8))) return;
+  // /assets/* is the downloaded models and the built bundle: a missing one is a 404, never the game page
+  // (a loader handed that HTML fails with «Unexpected token '<'», as in a worktree without the downloaded models)
+  if (url.startsWith('/assets/')) { if (!serve(req, res, ASSETS, url.slice(8)) && !(existsSync(WEB) && serve(req, res, WEB, url))) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(); } return; }
   // las páginas HTML del Mac que se ven en el juego (localPages.ts), con su llave y aisladas
   if (url.startsWith('/pagina/')) { servePage(req, res, url).then(ok => { if (!ok) { res.writeHead(404); res.end(); } }, () => { if (!res.headersSent) res.writeHead(500); res.end(); }); return; }
   if (url === '/salud') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: true, claude: !!sessions.claude, version: sessions.version, code: SERVER_FINGERPRINT })); return; }

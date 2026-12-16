@@ -38,6 +38,11 @@ describe('servidor local', () => {
     const r = await fetch(BASE + '/assets/..%2Fpackage.json');
     expect(await r.text()).not.toContain('"name": "work-shelter"');
   });
+  it('a missing /assets/ file is a 404, not the game page; app routes keep the fallback', async () => {
+    const r = await fetch(BASE + '/assets/models/kaykit/missing.gltf');
+    expect(r.status).toBe(404); expect(await r.text()).not.toContain('<!doctype');
+    expect((await fetch(BASE + '/some/app/route')).status).toBe((await fetch(BASE + '/')).status);
+  });
   it('el WebSocket exige el token del arranque y un origen del propio refugio', async () => {
     expect(await open('')).toBe(403);
     expect(await open('?t=malo')).toBe(403);
