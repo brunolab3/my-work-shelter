@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { plainTalkers } from './talkers';
+import { stateOf } from '../ui/copies';
 
 const state = { rooms: [{ id: 'r1', name: 'Repo', path: '/r1' }, { id: 'r2', name: 'Other', path: '/r2' }], dwellers: [{ id: 'a', name: 'Ann', roomId: 'r1' }, { id: 'b', name: 'Bo', roomId: 'r2' }] };
 const wt = (path: string, author?: string) => ({ path, branch: 'feat', main: false, changes: 2, advanced: 0, ...(author ? { author } : {}) });
@@ -13,6 +14,13 @@ describe('plain client talkers (the world without 3D)', () => {
     expect(dwellers.find(h => h.id === 'a')).toMatchObject({ room: 'r1', state: 'waiting', detail: 'OK?', sessionId: 's2' });
     expect(copies).toHaveLength(1);
     expect(copies[0]).toMatchObject({ id: 'holo:/r1/.claude/worktrees/x', room: 'r1', state: 'error', sessionId: 's3', copy: { authorId: 'a', changes: 2 } });
+  });
+
+  it('a conversation\'s state and line, as the world\'s figures show it', () => {
+    expect(stateOf(undefined)).toEqual({ state: 'idle', detail: '' });
+    expect(stateOf(s('x', 'a', '/r1', 'working', { activity: { mode: 'think', text: 'hm' } }) as any)).toEqual({ state: 'thinking', detail: 'hm' });
+    expect(stateOf(s('x', 'a', '/r1', 'finished', { unread: false, title: 'T' }) as any)).toEqual({ state: 'idle', detail: 'T' });
+    expect(stateOf(s('x', 'a', '/r1', 'finished', { unread: true, title: 'T' }) as any).state).toBe('finished');
   });
 
   it('a worktree a conversation just made is a copy too; without a known author it goes to one of its room', () => {

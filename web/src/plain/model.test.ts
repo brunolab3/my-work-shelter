@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, finishedTasks } from './model';
+import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -23,6 +23,9 @@ describe('plain sidebar', () => {
   });
   it('lists each room\'s tasks by key, without the main copy', () => {
     expect(alpha.tasks.map(t => t.key)).toEqual(['ABC-12', 'zeta']);
+  });
+  it('a task\'s id is its room and folder, with or without a trailing slash', () => {
+    expect(alpha.tasks[0].id).toBe(taskId('a', '/a/.claude/worktrees/ABC-12/'));
   });
   it('marks a task worked in by a dweller as a hologram in its task color', () => {
     expect(alpha.tasks.map(t => t.hologram)).toEqual([true, false]);
