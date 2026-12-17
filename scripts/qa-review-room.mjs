@@ -8,7 +8,9 @@
 //   open that review (`revision.abrir`, captured), X is only offered once started;
 // - a started review's hologram (the server publishes it as the Review room's worktree) stands in the Review room, its
 //   tag with the task, title and repos, and none appears in the repo's room; while its AI review (in that same copy and
-//   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳.
+//   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳;
+// - its conversation's intercom shows the PR and «Compare», and «📝 review page» (opening the draft's page) only once
+//   its review has a draft (`ai.draft`).
 // Needs the built client (npx vite build). Usage: node scripts/qa-review-room.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -123,6 +125,25 @@ try {
   await publish();
   check(await pg.evaluate(f => { window.__shelter.syncHolograms(); return [...window.__shelter.holograms.figures.values()].filter(x => x.room.id === 'review' && !x.leaving).map(x => x.path).join() === f; }, FOLDER), 'one hologram for the PR');
   await pg.screenshot({ path: path.join(dir, 'review-room.png'), animations: 'disabled', timeout: 15000 }).catch(() => console.log('(no room screenshot: timed out)'));
+
+  // ---- the review's conversation: its intercom has the PR and «Compare», and «📝 review page» only once it has a draft
+  const DRAFT = path.join(DATA, 'review-pages', 'review-web-12.html');
+  const talk = async draft => { const bd = board(true); if (draft) bd.reviews[0].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: DRAFT };
+    await pg.evaluate(([bd, folder, holo]) => { const now = Date.now();
+      const sess = { id: 'qa_r', claudeId: 'qa_rc', dwellerId: holo.copy?.authorId ?? '', roomId: 'review', cwd: folder, state: 'finished', activity: null, unread: false, title: 'Review web#12', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
+      window.__live.set(e => ({ reviews: bd, sessions: { ...e.sessions, qa_r: sess } }));
+      window.__game.set({ talkingWith: holo.id });
+    }, [bd, FOLDER, await copy()]); };
+  const intercom = () => pg.$$eval('.pr-review .console-x', l => l.map(x => x.textContent));
+  await talk(false);
+  check(await until(async () => (await intercom()).length === 2), `without a draft: the PR and «Compare» only (${JSON.stringify(await intercom())})`);
+  await talk(true);
+  check(await until(async () => (await intercom()).some(x => /📝/.test(x ?? ''))), `with a draft: «📝 review page» next to «Compare» (${JSON.stringify(await intercom())})`);
+  const local = [];
+  await pg.exposeFunction('__qaLocal', p => local.push(p));
+  await pg.evaluate(() => { const orig = window.__client.action.bind(window.__client); window.__client.action = (n, d) => n === 'link.local' ? (window.__qaLocal(d.path), Promise.resolve({})) : orig(n, d); });
+  await pg.click('.pr-review .review-draft');
+  check(await until(async () => local.includes(DRAFT)), `it opens the draft's page (link.local ${JSON.stringify(local)})`);
 
   check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } catch (e) {
