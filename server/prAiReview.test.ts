@@ -12,6 +12,7 @@ import { PRAiReviews, type CtxPRAiReview } from './prAiReview.ts';
 import { makeCopy } from './reviewCopy.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 import type { ReviewPR } from '../shared/reviews.ts';
+import { t } from '../shared/language.ts';
 
 const env = { ...process.env, GIT_AUTHOR_NAME: 'Ana', GIT_AUTHOR_EMAIL: 'ana@example.com', GIT_COMMITTER_NAME: 'Ana', GIT_COMMITTER_EMAIL: 'ana@example.com' };
 const git = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { env }, (e, o) => (e ? fail(e) : ok(String(o)))));
@@ -172,8 +173,11 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     const draft = (reviews as any).list_[pr.url].draft;
     await reviews.act(page, 'toggle', draft.comments[1].id, false);
     await reviews.act(page, 'answer', draft.questions[0].id, 'Yes');
-    expect((await reviews.act(page, 'send', undefined, undefined)).send).toMatchObject({ sessionId: 's2', text: expect.stringContaining('Yes') });
+    const answers = (await reviews.act(page, 'send', undefined, undefined)).send!;
+    expect(answers).toMatchObject({ sessionId: 's2', text: `${page}\n\n1. Is <b>c</b> meant?\n→ Yes` });
     expect((await reviews.act(page, 'send', undefined, undefined)).send).toBeUndefined();
+
+    expect((await reviews.act(page, 'ask', undefined, undefined)).send).toEqual({ sessionId: 's2', text: t('reviews.page.postNow') });
 
     // the OK names the exact list; a no posts nothing, a yes posts only it
     const asked: any[] = [];
@@ -187,6 +191,20 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(reviews.pendingDraft(e.folder)).toBe(false);
     expect(await reviews.postDraft(e.folder, async () => true)).not.toContain('pullrequestreview');
     expect(posts).toHaveLength(1);
+  });
+
+  it('only the first notes carry the drafting brief: after a new pass, the Overseer\'s notes go as they are', async () => {
+    const { room, head } = origin();
+    const { reviews, started } = setup(room);
+    await reviews.start(prOf(head));
+    await reviews.report(started[0].file, 's1', []);
+    await reviews.draft('s1', 'my notes');
+    expect(started[1].prompt).toContain('save_review_draft');
+    // back to waiting (a new pass reported), its next notes: nothing but them
+    await (reviews as any).setState((reviews as any).list_[prOf(head).url], 'reviewing');
+    await reviews.report(started[0].file, 's2', []);
+    await reviews.draft('s2', 'more notes');
+    expect(started[2].prompt).toBe('more notes');
   });
 
   it('waits while the review conversation works; a repo with no room has no AI review; a restart fails the one running', async () => {

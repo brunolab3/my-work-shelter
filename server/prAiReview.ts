@@ -31,6 +31,7 @@ export interface PRAi {
   pr: PRRef; branch: string; base: string; roomId: string;
   folder: string; file: string; head: string; state: CompareReview['state']; findings: number;
   sessionId?: string; claudeId?: string;
+  briefed?: boolean;                         // its conversation got the drafting brief (reviewer.prDraft): later notes go as they are
   draft?: ReviewDraft; draftFile?: string;   // the GitHub review it drafts (save_review_draft) and its review page
 }
 
@@ -219,13 +220,15 @@ export class PRAiReviews {
     const open = this.ctx.session(sessionId);
     return e.state === 'waiting' || ((e.state === 'drafting' || e.state === 'sent') && (!open || open.state === 'closed'));
   }
-  /** The Overseer's notes: the same conversation, resumed to draft (and post, through reviewGate) the GitHub review */
+  /** The Overseer's notes: the same conversation, resumed to draft (and post, through reviewGate) the GitHub review.
+   *  Only its first notes carry the drafting brief; later ones (after new commits, say) go as the Overseer wrote them */
   async draft(sessionId: string, text: string) {
     const e = this.of(sessionId);
     if (!e?.claudeId) return;
-    const intro = e.state === 'waiting' ? t('reviewer.prDraft', { repo: e.pr.repo, number: e.pr.number, url: e.pr.url, head: e.head.slice(0, 12), page: e.file }) + '\n\n' : '';
+    const intro = e.state === 'waiting' && !e.briefed ? t('reviewer.prDraft', { repo: e.pr.repo, number: e.pr.number, url: e.pr.url, head: e.head.slice(0, 12), page: e.file }) + '\n\n' : '';
     const s = await readSidecar(e.file);
     e.sessionId = undefined;
+    if (intro) e.briefed = true;
     const id = await this.ctx.start({ folder: e.folder, prompt: intro + text, file: e.file, mode: 'draft', resume: this.ctx.session(sessionId)?.claudeId ?? e.claudeId, close: [sessionId] });
     e.sessionId = id;
     if (s?.review) await this.write(e, { ...s.review, state: e.state === 'sent' ? 'sent' : 'drafting', sessionId: id });
@@ -331,9 +334,9 @@ export class PRAiReviews {
       const sessionId = to();
       e.draft = after;
       await this.renderDraft(e); this.save();
-      return { send: { sessionId, text: [t('reviews.page.answersMessage', { page: e.draftFile! }), ...questions.map((q, i) => t('reviews.page.answerItem', { n: i + 1, question: q.text, answer: q.answer! }))].join('\n\n') } };
+      return { send: { sessionId, text: [e.draftFile!, ...questions.map((q, i) => t('reviews.page.answerItem', { n: i + 1, question: q.text, answer: q.answer! }))].join('\n\n') } };
     }
-    else if (type === 'ask') return cannotPost(e.draft) || e.draft.posted ? {} : { send: { sessionId: to(), text: t('reviews.page.postNow', { page: e.draftFile! }) } };
+    else if (type === 'ask') return cannotPost(e.draft) || e.draft.posted ? {} : { send: { sessionId: to(), text: t('reviews.page.postNow') } };
     else return {};
     await this.renderDraft(e); this.save(); this.publish(true);
     return {};
