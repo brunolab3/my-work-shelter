@@ -10,7 +10,7 @@
 //   tag with the task, title and repos, and none appears in the repo's room; while its AI review (in that same copy and
 //   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳;
 // - its conversation's intercom shows the PR and «Compare», and «📝 review page» (opening the draft's page) only once
-//   its review has a draft (`ai.draft`).
+//   its review has a draft (`ai.draft`), and with no conversation open there the same buttons, from its copy's folder.
 // Needs the built client (npx vite build). Usage: node scripts/qa-review-room.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -128,12 +128,14 @@ try {
 
   // ---- the review's conversation: its intercom has the PR and «Compare», and «📝 review page» only once it has a draft
   const DRAFT = path.join(DATA, 'review-pages', 'review-web-12.html');
+  // (the server's repos rebuild the holograms every few seconds: publish until the review's is there)
+  const holo = async () => { await until(async () => { await publish(); return !!(await copy()); }); return copy(); };
   const talk = async draft => { const bd = board(true); if (draft) bd.reviews[0].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: DRAFT };
     await pg.evaluate(([bd, folder, holo]) => { const now = Date.now();
       const sess = { id: 'qa_r', claudeId: 'qa_rc', dwellerId: holo.copy?.authorId ?? '', roomId: 'review', cwd: folder, state: 'finished', activity: null, unread: false, title: 'Review web#12', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
       window.__live.set(e => ({ reviews: bd, sessions: { ...e.sessions, qa_r: sess } }));
       window.__game.set({ talkingWith: holo.id });
-    }, [bd, FOLDER, await copy()]); };
+    }, [bd, FOLDER, await holo()]); };
   const intercom = () => pg.$$eval('.pr-review .console-x', l => l.map(x => x.textContent));
   await talk(false);
   check(await until(async () => (await intercom()).length === 2), `without a draft: the PR and «Compare» only (${JSON.stringify(await intercom())})`);
@@ -144,6 +146,17 @@ try {
   await pg.evaluate(() => { const orig = window.__client.action.bind(window.__client); window.__client.action = (n, d) => n === 'link.local' ? (window.__qaLocal(d.path), Promise.resolve({})) : orig(n, d); });
   await pg.click('.pr-review .review-draft');
   check(await until(async () => local.includes(DRAFT)), `it opens the draft's page (link.local ${JSON.stringify(local)})`);
+
+  // ---- with no conversation open: the same buttons, from the hologram's folder
+  await pg.evaluate(() => window.__game.set({ talkingWith: null }));
+  await pg.evaluate(([bd, holo]) => { bd.reviews[0].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: holo.draft };
+    window.__live.set(e => { const { qa_r, ...rest } = e.sessions; return { reviews: bd, sessions: rest }; });
+    window.__game.set({ talkingWith: holo.id });
+  }, [board(true), { ...(await holo()), draft: DRAFT }]);
+  check(await until(async () => !(await pg.$('.console-tab .session'))
+    && (await intercom()).length === 3 && (await intercom()).some(x => /📝/.test(x ?? ''))), `no conversation open: the PR, «Compare» and «📝 review page» still show (${JSON.stringify(await intercom())})`);
+  await pg.evaluate(bd => window.__live.set({ reviews: { ...bd, reviews: bd.reviews.map(r => ({ ...r, started: false, folder: undefined })) } }), board(true));
+  check(await until(async () => (await intercom()).length === 0), `with no review for the copy, nothing (${JSON.stringify(await intercom())})`);
 
   check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } catch (e) {

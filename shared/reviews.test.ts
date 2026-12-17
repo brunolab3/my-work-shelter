@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, reviewOfSession, type ReviewPR,
+import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, reviewOfSession, reviewOfIntercom, type ReviewPR,
   cleanDraft, setCommentPost, answerQuestion, unsentAnswers, toPost, postingLines, reviewPayload, cannotPost, excerptOf, inDiff, reviewSeries, firstWords } from './reviews';
 
 const pr = (o: Partial<ReviewPR> = {}): ReviewPR => ({
@@ -80,6 +80,16 @@ describe('Review room', () => {
     expect(reviewOfSession(g, { roomId: 'review', cwd: '/r', worktree: '/r/web-1/sub' })?.pr.number).toBe(1);
     expect(reviewOfSession(g, { roomId: 'review', cwd: '/r/web-10' })).toBeUndefined();
     expect(reviewOfSession(g, { roomId: 'web', cwd: '/r/web-1' })).toBeUndefined();
+  });
+
+  it("with no conversation open, the Review room's intercom shows its copy's review and its draft; nothing without a review", () => {
+    const g = groupReviews([pr({ number: 1 }), pr({ number: 2 })], { 'acme/web#1': '/r/web-1', 'acme/web#2': '/r/web-2' }, ['acme/web']);
+    g[1].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: '/pages/review-web-2.html' } as any;
+    expect(reviewOfIntercom(g, 'review', undefined, { path: '/r/web-2' })?.pr.ai?.draft).toBe('/pages/review-web-2.html');
+    expect(reviewOfIntercom(g, 'review', { roomId: 'review', cwd: '/r/web-1' }, { path: '/r/web-2' })?.pr.number).toBe(1);
+    expect(reviewOfIntercom(g, 'review', undefined, { path: '/r/web-9' })).toBeUndefined();
+    expect(reviewOfIntercom(g, 'review')).toBeUndefined();
+    expect(reviewOfIntercom(g, 'web', undefined, { path: '/r/web-2' })).toBeUndefined();
   });
 });
 

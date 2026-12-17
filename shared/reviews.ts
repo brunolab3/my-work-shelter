@@ -69,6 +69,12 @@ export function reviewOfSession(reviews: Review[], s: { roomId: string; cwd: str
   return review?.prs[0] ? { review, pr: review.prs[0] } : undefined;
 }
 
+/** The PR an intercom in the Review room shows: its open conversation's, or with none open, its copy's (the review's
+ *  folder), so its pages are at hand with no conversation */
+export function reviewOfIntercom(reviews: Review[], roomId: string, s?: { roomId: string; cwd: string; worktree?: string }, copy?: { path: string }) {
+  return s ? reviewOfSession(reviews, s) : copy ? reviewOfSession(reviews, { roomId, cwd: copy.path }) : undefined;
+}
+
 /** PRs read from GitHub's GraphQL answer to REVIEW_ROOM_QUERY (server/reviewRoom.ts): requested ones and reviewed ones,
  *  without repeats and without the Overseer's own */
 export function reviewPRsOfGitHub(j: any): { me: string; prs: ReviewPR[] } {
