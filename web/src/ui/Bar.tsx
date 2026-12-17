@@ -11,8 +11,8 @@ import { juego, type DwellerSummary } from './gameState';
 import type { SessionSummary } from '@shared/protocol';
 import { recentFirst, sessionRecency } from '@shared/recent';
 import { flaggedInIntercom } from '@shared/flagged';
-import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
-import { live } from '../net/client';
+import { byRoomOrder, roomOrderOf, moveRoom, chipTarget } from '@shared/roomOrder';
+import { live, client, addNotice } from '../net/client';
 import { Store } from './store';
 import { writing } from '../ui-core/keyboard';
 import { SFX } from '../ui-core/audio';
@@ -164,7 +164,16 @@ export function Bar({ testid }: { testid?: string } = {}) {
   const leave = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setPeek(null), 200); };
   // un clic fuera de la barra la suelta
   useEffect(() => { if (!sel) return; const f = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) exit(false); }; addEventListener('pointerdown', f, true); return () => removeEventListener('pointerdown', f, true); }, [!!sel]);
-  const rooms = comRooms(coms, sessions, who, useRoomOrder());
+  const order = useRoomOrder();
+  const rooms = comRooms(coms, sessions, who, order);
+  // dragging a COM chip onto another chip's place (or ⇧←→ on a focused one) moves its room, in the same order as the
+  // ⋯ N list (shared/roomOrder.ts); dropped on «+N», it goes to the end
+  const [drag, setDrag] = useState<{ room: string; over?: string } | null>(null);
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!refocus.current) return;
+    box.current?.querySelector<HTMLElement>(`.bar-row.com > [data-room="${CSS.escape(refocus.current)}"]`)?.focus(); refocus.current = null;
+  });
   // how many COM chips fit: the bar is as wide as its column lets it; the chips are measured in a hidden copy of the row
   useLayoutEffect(() => {
     const m = measured.current, bar = box.current;
@@ -187,6 +196,19 @@ export function Bar({ testid }: { testid?: string } = {}) {
   const ahead = visible.length ? visible.reduce((a, b) => (b.z > a.z ? b : a)).id : null;
   const marked = (row: number, i: number) => !!sel && validRow(fs, sel.row) === row && Math.min(sel.i, fs[row].length - 1) === i;
   const { views, hidden } = comOrder(rooms, outside);
+  const shown = rooms.map(g => g.room), inView = views.map(g => g.room);
+  const moveChip = (room: string, target: string | number | undefined) => {
+    const to = target === undefined ? undefined : chipTarget(shown, inView, room, target); if (!to) return;
+    SFX.tick();
+    client.action('com.roomOrder', { order: moveRoom(order, shown, room, to) }).catch(e => { SFX.error(); addNotice('error', (e as Error).message); });
+  };
+  // where a dragged chip will land: a line before the chip it's over going left, after it going right, before «+N»
+  const dropMark = (over: string) => !drag || drag.over !== over || !chipTarget(shown, inView, drag.room, over) ? ''
+    : over === '+' || shown.indexOf(over) < shown.indexOf(drag.room) ? ' drop-before' : ' drop-after';
+  const dropOn = (over: string) => ({
+    onDragOver: (e: React.DragEvent) => { if (!drag) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (drag.over !== over) setDrag({ ...drag, over }); },
+    onDrop: (e: React.DragEvent) => { if (!drag) return; e.preventDefault(); moveChip(drag.room, over); setDrag(null); },
+  });
   // the «+N» list opens on hover or click, and by itself while the keyboard is on one of the rooms behind it
   const inHidden = !!sel && validRow(fs, sel.row) === 0 && Math.min(sel.i, fs[0].length - 1) >= views.length;
   const whoIs = (h: DwellerSummary) => h.copy ? t('windows.authorSHolographicCopyBranch', { author: h.copy.nameAuthor, branch: h.copy.branch }) : h.name;
@@ -200,15 +222,23 @@ export function Bar({ testid }: { testid?: string } = {}) {
     // something typed and not sent in one of its intercoms other than the one in front
     const drafts = g.coms.filter(c => c.v.dwellerId !== talking && c.v.tabs.some(withText));
     const kind = 'chip-terminal' + (h.copy ? ' of-copy' : '') + (open ? ' front' : ' minimized') + (worst?.s.state === 'waiting' ? ' urgent' : nFlagged ? ' pending' : '') + (mark ? ' marked' : '');
+    const dragKind = (drag?.room === g.room ? ' dragging' : '') + dropMark(g.room);
     const body = <>
       <span className={'pilot ' + sessionPilot(worst?.s)} />
       {g.name}{worst ? <small> · {STATE_TEXT[worst.s.state] ?? worst.s.state}</small> : null}{g.sess.length > 1 ? <small> ({g.sess.length})</small> : null}{nFlagged ? <> <FlagMark on n={nFlagged > 1 ? nFlagged : undefined} /></> : null}{drafts.length ? <span className="mark-draft"> ✎</span> : null}
     </>;
     if (measure) return <button key={g.room} tabIndex={-1} data-room={g.room} className={kind}>{body}</button>;
     return (
-      <button key={g.room} data-testid={testid && `${testid}-com-${g.room}`} onMouseEnter={e => { keep(); const r = e.currentTarget.getBoundingClientRect(); setPeek({ id: g.room, x: r.left, y: r.top }); }} onMouseLeave={leave}
-        className={kind} onClick={() => { if (open) minimizeIntercom(); else g.open(); }}
-        title={`${g.name}: ${g.coms.map(c => whoIs(c.h)).join(', ')}\n${worst ? `${whoIs(worst.h)} · ${STATE_TEXT[worst.s.state] ?? worst.s.state} · ${worst.s.title || t('windows.conversation')}\n` : ''}${nFlagged ? t(nFlagged > 1 ? 'windows.flag.marksTitle' : 'windows.flag.markTitle', { n: nFlagged }) + '\n' : ''}${drafts.length ? t('windows.unsentDraftWith', { who: drafts.map(c => whoIs(c.h)).join(', ') }) + '\n' : ''}${open ? t('windows.clickToMinimize') : t('windows.clickToGoBackTo', { name: whoIs(g.aTi?.h ?? g.latest.h) })}`}>
+      <button key={g.room} data-room={g.room} data-testid={testid && `${testid}-com-${g.room}`} onMouseEnter={e => { keep(); if (drag) return; const r = e.currentTarget.getBoundingClientRect(); setPeek({ id: g.room, x: r.left, y: r.top }); }} onMouseLeave={leave}
+        className={kind + dragKind} onClick={() => { if (open) minimizeIntercom(); else g.open(); }}
+        draggable onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.name); setPeek(null); setDrag({ room: g.room }); }} onDragEnd={() => setDrag(null)} {...dropOn(g.room)}
+        onKeyDown={e => {
+          const step = !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey ? 0 : e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+          if (!step) return;
+          e.preventDefault(); e.stopPropagation(); refocus.current = g.room;
+          moveChip(g.room, step);
+        }}
+        title={`${g.name}: ${g.coms.map(c => whoIs(c.h)).join(', ')}\n${worst ? `${whoIs(worst.h)} · ${STATE_TEXT[worst.s.state] ?? worst.s.state} · ${worst.s.title || t('windows.conversation')}\n` : ''}${nFlagged ? t(nFlagged > 1 ? 'windows.flag.marksTitle' : 'windows.flag.markTitle', { n: nFlagged }) + '\n' : ''}${drafts.length ? t('windows.unsentDraftWith', { who: drafts.map(c => whoIs(c.h)).join(', ') }) + '\n' : ''}${open ? t('windows.clickToMinimize') : t('windows.clickToGoBackTo', { name: whoIs(g.aTi?.h ?? g.latest.h) })}\n${t('windows.moveChip')}`}>
         {body}
       </button>
     );
@@ -232,7 +262,7 @@ export function Bar({ testid }: { testid?: string } = {}) {
           <span className="bar-type" title={t('windows.intercoms')}>COM</span>
           {views.map((g, i) => chip(g, marked(0, i)))}
           {hidden.length > 0 && (
-            <button className={'chip-terminal barra-mas minimized' + (hidden.some(g => g.sess[0]?.s.state === 'waiting') ? ' urgent' : hidden.some(g => flaggedOf(g)) ? ' pending' : '') + (inHidden ? ' marked' : '')}
+            <button className={'chip-terminal barra-mas minimized' + (hidden.some(g => g.sess[0]?.s.state === 'waiting') ? ' urgent' : hidden.some(g => flaggedOf(g)) ? ' pending' : '') + (inHidden ? ' marked' : '') + dropMark('+')} {...dropOn('+')}
               onMouseEnter={e => { keep(); const r = e.currentTarget.getBoundingClientRect(); setPeek({ id: '+', x: r.left, y: r.top }); }} onMouseLeave={leave}
               onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setPeek(a => (a?.id === '+' ? null : { id: '+', x: r.left, y: r.top })); }}
               title={t('windows.moreRooms', { n: hidden.length })}>

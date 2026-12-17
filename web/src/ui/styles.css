@@ -846,6 +846,12 @@ span.vt-list-mark { cursor: default; }
 .chip-terminal.pending { border-color: var(--pending); }
 .chip-terminal.minimized { color: var(--cream-dim); background: #171512; box-shadow: inset 0 1px 3px #000; }
 .chip-terminal:hover { border-color: #c9bd9f; }
+/* a COM chip being dragged, and the line where it will land (as the ⋯ N list's headers) */
+.bar-row.com > .chip-terminal { position: relative; }
+.bar-row.com > .chip-terminal.dragging { opacity: .45; }
+.bar-row.com > .chip-terminal.drop-before::before, .bar-row.com > .chip-terminal.drop-after::after { content: ''; position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--amber); pointer-events: none; }
+.bar-row.com > .chip-terminal.drop-before::before { left: -3px; }
+.bar-row.com > .chip-terminal.drop-after::after { right: -3px; }
 
 /* navegadores: un cuadro centrado al 75 % del ancho en 16:9 (sin pasarse de alto), o toda la pantalla; ni se arrastra
    ni cambia de tamaño. Minimizado se esconde sin quitarlo (el <webview> no se recarga) */

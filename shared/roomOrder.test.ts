@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byRoomOrder, moveRoom, roomOrderOf } from './roomOrder';
+import { byRoomOrder, chipTarget, moveRoom, roomOrderOf } from './roomOrder';
 
 describe('roomOrder', () => {
   it('reads only string ids, once', () => {
@@ -17,5 +17,19 @@ describe('roomOrder', () => {
   });
   it('keeps the saved place of rooms not shown now', () => {
     expect(moveRoom(['q', 'a', 'b'], ['a', 'b'], 'b', 'a')).toEqual(['q', 'b', 'a']);
+  });
+  it('maps a COM chip drop or ⇧←→ to the room it lands on', () => {
+    const shown = ['a', 'b', 'c', 'd'], inView = ['a', 'b', 'c'];
+    expect(chipTarget(shown, inView, 'a', 'c')).toBe('c');
+    expect(chipTarget(shown, inView, 'a', 'a')).toBeUndefined();
+    // the «+N» chip sends it to the end, after the rooms behind it
+    expect(moveRoom([], shown, 'b', chipTarget(shown, inView, 'b', '+')!)).toEqual(['a', 'c', 'd', 'b']);
+    expect(chipTarget(['a', 'b'], ['a', 'b'], 'b', '+')).toBeUndefined();
+    // steps among the chips in view; past the last one, to the end; before the first, nowhere
+    expect(chipTarget(shown, inView, 'b', -1)).toBe('a');
+    expect(chipTarget(shown, inView, 'b', 1)).toBe('c');
+    expect(chipTarget(shown, inView, 'c', 1)).toBe('d');
+    expect(chipTarget(shown, inView, 'a', -1)).toBeUndefined();
+    expect(chipTarget(['a', 'b'], ['a', 'b'], 'b', 1)).toBeUndefined();
   });
 });

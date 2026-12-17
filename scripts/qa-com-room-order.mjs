@@ -1,7 +1,9 @@
 // QA of arranging the rooms in the bar's ⋯ N list of intercoms (ComTabs in web/src/ui/Dialog.tsx, shared/roomOrder.ts):
 // dragging a room's header drops the room at another room's place, keeping the order inside each room; ⇧↑ on a focused
 // header moves it up; the order is saved in the game's settings (it comes back after a server restart) and the bar's
-// COM chips follow it; a room with no saved place goes last. Conversations are made up in the page (nothing reaches
+// COM chips follow it; a room with no saved place goes last. Dragging a COM chip onto another chip moves its room
+// (the same order: saved, and the ⋯ N list follows), ⇧← on a focused chip moves it left, and a click without moving
+// still opens its intercom; the same drag in the plain client's bar (plain-com-<room>). Conversations are made up in the page (nothing reaches
 // Claude Code). Own server in a test shelter and Playwright; needs the built client (npx vite build).
 // Usage: node scripts/qa-com-room-order.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3799)
 import { chromium } from 'playwright';
@@ -25,11 +27,11 @@ let failures = 0;
 const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
 await start();
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const open = async () => {
+const open = async (page = '') => {
   const pg = await b.newPage({ viewport: { width: 900, height: 760 } });
   pg.on('pageerror', e => check(false, 'page error: ' + e.message));
   await pg.addInitScript(() => { localStorage.setItem('shelter.language', 'en'); window.__noLoop = true; });
-  await pg.goto(withToken(`http://127.0.0.1:${PORT}`), { waitUntil: 'load' });
+  await pg.goto(withToken(`http://127.0.0.1:${PORT}/${page}`), { waitUntil: 'load' });
   await pg.waitForFunction(() => typeof window.__ready === 'function', null, { timeout: 60000 });
   await pg.evaluate(async () => { await window.__ready(); await window.__client.action('save', { patch: { doneWelcome: true } }); window.__game.set({ panel: null, panelData: null }); });
   await pg.waitForFunction(() => window.__game.get().dwellers.length >= 3, null, { timeout: 60000 });
@@ -49,6 +51,8 @@ const LIST = '.bar-list-com';
 const headers = pg => pg.$$eval(`${LIST} .vt-list-group[data-room]`, l => l.map(x => x.dataset.room));
 const rows = pg => pg.$$eval(`${LIST} .vt-list-row .vt-list-name`, l => l.map(x => x.textContent.trim()));
 const chips = pg => pg.evaluate(() => [...document.querySelectorAll('.bar-windows .bar-row.com > .chip-terminal:not(.barra-mas)')].map(x => x.title.split(':')[0]));
+const chipRooms = pg => pg.$$eval('.bar-windows .bar-row.com > .chip-terminal[data-room]', l => l.map(x => x.dataset.room));
+const savedOrder = pg => pg.evaluate(() => window.__live.get().state.settings.comRoomOrder ?? []);
 const listOpen = async pg => { if (!(await pg.$(LIST))) { await pg.evaluate(() => document.querySelector('.vt-all').click()); await sleep(400); } };
 try {
   let pg = await open();
@@ -77,15 +81,48 @@ try {
   await pg.keyboard.press('Escape'); await sleep(200);
   const cs = await chips(pg);
   check(cs.length > 1 && cs.every((c, i) => roomNames.filter(n => cs.some(x => x.includes(n))).indexOf(roomNames.find(n => c.includes(n))) === i), `the COM chips follow it: ${cs.join(' | ')}`);
+  // dragging the first COM chip onto the last one moves its room there; the ⋯ N list follows
+  const c0 = await chipRooms(pg);
+  // mid-drag, the line where it will land: after the last chip (going right)
+  const box = async r => { const x = await pg.locator(`.bar-row.com > [data-room="${r}"]`).boundingBox(); return [x.x + x.width / 2, x.y + x.height / 2]; };
+  await pg.mouse.move(...await box(c0[0])); await pg.mouse.down(); await pg.mouse.move(...(await box(c0[1])), { steps: 5 }); const [lx, ly] = await box(c0.at(-1)); await pg.mouse.move(lx, ly, { steps: 5 }); await pg.mouse.move(lx + 2, ly, { steps: 2 }); await sleep(200);
+  check(await pg.$eval(`.bar-row.com > [data-room="${c0.at(-1)}"]`, x => x.classList.contains('drop-after')), 'mid-drag, the last chip shows the drop line after it');
+  await pg.screenshot({ path: `${dir}/qa-com-chip-drag.png` });
+  await pg.mouse.up(); await sleep(600);
+  const c1 = await chipRooms(pg);
+  check(c1.join() === [...c0.slice(1), c0[0]].join(), `a COM chip dragged onto the last one goes last: ${c1.join(', ')}`);
+  check((await savedOrder(pg)).join() === c1.join(), `the order is saved: ${await savedOrder(pg)}`);
+  await listOpen(pg);
+  check((await headers(pg)).join() === c1.join(), `the ⋯ N list follows it: ${(await headers(pg)).join(', ')}`);
+  await pg.keyboard.press('Escape'); await sleep(200);
+  // ⇧← on a focused chip moves it one place left, keeping the focus
+  await pg.focus(`.bar-row.com > [data-room="${c1.at(-1)}"]`); await pg.keyboard.press('Shift+ArrowLeft'); await sleep(600);
+  const c2 = await chipRooms(pg);
+  check(c2.join() === [...c1.slice(0, -2), c1.at(-1), c1.at(-2)].join(), `⇧← moves the focused chip left: ${c2.join(', ')}`);
+  check(await pg.evaluate(r => document.activeElement?.dataset?.room === r, c1.at(-1)), 'and the chip keeps the focus');
+  // a click without moving still opens the intercom, and the order stays
+  await pg.evaluate(() => window.__game.set({ talkingWith: null })); await sleep(300);
+  await pg.click(`.bar-row.com > [data-room="${c2[1]}"]`); await sleep(500);
+  check(await pg.evaluate(r => { const t = window.__game.get().talkingWith; return !!t && window.__game.get().dwellers.find(h => h.id === t)?.room === r; }, c2[1]), 'a click on a chip opens its room\'s intercom');
+  check((await chipRooms(pg)).join() === c2.join(), 'and does not move it');
+  await pg.close();
+  // the plain client's bar: its chips (plain-com-<room>) drag the same way
+  pg = await open('plain.html');
+  const p0 = await pg.$$eval('[data-testid=plain-bar] [data-testid^=plain-com-]', l => l.map(x => x.dataset.testid.slice(10)));
+  check(p0.length >= 3 && p0.join() === c2.join(), `the plain client's COM chips are in the saved order: ${p0.join(', ')}`);
+  await pg.dragAndDrop(`[data-testid="plain-com-${p0.at(-1)}"]`, `[data-testid="plain-com-${p0[0]}"]`); await sleep(600);
+  const p1 = await pg.$$eval('[data-testid=plain-bar] [data-testid^=plain-com-]', l => l.map(x => x.dataset.testid.slice(10)));
+  check(p1.join() === [p0.at(-1), ...p0.slice(0, -1)].join() && (await savedOrder(pg)).join() === p1.join(), `in the plain client, the last chip dragged onto the first goes first, saved: ${p1.join(', ')}`);
+  await pg.evaluate(r => window.__client.action('com.roomOrder', { order: r }), c2); await sleep(400);
   await pg.close();
   // after a restart, in a new page, the order is still there; a room with no saved place goes last
   await stop(); await start();
   pg = await open();
   await listOpen(pg);
-  check((await headers(pg)).join() === r2.join(), `after a restart, in a new page, the saved order comes back: ${(await headers(pg)).join(', ')}`);
-  await pg.evaluate(r => window.__client.action('com.roomOrder', { order: r.slice(1) }), r2); await sleep(500);
+  check((await headers(pg)).join() === c2.join(), `after a restart, in a new page, the saved order comes back: ${(await headers(pg)).join(', ')}`);
+  await pg.evaluate(r => window.__client.action('com.roomOrder', { order: r.slice(1) }), c2); await sleep(500);
   const r3 = await headers(pg);
-  check(r3.join() === [...r2.slice(1), r2[0]].join(), `a room with no saved place goes last: ${r3.join(', ')}`);
+  check(r3.join() === [...c2.slice(1), c2[0]].join(), `a room with no saved place goes last: ${r3.join(', ')}`);
 } finally {
   await b.close(); server.kill();
 }

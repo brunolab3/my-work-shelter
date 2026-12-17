@@ -26,3 +26,13 @@ export function moveRoom(saved: string[], shown: string[], room: string, target:
   all.splice(all.indexOf(target) + (i < j ? 1 : 0), 0, room);
   return all.slice(0, ROOM_ORDER_MAX);
 }
+
+/** The room a drop or ⇧←→ in the bar's COM row moves `room` onto, in `shown` (the rooms in the row's order, those behind
+ *  «+N» last): `target` a chip's room, `'+'` the «+N» chip (to the end), or a step from its place among `inView`
+ *  (past the last chip in view, to the end too); undefined if it stays where it is */
+export function chipTarget(shown: string[], inView: string[], room: string, target: string | number): string | undefined {
+  let to: string | undefined;
+  if (typeof target === 'number') { const k = inView.indexOf(room) + target; to = k < 0 ? undefined : k < inView.length ? inView[k] : target > 0 ? shown.at(-1) : undefined; }
+  else to = target === '+' ? shown.at(-1) : target;
+  return to && to !== room && shown.includes(to) ? to : undefined;
+}
