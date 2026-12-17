@@ -12,7 +12,7 @@ import { client, live, addNotice } from '../net/client';
 import { juego } from './gameState';
 import { intercoms } from './Dialog';
 import { memoryReloadButton, reloadForMemory, windowMemory } from './memoryReload';
-import { formatAge, memoryThreshold, pollWhileOpen, shortCommand } from './runningList';
+import { formatAge, groupKey, groupRows, groupTree, memoryThreshold, pollWhileOpen, shortCommand, type GroupedTree, type ProcessGroup } from './runningList';
 import { SFX } from '../ui-core/audio';
 
 const PART: Record<GamePart, string> = {
@@ -74,9 +74,10 @@ export function RunningList() {
 }
 
 function Lists({ snap, readOnly }: { snap: RunningSnapshot; readOnly?: boolean }) {
-  // the helpers as one line, where their memory puts it among the game's processes
-  const helpersAt = snap.game.findIndex(p => p.mb < snap.helpers.mb);
-  const gameRows = snap.game.map(p => <Row key={p.pid} p={p} name={PART[p.part]} />);
+  // the same program as one row (Grouped); the helpers as one line, where their memory puts it among the game's processes
+  const game = groupRows(snap.game, p => PART[p.part] || groupKey(p.command));
+  const helpersAt = game.findIndex(g => g.mb < snap.helpers.mb);
+  const gameRows = game.map(g => <Grouped key={g.members[0].pid} g={g} row={p => <Row key={p.pid} p={p} name={PART[p.part] || undefined} />} />);
   if (snap.helpers.count) gameRows.splice(helpersAt < 0 ? gameRows.length : helpersAt, 0, <div key="helpers" className="process">
     <span className="process-name">{t('panels.running.helpers', { n: snap.helpers.count })}</span>
     <span className="process-mb">{formatMb(snap.helpers.mb)}</span><span /><span />
@@ -98,19 +99,42 @@ function Lists({ snap, readOnly }: { snap: RunningSnapshot; readOnly?: boolean }
       {!snap.dwellers.some(d => d.children.length) && <div className="dim">{t('panels.running.noJobs')}</div>}
       {snap.dwellers.filter(d => d.children.length).map(d => <React.Fragment key={d.pid}>
         <div className="process-of">{who(d.sessionId)}</div>
-        {d.children.map(c => <Row key={c.pid} p={c} stoppable={!readOnly} />)}
+        <Tree entries={groupTree(d.children)} stoppable={!readOnly} />
       </React.Fragment>)}
     </section>
     <section>
       <h4>{t('panels.running.devServers')}</h4>
       {!snap.devServers.length && <div className="dim">{t('panels.running.noDevServers')}</div>}
-      {snap.devServers.map(p => <Row key={p.pid} p={p} by={by(p)} stoppable={!readOnly && p.sessionId != null} />)}
+      {groupRows(snap.devServers).map(g => <Grouped key={g.members[0].pid} g={g} row={p => <Row key={p.pid} p={p} by={by(p)} stoppable={!readOnly && p.sessionId != null} />} />)}
     </section>
   </>;
 }
 
 const by = (p: DevServer) => p.sessionId != null ? t('panels.running.startedBy', { who: who(p.sessionId) })
   : p.parent ? t('panels.running.startedBy', { who: shortCommand(p.parent.command) }) : undefined;
+
+// a dweller's jobs as a tree, the same program grouped among siblings; under each member, what it started
+function Tree({ entries, stoppable }: { entries: GroupedTree<ProcessInfo>[]; stoppable: boolean }) {
+  return <>{entries.map(({ group, inside }) => <Grouped key={group.members[0].pid} g={group}
+    row={(p, i) => <React.Fragment key={p.pid}><Row p={p} stoppable={stoppable} /><Tree entries={inside[i]} stoppable={stoppable} /></React.Fragment>} />)}</>;
+}
+
+// processes that are the same program: one row with the count, total memory and oldest age; a click shows each one
+// with its own Stop. A lone process is just its row
+function Grouped<T extends ProcessInfo>({ g, row }: { g: ProcessGroup<T>; row: (p: T, i: number) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (g.count === 1) return <>{row(g.members[0], 0)}</>;
+  const toggle = () => setOpen(o => !o);
+  return <>
+    <div className="process process-group" role="button" tabIndex={0} aria-expanded={open} style={{ paddingLeft: `${(g.members[0].depth ?? 0) * 0.9}em` }}
+      title={t(open ? 'panels.running.collapse' : 'panels.running.expand')} onClick={toggle} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}>
+      <span className="process-name">{open ? '▾ ' : '▸ '}{t('panels.running.group', { name: g.key, n: g.count })}</span>
+      <span className="process-mb">{formatMb(g.mb)}</span>
+      <span className="proceso-edad dim">{formatAge(g.ageS)}</span><span />
+    </div>
+    {open && <div className="process-members">{g.members.map(row)}</div>}
+  </>;
+}
 
 // one process: its name (the full command on hover), ports, memory and age; Stop asks once more before stopping
 function Row({ p, name, by, stoppable }: { p: ProcessInfo; name?: string; by?: string; stoppable?: boolean }) {

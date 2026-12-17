@@ -39,3 +39,29 @@ export function formatAge(s: number): string {
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
   return h ? `${d} d ${h} h` : `${d} d`;
 }
+
+/** What groups processes: the name without a trailing instance number, so «node (vitest 13)» joins «node (vitest)» */
+export const groupKey = (command: string) => shortCommand(command).replace(/\s+\d+\)$/, ')');
+
+/** Processes that are the same program, as one row: their count, total memory and the oldest age */
+export interface ProcessGroup<T> { key: string; count: number; mb: number; ageS: number; members: T[] }
+
+/** One group per program (a lone process is a group of one), largest total first; members keep their order */
+export function groupRows<T extends { command: string; mb: number; ageS: number }>(rows: T[], key: (p: T) => string = p => groupKey(p.command)): ProcessGroup<T>[] {
+  const by = new Map<string, ProcessGroup<T>>();
+  for (const p of rows) {
+    const k = key(p), g = by.get(k);
+    if (g) { g.count++; g.mb += p.mb; g.ageS = Math.max(g.ageS, p.ageS); g.members.push(p); }
+    else by.set(k, { key: k, count: 1, mb: p.mb, ageS: p.ageS, members: [p] });
+  }
+  return [...by.values()].sort((a, b) => b.mb - a.mb);
+}
+
+/** A tree of processes (each with its pid and ppid) grouped among siblings: `inside[i]` is what members[i] started */
+export interface GroupedTree<T> { group: ProcessGroup<T>; inside: GroupedTree<T>[][] }
+export function groupTree<T extends { pid: number; ppid: number; command: string; mb: number; ageS: number }>(rows: T[]): GroupedTree<T>[] {
+  const pids = new Set(rows.map(p => p.pid)), kids = new Map<number, T[]>(), roots: T[] = [];
+  for (const p of rows) if (pids.has(p.ppid)) kids.set(p.ppid, [...kids.get(p.ppid) ?? [], p]); else roots.push(p);
+  const level = (l: T[]): GroupedTree<T>[] => groupRows(l).map(group => ({ group, inside: group.members.map(m => level(kids.get(m.pid) ?? [])) }));
+  return level(roots);
+}

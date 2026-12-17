@@ -147,6 +147,9 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .processes-pop h4 { margin: 0 0 .2em; font: 12px var(--t-label); letter-spacing: .05em; text-transform: uppercase; border-bottom: 1px solid var(--edge); }
 .process { display: grid; grid-template-columns: 1fr 5.5em 6em 5.5em; gap: .5em; align-items: center; }
 .process.stopping { opacity: .5; }
+.process-group { cursor: pointer; }
+.process-group:hover, .process-group:focus-visible { background: rgba(255,255,255,.05); outline: none; }
+.process-members { display: flex; flex-direction: column; gap: .15em; margin-left: 1.2em; border-left: 1px solid var(--edge); padding-left: .3em; }
 .process-of { margin-top: .3em; color: var(--amber); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .process-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .process-mb { text-align: right; }

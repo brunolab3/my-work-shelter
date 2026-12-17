@@ -7,7 +7,7 @@
 // plain-panel-<name>, plain-switcher.
 // Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
-// notice and the Dock badge, and the window over its memory limit offers «Reload now».
+// notice and the Dock badge, and the window over its memory limit offers «Reload now»; the running list groups three processes of the same program in one row.
 // Own server in an empty test shelter with two empty git repos as its repos root, no Claude sessions. Needs the built
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
@@ -45,6 +45,9 @@ const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => 
 // a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
 for (let i = 0; i < 40 && (await up()); i++) await new Promise(r => setTimeout(r, 250));
 if (await up()) { console.error(`Port ${PORT} is taken: set SHELTER_PUERTO_QA`); process.exit(1); }
+// three processes named like vitest's workers, each listening on a local port: the running list's dev servers group them
+const WORKER = "process.title = 'node (vitest ' + process.argv[1] + ')'; require('node:net').createServer().listen(0, '127.0.0.1'); /* room for the title */";
+const workers = [1, 2, 3].map(n => spawn(process.execPath, ['-e', WORKER, String(n)], { stdio: 'ignore' }));
 const server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, CLAUDE_CONFIG_DIR: CLAUDE, SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORT), SHELTER_SALIR_SIN_CLIENTES: '1' }, stdio: 'ignore' });
 let failures = 0;
 const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
@@ -345,8 +348,14 @@ try {
   if (await reload.count()) await reload.click();
   check(await pg.evaluate(() => window.__qaWindow.reloads) === 1, 'and its click asks the window to reload');
   await sleep(1000);
+  await pg.mouse.move(0, 400); await sleep(400); await pg.hover(`${id('plain-hud')} .processes`); await sleep(1500);
+  const group = pg.locator('.processes-pop .process-group', { hasText: 'node (vitest) ×3' });
+  check(await group.count() === 1, 'the running list groups the same program in one row with its count');
+  if (await group.count()) { await group.click(); await sleep(300); }
+  check(await pg.locator('.processes-pop .process-members .process', { hasText: 'node (vitest' }).count() === 3, 'its click shows each member');
+  await pg.locator('.processes-pop').screenshot({ path: `${dir}/plain-running-groups.png` }).catch(() => {}); console.log('->', `${dir}/plain-running-groups.png`);
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
   await pg.screenshot({ path: `${dir}/plain.png` }); console.log('->', `${dir}/plain.png`);
-} finally { await b.close(); server.kill(); rmSync(CLAUDE, { recursive: true, force: true }); for (let i = 0; i < 40 && (await up()); i++) await sleep(250); }
+} finally { await b.close(); server.kill(); for (const w of workers) w.kill(); rmSync(CLAUDE, { recursive: true, force: true }); for (let i = 0; i < 40 && (await up()); i++) await sleep(250); }
 console.log(failures ? `${failures} FALLOS` : 'todo OK'); process.exit(failures ? 1 : 0);
