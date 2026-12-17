@@ -46,8 +46,8 @@ function RoomsBlock({ rooms }: { rooms: PlainRoom[] }) {
         {rooms.map(r => {
           const k = tokens(r.id);
           return (
-            <button key={r.id} className="plain-card" data-testid={`plain-room-${r.id}`} onClick={() => go(r.id, r.section)}>
-              <b><i className={`plain-light ${r.urgency}`} title={t(`plain.urgency.${r.urgency}`)} /> {r.name}</b>
+            <button key={r.id} className="plain-card" data-testid={`plain-room-${r.id}`} onClick={() => go(r.id, r.section)} title={r.name}>
+              <b className="plain-name"><i className={`plain-light ${r.urgency}`} title={t(`plain.urgency.${r.urgency}`)} /> {r.name}</b>
               <span className="plain-dim">{t('plain.board.roomLine', { tasks: r.tasks.length, conversations: r.conversations })}</span>
               {k > 0 && <span className="plain-dim">{t('plain.board.tokens', { n: (k / 1000).toFixed(0) })}</span>}
             </button>

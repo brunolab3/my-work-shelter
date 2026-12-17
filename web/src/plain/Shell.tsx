@@ -79,11 +79,11 @@ function Sidebar({ rooms, all }: { rooms: PlainRoom[]; all: PlainRoom[] }) {
         const here = current === r.id, saved = roomView(v, r.id).task, task = r.tasks.some(x => x.id === saved) ? saved : undefined;
         return (
           <div key={r.id} className="plain-room-group">
-            <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (here && !task ? ' selected' : '') + (here ? ' here' : '')} onClick={() => go(r.id, r.section, null)}>
-              <Light urgency={r.urgency} /><span>{r.name}</span>
+            <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (here && !task ? ' selected' : '') + (here ? ' here' : '')} onClick={() => go(r.id, r.section, null)} title={r.name}>
+              <Light urgency={r.urgency} /><span className="plain-name">{r.name}</span>
               <MarkTags m={r} />
               {r.visitors > 0 && <span className="plain-mark" data-testid="plain-room-visitors" title={t('world.visitorOutside')}>↙ {r.visitors}</span>}
-              {r.conversations > 0 && <span className="plain-dim" title={t('plain.conversations', { n: r.conversations })}>{r.conversations}</span>}
+              {r.conversations > 0 && <span className="plain-dim plain-count" title={t('plain.conversations', { n: r.conversations })}>{r.conversations}</span>}
             </button>
             {r.tasks.map(x => <TaskRow key={x.id} task={x} n={numbers.get(x.id) ?? 99} room={r} selected={here && task === x.id} />)}
           </div>

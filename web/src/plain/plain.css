@@ -15,6 +15,8 @@ kbd { font: 10px Menlo, monospace; color: var(--dim); border: 1px solid var(--li
 .plain-task { padding-left: 30px; }
 .plain-room:hover, .plain-task:hover { background: #252931; }
 .plain-room.selected, .plain-task.selected { background: #263449; }
+.plain-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain-count { flex: none; }
 .plain-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plain-light { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #3a3f48; }
 .plain-light.waiting { background: #e3b341; }
@@ -50,7 +52,8 @@ button:focus:not(:focus-visible) { outline: none; }
 .plain-block h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 .plain-block[data-testid="plain-board-rooms"] { grid-column: 1 / -1; }
 .plain-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
-.plain-card { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.plain-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.plain-card .plain-name { flex: none; }
 .plain-card:hover { background: #252931; }
 .plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .plain-list a, .plain-wave a { color: var(--accent); text-decoration: none; }
