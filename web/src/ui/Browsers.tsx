@@ -59,7 +59,8 @@ const PARTITION = 'persist:navegador', PARTITION_WEB = 'persist:web';
 // sesion: la conversación que enlazó la página (la ventana «Página»), a la que van las notas que se le dejen; ruta: el
 // archivo del Mac de una página de /pagina/ (sus notas se guardan por archivo)
 // generacion: the «Web» window's <webview> is made again for another domain (each one stays on the domain it opened with)
-interface WindowNav { id: string; url: string; title: string; loading: boolean; minimized: boolean; maximized: boolean; z: number; session?: string; path?: string; generation?: number }
+// side: GitHub opened on its pull requests (/pulls or a PR): on the left like «Página», until it is opened elsewhere
+interface WindowNav { id: string; url: string; title: string; loading: boolean; minimized: boolean; maximized: boolean; z: number; session?: string; path?: string; generation?: number; side?: boolean }
 
 // Notas del Supervisor en las páginas de /pagina/ (las marca server/page/notes.js dentro de la página): se guardan
 // aquí, por archivo, hasta mandarlas a la conversación
@@ -191,10 +192,18 @@ export const urlSpot = (url: string) => { try { const h = new URL(url).hostname;
 export function openBrowser(spotId: string, url?: string) {
   const s = SPOTS[spotId]; if (!s) { SFX.notAllowed(); return; }
   if (!IN_ELECTRON) { window.open(url ?? s.start, '_blank'); SFX.click(); return; }
-  if (win(s.id)) { if (url) { if (s.remote) remoteOrder('navegar', url).catch(() => {}); else webviews.get(s.id)?.loadURL(url).catch(() => {}); } onFront(s.id); return; }
+  const side = s.id === 'github' && !!url && isPRsPage(url), already = win(s.id);
+  // the same pull requests page already in front closes, as the review side page does
+  if (side && already?.side && !already.minimized && sameUrl(already.url, url) && browsers.get().list.every(x => x.minimized || x.z <= already.z)) { close(s.id); return; }
+  if (side) dispatchEvent(new CustomEvent('shelter:page-beside'));
+  if (already) { if (url) { if (s.remote) remoteOrder('navegar', url).catch(() => {}); else webviews.get(s.id)?.loadURL(url).catch(() => {}); } if (s.id === 'github') update(s.id, { side, ...(side ? { maximized: false } : {}) }); onFront(s.id); return; }
   create(s.id, url ?? s.start, false, false);
+  if (side) update(s.id, { side });
   SFX.open(); focus(s.id);
 }
+/** GitHub's pull requests: /pulls (and its tabs) or a PR's pages */
+const isPRsPage = (url: string) => { try { const u = new URL(url); return /(^|\.)github\.com$/.test(u.hostname) && /^\/(pulls(\/|$)|[^/]+\/[^/]+\/pull\/\d+)/.test(u.pathname); } catch { return false; } };
+const sameUrl = (a: string, b: string) => a.replace(/[/#]+$/, '') === b.replace(/[/#]+$/, '');
 /** Una página de este Mac en la ventana de páginas del refugio: un archivo HTML (lo sirve el servidor con su llave,
  *  /pagina/…) o una que sirve una herramienta en local (http://127.0.0.1:<puerto>/…, como una página de revisión con
  *  notas). Con `sesion`, la ventana puede avisar a esa conversación de que tiene notas que aplicar. With `review` (a
@@ -218,10 +227,10 @@ export function openPage(url: string, title: string, session?: string, path?: st
 }
 /** Al abrir un intercomunicador sin ampliar: lo ampliado que lo taparía deja sitio. La ventana «Página» (or the review
  *  side page) vuelve a su sitio de la izquierda (se ven las dos); un navegador ampliado se minimiza */
-const beside = (id: string) => id === 'page' || id === 'review';
+const beside = (v: WindowNav) => v.id === 'page' || v.id === 'review' || !!v.side;
 export function makeRoomForIntercom() {
   for (const v of browsers.get().list) if (v.maximized && !v.minimized) {
-    if (beside(v.id)) update(v.id, { maximized: false }); else { dropFocus(v.id); update(v.id, { minimized: true, maximized: false }); }
+    if (beside(v)) update(v.id, { maximized: false }); else { dropFocus(v.id); update(v.id, { minimized: true, maximized: false }); }
   }
 }
 /** Una página que sirve otro programa de este Mac (no el juego): se ve en la ventana «Página» */
@@ -299,7 +308,7 @@ const actions = (v: WindowNav) => ({
 // tras una recarga (aplicar cambios del juego, reiniciar), los navegadores vuelven como estaban y en su página
 const REMEMBERED = 'shelter.browsers';
 addEventListener('pagehide', () => {
-  try { sessionStorage.setItem(REMEMBERED, JSON.stringify(browsers.get().list.map(({ id, url, title, minimized, maximized, z, session, path }) => ({ id, url, title, minimized, maximized, z, session, path })))); } catch {}
+  try { sessionStorage.setItem(REMEMBERED, JSON.stringify(browsers.get().list.map(({ id, url, title, minimized, maximized, z, session, path, side }) => ({ id, url, title, minimized, maximized, z, session, path, side })))); } catch {}
 });
 // (la de páginas también fuera de Electron: es un <iframe>; su llave vale mientras siga el mismo servidor)
 try {
@@ -311,7 +320,7 @@ try {
       if (r.url.startsWith('/pagina/') || (u && isLocalServer(u))) { create(r.id, r.url, !!r.minimized, false, String(r.title ?? '')); update(r.id, { session: typeof r.session === 'string' ? r.session : undefined, path: typeof r.path === 'string' ? r.path : undefined }); }
     }
     else if (SPOTS[r.id].loose) { if (canOpenInside(r.url)) create(r.id, r.url, !!r.minimized, false, String(r.title ?? '')); }
-    else create(r.id, urlSpot(r.url)?.id === r.id ? r.url : SPOTS[r.id].start, !!r.minimized, false);
+    else { create(r.id, urlSpot(r.url)?.id === r.id ? r.url : SPOTS[r.id].start, !!r.minimized, false); if (r.side === true) update(r.id, { side: true }); }
   }
 } catch {}
 
@@ -490,11 +499,11 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   const image = isLocal(v.id) && !!v.path && IMAGE_FILE.test(v.path);
   const [realSize, setRealSize] = React.useState(false);
   return (
-    <div className={'window-browser interactive' + (v.maximized ? ' maximized' : '') + (v.minimized ? ' minimized' : '') + (beside(v.id) ? ' beside' : '') + (v.id === 'review' ? ' review-side' : '')}
+    <div className={'window-browser interactive' + (v.maximized ? ' maximized' : '') + (v.minimized ? ' minimized' : '') + (beside(v) ? ' beside' : '') + (v.id === 'review' ? ' review-side' : '')}
       style={{ zIndex: v.maximized ? 200000 + v.z : v.z }} onPointerDown={() => { if (!v.minimized) onFront(v.id); }}
       onKeyDownCapture={e => windowShortcut(e, actions(v))} role="dialog" aria-label={t('windows.browserName', { name: s?.name ?? v.id })}
-      tabIndex={v.id === 'review' ? -1 : undefined}
-      onKeyDown={v.id === 'review' ? e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close(v.id); } } : undefined}>
+      tabIndex={v.id === 'review' || v.side ? -1 : undefined}
+      onKeyDown={v.id === 'review' || v.side ? e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close(v.id); } } : undefined}>
       <div className="vt-head vn-head" onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button')) toggleMaximize(v.id); }}>
         <span className="grid" /><span className={'pilot ' + (v.loading ? 'working' : 'idle')} />
         <span className="vt-title">{t('windows.browser')} · {s?.name ?? v.id}</span>
