@@ -14,6 +14,7 @@ import { openLink, openNotice } from './Browsers';
 import { useKeys } from './device';
 import { RunningThings } from './RunningThings';
 import { useFitBar } from './fitBar';
+import { useClickPopover } from './clickPopover';
 import { keyboard } from '../ui-core/keyboard';
 import { keyLabel, runGlobalKey } from './globalKeys';
 import { SFX } from '../ui-core/audio';
@@ -124,7 +125,7 @@ export function Hud({ plain = false }: { plain?: boolean }) {
 // The Claude plan's usage (server/planLimits.ts): the 5-hour window, the weekly one once known and any other window
 // that has stopped Claude, coloured by usage against the share of the window passed (limitLight): green on pace or
 // behind, amber up to 1.25 times it, red above and «LIMIT» when rejected, grey while unknown. First the overall light
-// (the worst window, named); hovering or focusing the meter opens each window's chart against pace and its reset.
+// (the worst window, named); a click on the meter (or Enter/Space) opens each window's chart against pace and its reset.
 const LIMIT_SHORT: Record<string, string> = { five_hour: t('panels.limit.shortFiveHour'), seven_day: t('panels.limit.shortWeekly') };
 const LIMIT_NAME: Record<string, string> = { five_hour: t('panels.limit.nameFiveHour'), seven_day: t('panels.limit.nameWeekly'), seven_day_opus: t('panels.limit.nameWeeklyOpus'), seven_day_sonnet: t('panels.limit.nameWeeklySonnet') };
 const limitName = (w: string) => LIMIT_NAME[w] ?? t('panels.limit.nameOther', { type: w });
@@ -132,28 +133,10 @@ function PlanMeter({ limits, now }: { limits: PlanLimits; now: number }) {
   const types = [...BAR_WINDOWS.filter(w => w === 'five_hour' || limits[w]), ...rejectedWindows(limits).filter(w => !(BAR_WINDOWS as readonly string[]).includes(w))];
   const worst = worstLight(limits, types, now);
   const box = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const { open, chip } = useClickPopover(box, '.limits-pop');
   const r = open ? box.current?.getBoundingClientRect() : undefined;
-  // the popover takes the pointer and focus too (the spend graph's tabs and bars): while open, a pointer moving outside
-  // both closes it (leave events across the portal are unreliable), after a short delay so it can cross the gap; with
-  // the keyboard, focus moving into it keeps it open (React focus events bubble here from the portal)
-  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const show = () => { clearTimeout(closing.current); setOpen(true); };
-  const hide = () => { clearTimeout(closing.current); closing.current = setTimeout(() => setOpen(false), 200); };
-  useEffect(() => () => clearTimeout(closing.current), []);
-  useEffect(() => {
-    if (!open) return;
-    const move = (e: PointerEvent) => {
-      const el = e.target as Element | null;
-      if (box.current?.contains(el) || el?.closest?.('.limits-pop')) clearTimeout(closing.current);
-      else hide();
-    };
-    document.addEventListener('pointermove', move, true);
-    return () => document.removeEventListener('pointermove', move, true);
-  }, [open]);
   return (
-    <div ref={box} className="seg phosphor limits" tabIndex={0} aria-label={t('panels.limit.title')}
-      onMouseEnter={show} onFocus={show} onBlur={e => { if (!(e.relatedTarget as Element | null)?.closest?.('.limits, .limits-pop')) hide(); }}>
+    <div ref={box} className="seg phosphor limits" tabIndex={0} aria-label={t('panels.limit.title')} {...chip}>
       <span className="traffic-light" title={t('panels.limit.light')}>
         <span className={'light ' + worst.light} />
         <span className="txt">{worst.window ? LIMIT_SHORT[worst.window] ?? t('panels.limit.shortOther') : ''}</span>

@@ -343,6 +343,9 @@ try {
   check((await pg.evaluate(() => window.__qaWindow.badges.at(-1))) === '', 'answered, the badge clears');
   await pg.evaluate(() => window.__qaWindow.memory(99999)); await sleep(300);
   await pg.hover(`${id('plain-hud')} .processes`); await sleep(400);
+  check(await pg.locator('.processes-pop').count() === 0, 'hovering the memory chip opens nothing');
+  await pg.click(`${id('plain-hud')} .processes`); await sleep(400);
+  await pg.screenshot({ path: `${dir}/plain-memory-pop.png` });
   const reload = pg.locator('.processes-pop .process-reload button', { hasText: 'Reload now' });
   check(await reload.count() === 1, 'the window over its memory limit offers «Reload now»');
   if (await reload.count()) await reload.click();

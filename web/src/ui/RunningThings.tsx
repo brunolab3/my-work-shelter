@@ -1,9 +1,10 @@
 // The top bar's memory chip: the total memory of the game's processes and its dwellers' (with what they started),
-// coloured against the threshold chosen in Options (memoryLight). Hovering or focusing it opens what is running, largest
-// first, in sections: the game (with «Reload now» for its window when over the window's limit, memoryReload.ts), what
-// Claude itself takes (each dweller's `claude`), the background jobs each one started (labelled with the dweller and its
-// conversation, each with Stop) and the servers listening on a local port. The server reads the process
-// table only when asked (server/runningThings.ts): once when the game loads and every few seconds while this is open.
+// coloured against the threshold chosen in Options (memoryLight). A click on it (or Enter/Space) opens what is running
+// (clickPopover.ts), largest first, in sections: the game (with «Reload now» for its window when over the window's
+// limit, memoryReload.ts), what Claude itself takes (each dweller's `claude`), the background jobs each one started
+// (labelled with the dweller and its conversation, each with Stop) and the servers listening on a local port. The
+// server reads the process table only when asked (server/runningThings.ts): once when the game loads and every few
+// seconds while this is open.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '@shared/language';
@@ -13,6 +14,7 @@ import { juego } from './gameState';
 import { intercoms } from './Dialog';
 import { memoryReloadButton, reloadForMemory, windowMemory } from './memoryReload';
 import { formatAge, groupKey, groupRows, groupTree, memoryThreshold, pollWhileOpen, shortCommand, type GroupedTree, type ProcessGroup } from './runningList';
+import { useClickPopover } from './clickPopover';
 import { SFX } from '../ui-core/audio';
 
 const PART: Record<GamePart, string> = {
@@ -34,27 +36,21 @@ function who(sessionId: string) {
 
 export function RunningThings() {
   const [snap, setSnap] = useState<RunningSnapshot | null>(null);
-  const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { open, chip } = useClickPopover(box, '.processes-pop');
   const poll = useMemo(() => pollWhileOpen(() => client.action<RunningSnapshot>('processes').then(setSnap), RUNNING_REFRESH_MS), []);
   // once when the game loads, so the chip has a figure; afterwards only while open
   useEffect(() => { client.action<RunningSnapshot>('processes').then(setSnap).catch(() => {}); return () => poll.close(); }, [poll]);
   useEffect(() => { if (open) poll.open(); else poll.close(); }, [open, poll]);
-  // the popover has buttons: moving onto it keeps it open
-  const show = () => { clearTimeout(closing.current); setOpen(true); };
-  const hide = () => { clearTimeout(closing.current); closing.current = setTimeout(() => setOpen(false), 250); };
   const light = memoryLight(snap?.totalMb, memoryThreshold());
   const r = open ? box.current?.getBoundingClientRect() : undefined;
   return (
-    <div ref={box} className="seg phosphor processes" tabIndex={0} aria-label={t('panels.running.title')}
-      onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) hide(); }}>
+    <div ref={box} className="seg phosphor processes" tabIndex={0} aria-label={t('panels.running.title')} {...chip}>
       <span className={'light ' + light} />
       <span className="txt">{t('panels.running.short')}</span>
       <span className={'n ' + light}>{snap ? formatMb(snap.totalMb) : '—'}</span>
       {r && createPortal(
-        <div className="processes-pop" role="dialog" aria-label={t('panels.running.title')} style={{ top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }}
-          onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) hide(); }}>
+        <div className="processes-pop" role="dialog" aria-label={t('panels.running.title')} style={{ top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }}>
           <div className="processes-pop-title">{t('panels.running.title')}</div>
           {!snap ? <div className="dim">{t('panels.running.reading')}</div> : <Lists snap={snap} />}
         </div>, document.body)}

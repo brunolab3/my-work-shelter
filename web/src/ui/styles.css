@@ -99,7 +99,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .counter.soon { color: var(--amber); text-shadow: 0 0 8px rgba(255,179,71,.7); }
 .counter.imminent { color: var(--red); text-shadow: 0 0 10px rgba(255,90,74,.85); animation: meeting-pulse .9s ease-in-out infinite; }
 /* the plan's usage meter (PlanMeter in Hud.tsx) */
-.limits { gap: calc(var(--u) * 0.8) !important; cursor: default; }
+.limits { gap: calc(var(--u) * 0.8) !important; cursor: pointer; }
 .limit { display: flex; align-items: baseline; gap: calc(var(--u) * 0.3); }
 .limit .txt { font: 500 calc(var(--u) * 0.9) var(--t-mono); }
 .limit .n { font: calc(var(--u) * 1.45) var(--t-crt); line-height: 1; }
@@ -132,7 +132,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .limit-chart .rhythm.yellow { stroke: var(--amber); opacity: .45; }
 .limit-chart .now { stroke: var(--cream-dim); stroke-width: 1; opacity: .35; }
 /* the memory chip and what is running (RunningThings.tsx): coloured by the threshold in Options (memoryLight) */
-.processes { display: flex; align-items: center; gap: calc(var(--u) * 0.3); }
+.processes { display: flex; align-items: center; gap: calc(var(--u) * 0.3); cursor: pointer; }
 .processes .light { width: calc(var(--u) * 0.8); height: calc(var(--u) * 0.8); }
 .processes .txt { font: 500 calc(var(--u) * 0.9) var(--t-mono); }
 .processes .n { font: calc(var(--u) * 1.45) var(--t-crt); line-height: 1; }
