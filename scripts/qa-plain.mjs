@@ -313,6 +313,16 @@ try {
     await pg.keyboard.press(key); await sleep(400);
     check((await current()).includes(room), `${key} goes to ${room}`);
   }
+  // the top bar's counters run the same keys: Tab opens «Happening now», N and C go to their rooms
+  const counter = k => pg.locator(`${id('plain-hud')} button.counter`, { has: pg.locator('.key', { hasText: new RegExp(`^${k}$`) }) }).first();
+  await counter('Tab').click(); await sleep(300);
+  check((await deviceText()).toUpperCase().includes('HAPPENING NOW'), 'the Tab counter opens «Happening now»');
+  await pg.keyboard.press('Escape'); await sleep(200);
+  for (const [key, room] of [['N', 'comms'], ['C', 'calendar']]) {
+    await pg.click(id('plain-tab-board')); await sleep(200);
+    await counter(key).click(); await sleep(400);
+    check((await current()).includes(room), `the ${key} counter goes to ${room}`);
+  }
   await pg.click(id('plain-tab-board')); await sleep(200);
   await pg.keyboard.press('g'); await sleep(600);
   check(await pg.isVisible(id('plain-panel-git')) && (await current()).includes('git'), 'g from the Board shows the git client in the Git room');

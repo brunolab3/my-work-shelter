@@ -7,6 +7,7 @@ import { juego, type Panel, type DwellerSummary } from './gameState';
 import { live, client, logPageSize, setLogPageSize } from '../net/client';
 import { LOG_PAGE_SIZES } from '@shared/logPages';
 import { keyboard } from '../ui-core/keyboard';
+import { provideGlobalKeys, runGlobalKey } from './globalKeys';
 import { SFX, sound } from '../ui-core/audio';
 import { Device, Options, Keys, closePanel, useMenu, useKeys, type ItemMenu } from './device';
 import { RoomPanels } from './RoomPanels';
@@ -56,10 +57,10 @@ export const switchView = (to: 'game' | 'plain') => client.action('view.set', { 
 // instead of to the plain view
 export function Panels({ plain = false }: { plain?: boolean }) {
   const panel = juego.use(e => e.panel);
-  // teclas globales (solo con el refugio a la vista: sin diálogo ni aparato abierto)
-  useEffect(() => keyboard.listen(e => {
+  // global keys (globalKeys.ts), also run by the top bar's counters; from the keyboard only with the shelter in view:
+  // no dialog or device open
+  useEffect(() => provideGlobalKeys(code => {
     const j = juego.get();
-    if (j.talkingWith || j.panel) return false;
     const shortcuts: Record<string, () => void> = {
       KeyM: () => openPanel('map'), Tab: () => openPanel('busy'), F1: () => openPanel('help'),
       KeyI: () => openPanel('inventory'), Escape: () => openPanel('menu'), KeyR: () => openPanel('log'),
@@ -69,8 +70,12 @@ export function Panels({ plain = false }: { plain?: boolean }) {
       KeyP: () => openPanel('bodyshop'),
     };
     if (plain) { delete shortcuts.KeyI; delete shortcuts.KeyP; }
-    const f = shortcuts[e.code]; if (!f) return false;
-    f(); return true;
+    return shortcuts[code];
+  }), []);
+  useEffect(() => keyboard.listen(e => {
+    const j = juego.get();
+    if (j.talkingWith || j.panel) return false;
+    return runGlobalKey(e.code);
   }), []);
   // cerrar la pestaña con trabajo en marcha avisa
   useEffect(() => {

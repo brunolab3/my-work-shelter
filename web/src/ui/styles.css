@@ -86,6 +86,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; c
 .chip-demo { font: 600 calc(var(--u) * 0.72) var(--t-mono); color: #1a1205; background: var(--amber); padding: 2px 6px; text-shadow: none; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
 .counters { gap: calc(var(--u) * 1.1) !important; }
 .counter { display: flex; align-items: center; gap: calc(var(--u) * 0.35); }
+button.counter { font: inherit; color: inherit; text-shadow: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .counter .icon svg, .scrap .icon svg { width: calc(var(--u) * 1.1); height: calc(var(--u) * 1.1); display: block; }
 .counter .n, .scrap .n { font: calc(var(--u) * 1.45) var(--t-crt); line-height: 1; }
 .counter .txt { font: 500 calc(var(--u) * 0.9) var(--t-mono); max-width: 14em; overflow: hidden; text-overflow: ellipsis; }

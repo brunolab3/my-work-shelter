@@ -15,6 +15,7 @@ import { useKeys } from './device';
 import { RunningThings } from './RunningThings';
 import { useFitBar } from './fitBar';
 import { keyboard } from '../ui-core/keyboard';
+import { keyLabel, runGlobalKey } from './globalKeys';
 import { SFX } from '../ui-core/audio';
 import { nextEvent, urgency, alertDue, type MeetingEvent } from '@shared/meeting';
 import { BAR_WINDOWS, PACE_YELLOW, describeReset, limitLight, rejectedWindows, windowPace, windowStart, worstLight, type PlanLimit, type PlanLimits } from '@shared/planLimits';
@@ -50,15 +51,19 @@ function untilMinutes(ts: number, now: number) {
   const h = Math.floor(m / 60); return t('panels.inHH', { h }) + (m % 60 ? ' ' + t('panels.nMin', { n: m % 60 }) : '');
 }
 
-function Counter({ icon, n, text, shortcut, level }: { icon: React.ReactNode; n: number | string; text: string; shortcut: string; level?: 'urgent' | 'off' | 'error' | 'soon' | 'imminent' | '' }) {
-  return (
-    <div className={'counter ' + (level || '')} title={`${text} (${shortcut})`}>
-      <span className="icon">{icon}</span>
-      <span className="n">{n}</span>
-      <span className="txt">{text}</span>
-      <span className="key">{shortcut}</span>
-    </div>
-  );
+// a counter with a global key (globalKeys.ts) is a button that runs it, as pressing the key does; one without shows no badge
+function Counter({ icon, n, text, code, level }: { icon: React.ReactNode; n: number | string; text: string; code?: string; level?: 'urgent' | 'off' | 'error' | 'soon' | 'imminent' | '' }) {
+  const key = code && keyLabel(code);
+  const body = <>
+    <span className="icon">{icon}</span>
+    <span className="n">{n}</span>
+    <span className="txt">{text}</span>
+    {key && <span className="key">{key}</span>}
+  </>;
+  if (!code) return <div className={'counter ' + (level || '')} title={text}>{body}</div>;
+  // as the Esc door does, the intercom gets out of the way first
+  const run = () => { if (juego.get().talkingWith) minimizeIntercom(); runGlobalKey(code); };
+  return <button type="button" className={'counter ' + (level || '')} title={`${text} (${key})`} onClick={run}>{body}</button>;
 }
 
 // plain: the plain client's top bar (web/src/plain/windows.tsx), which has its own sections and no economy: no shelter
@@ -88,11 +93,11 @@ export function Hud({ plain = false }: { plain?: boolean }) {
       </div>
       {!connected && <div className="seg phosphor no-link" title={t('panels.theLinkToTheShelter')}><span className="pilot error" /> <span className="txt">{t('panels.noLinkRetrying')}</span></div>}
       <div className={'seg phosphor counters' + (connected ? '' : ' old')}>
-        <Counter icon={Icon.gear} n={working} text={t('windows.working')} shortcut="Tab" level={working ? '' : 'off'} />
-        <Counter icon={Icon.notice} n={waiting} text={t('panels.waitingForYou')} shortcut="Q" level={waiting ? 'urgent' : 'off'} />
-        {errors > 0 && <Counter icon={Icon.error} n={errors} text={t('panels.brokenDown')} shortcut="Q" level="error" />}
-        <Counter icon={Icon.restsOn} n={e.unseenNotifications} text={t('panels.unseen')} shortcut="N" level={e.unseenNotifications ? '' : 'off'} />
-        <Counter icon={Icon.timer} n={next ? untilMinutes(next.start, now) : '—'} text={next ? next.title : t('panels.noEvents')} shortcut="C" level={next ? urgency(next, now) : 'off'} />
+        <Counter icon={Icon.gear} n={working} text={t('windows.working')} code="Tab" level={working ? '' : 'off'} />
+        <Counter icon={Icon.notice} n={waiting} text={t('panels.waitingForYou')} code="KeyQ" level={waiting ? 'urgent' : 'off'} />
+        {errors > 0 && <Counter icon={Icon.error} n={errors} text={t('panels.brokenDown')} code="KeyQ" level="error" />}
+        <Counter icon={Icon.restsOn} n={e.unseenNotifications} text={t('panels.unseen')} code="KeyN" level={e.unseenNotifications ? '' : 'off'} />
+        <Counter icon={Icon.timer} n={next ? untilMinutes(next.start, now) : '—'} text={next ? next.title : t('panels.noEvents')} code="KeyC" level={next ? urgency(next, now) : 'off'} />
       </div>
       <PlanMeter limits={live.use(x => x.planLimits)} now={now} />
       <RunningThings />
