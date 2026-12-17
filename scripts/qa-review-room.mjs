@@ -10,7 +10,9 @@
 //   tag with the task, title and repos, and none appears in the repo's room; while its AI review (in that same copy and
 //   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳;
 // - its conversation's intercom shows the PR and «Compare», and «📝 review page» (opening the draft's page) only once
-//   its review has a draft (`ai.draft`), and with no conversation open there the same buttons, from its copy's folder.
+//   its review has a draft (`ai.draft`), and with no conversation open there the same buttons, from its copy's folder;
+// - «💬 open conversation» on the board row opens the review's open conversation, resumes a closed one in a tab, and
+//   does nothing when it has none.
 // Needs the built client (npx vite build). Usage: node scripts/qa-review-room.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -144,7 +146,7 @@ try {
   const local = [];
   await pg.exposeFunction('__qaLocal', p => local.push(p));
   await pg.evaluate(() => { const orig = window.__client.action.bind(window.__client); window.__client.action = (n, d) => n === 'link.local' ? (window.__qaLocal(d.path), Promise.resolve({})) : orig(n, d); });
-  await pg.click('.pr-review .review-draft');
+  await pg.$eval('.pr-review .review-draft', x => x.click());   // (the intercom re-renders as the server publishes)
   check(await until(async () => local.includes(DRAFT)), `it opens the draft's page (link.local ${JSON.stringify(local)})`);
 
   // ---- with no conversation open: the same buttons, from the hologram's folder
@@ -154,9 +156,30 @@ try {
     window.__game.set({ talkingWith: holo.id });
   }, [board(true), { ...(await holo()), draft: DRAFT }]);
   check(await until(async () => !(await pg.$('.console-tab .session'))
-    && (await intercom()).length === 3 && (await intercom()).some(x => /📝/.test(x ?? ''))), `no conversation open: the PR, «Compare» and «📝 review page» still show (${JSON.stringify(await intercom())})`);
+    && (await intercom()).length === 4 && (await intercom()).some(x => /📝/.test(x ?? '')) && (await intercom()).some(x => /💬/.test(x ?? ''))), `no conversation open: the PR, «Compare» and «📝 review page» still show, and «💬 open conversation» (${JSON.stringify(await intercom())})`);
   await pg.evaluate(bd => window.__live.set({ reviews: { ...bd, reviews: bd.reviews.map(r => ({ ...r, started: false, folder: undefined })) } }), board(true));
   check(await until(async () => (await intercom()).length === 0), `with no review for the copy, nothing (${JSON.stringify(await intercom())})`);
+
+  // ---- «💬 open conversation» on the board row (review.conversation, captured): the open conversation, a tab resuming
+  // the closed one with its history, or nothing without one
+  const convAsked = [];
+  await pg.exposeFunction('__qaConv', u => convAsked.push(u));
+  await pg.evaluate(() => { const orig = window.__client.action.bind(window.__client); window.__client.action = (n, d) => n === 'review.conversation' ? (window.__qaConv(d.url), Promise.resolve(window.__qaAnswer)) : orig(n, d); });
+  // (which one, open or to resume, and the intercom tab it gets: web/src/ui/reviewCard.test.ts; here the board leaves for
+  // the intercom only when there is one; the hologram itself may not finish loading headless)
+  const fromBoard = async answer => {
+    await pg.evaluate(([a, bd]) => { window.__qaAnswer = a; window.__live.set({ reviews: bd }); window.__game.set({ talkingWith: null, panel: 'review', panelData: { roomId: 'review' } }); }, [answer, board(true)]);
+    await pg.waitForSelector('.review-conversation', { timeout: 10000 });
+    await pg.$eval('.review-conversation', x => x.click());
+  };
+  const left = () => until(() => pg.evaluate(() => !window.__game.get().panel), 5000);
+  await fromBoard({ folder: FOLDER, sessionId: 'qa_r' });
+  check(await left() && convAsked.at(-1) === 'https://github.com/acme/web/pull/12', `open: it asks for the PR's conversation and leaves the board for its intercom (${JSON.stringify(convAsked)})`);
+  await fromBoard({ folder: FOLDER, resume: { claudeId: 'qa_old', title: 'Old review talk', modified: Date.now() - 60000, cwd: FOLDER } });
+  check(await left(), 'closed: it leaves the board to resume it in the intercom');
+  await fromBoard({});
+  await sleep(500);
+  check(await pg.evaluate(() => window.__game.get().panel === 'review'), 'none: nothing opens');
 
   check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } catch (e) {

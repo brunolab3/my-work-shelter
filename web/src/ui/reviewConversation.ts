@@ -1,0 +1,27 @@
+// «💬 open conversation» of a review (its review page, its compare page, the Review board's row): the server says which
+// one (review.conversation, server/prAiReview.ts) and the intercom opens it, open or to resume with its history
+import type { ReviewConversation } from '@shared/reviews';
+import type { HistoryElement } from '@shared/protocol';
+import { t } from '@shared/language';
+import { addNotice } from '../net/client';
+import { SFX } from '../ui-core/audio';
+import { juego } from './gameState';
+import { idCopy } from './copies';
+import { openConversation, resumeConversation } from './Dialog';
+import { openReviewConversationWith } from './reviewCard';
+
+const holder = (folder: string) => {
+  const j = juego.get();
+  return j.copies.find(c => c.id === idCopy(folder))?.id ?? j.dwellers.find(h => h.room === 'review')?.id;
+};
+
+const leavePanel = () => { if (juego.get().panel) juego.set({ panel: null, panelData: null }); };
+
+export function openReviewConversation(c: Promise<ReviewConversation | undefined>) {
+  c.then(x => {
+    const go = { open: (id: string) => openConversation(id, true), resume: (hid: string, el: HistoryElement) => resumeConversation(hid, el, true) };
+    // over the Review board (a panel), the intercom needs the shelter in view
+    if (openReviewConversationWith(x, { open: id => { leavePanel(); go.open(id); }, resume: (hid, el) => { leavePanel(); go.resume(hid, el); } }, holder)) SFX.click();
+    else { SFX.notAllowed(); addNotice('warning', t('reviews.noConversationYet')); }
+  }).catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); });
+}

@@ -13,14 +13,14 @@ import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync 
 import path from 'node:path';
 import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import type { InputView, SessionSummary } from '../shared/protocol.ts';
+import type { HistoryElement, InputView, SessionSummary } from '../shared/protocol.ts';
 import { readSidecar, writeSidecar } from './compare.ts';
 import { reportServer } from './compareReview.ts';
 import { MCP } from './mcpServers.ts';
 import { reviewPageHtml, eventText } from './reviewPage.ts';
 import { cleanFindings, reviewFrom, hunksByFile, MAX_FINDINGS, type CompareReview, type PRAiReview, type PRRef } from '../shared/compareReview.ts';
 import { cleanDraft, setCommentPost, answerQuestion, unsentAnswers, excerptOf, inDiff, cannotPost, postingLines, reviewPayload, reviewSeries, toPost,
-  MAX_DRAFT_COMMENTS, MAX_QUESTIONS, type ReviewDraft, type ReviewPR } from '../shared/reviews.ts';
+  MAX_DRAFT_COMMENTS, MAX_QUESTIONS, type ReviewConversation, type ReviewDraft, type ReviewPR } from '../shared/reviews.ts';
 import { branchTask, textKey } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
 import { removeCopy } from './reviewCopy.ts';
@@ -40,8 +40,8 @@ export interface CtxPRAiReview {
   root(): string;                                      // the Review room's folder
   /** the PR's review copy (its folder, a copy at the PR's head), starting its review if it wasn't */
   prepare(p: ReviewPR): Promise<string>;
-  /** the Claude Code id of the last conversation in a folder, if any */
-  last(folder: string): Promise<string | undefined>;
+  /** the last conversation in a folder, if any */
+  last(folder: string): Promise<HistoryElement | undefined>;
   git(cwd: string, args: string[]): Promise<string>;   // throws if the command fails
   /** the repo room of a GitHub repo (owner/name) and its main copy */
   room(repo: string): Promise<{ id: string; path: string } | undefined>;
@@ -87,7 +87,25 @@ export class PRAiReviews {
   /** The board's view of a PR's AI review */
   ofPR(url: string): PRAiReview | undefined {
     const e = this.list_[url];
-    return e && { state: e.state, page: e.file, findings: e.findings, ...e.draft && e.draftFile ? { draft: e.draftFile } : {} };
+    return e && { state: e.state, page: e.file, findings: e.findings, ...e.draft && e.draftFile ? { draft: e.draftFile } : {}, ...this.talked(e) ? { conversation: true } : {} };
+  }
+  private talked(e: PRAi) { return !!(e.sessionId || e.claudeId); }
+
+  /** «💬 open conversation» (its review page, its compare page, the board's row): by its PR, one of its pages, or a
+   *  review's folder (one without an AI review). The conversation open in its folder (its own first), else the last one
+   *  there to resume with its history; none: `{}` */
+  async conversation(o: { url?: unknown; file?: unknown; folder?: string }): Promise<ReviewConversation> {
+    const f = o.file ? path.resolve(String(o.file)) : '';
+    const e = (typeof o.url === 'string' ? this.list_[o.url] : undefined)
+      ?? (f ? Object.values(this.list_).find(x => [x.draftFile, x.file].some(p => p && path.resolve(p) === f)) : undefined);
+    const folder = e && !ownCopy(e) ? e.folder : o.folder;
+    if (!folder) return {};
+    const own = e?.sessionId ? this.ctx.session(e.sessionId) : undefined;
+    const open = own && own.state !== 'closed' ? own : this.ctx.sessions().find(s => s.state !== 'closed' && inside(folder, s.worktree ?? s.cwd));
+    if (open) return { folder, sessionId: open.id };
+    const last = await this.ctx.last(folder);
+    if (last) return { folder, resume: { ...last, cwd: last.cwd ?? folder } };
+    return e?.claudeId ? { folder, resume: { claudeId: e.claudeId, title: `${label(e.pr)} · ${e.pr.title}`, modified: 0, cwd: folder } } : {};
   }
   /** Whether it reviews the PR's new commits in its review's conversation itself (the Review room then doesn't tell them) */
   follows(url: string) { const e = this.list_[url]; return !!e && !ownCopy(e); }
@@ -167,7 +185,7 @@ export class PRAiReviews {
     this.publish(true);
     // the conversation open there (the review's, whatever its permissions) closes to come back read-only
     const open = this.conversationsIn(e);
-    const resume = open.map(s => s.claudeId).find(Boolean) ?? e.claudeId ?? await this.ctx.last(e.folder);
+    const resume = open.map(s => s.claudeId).find(Boolean) ?? e.claudeId ?? (await this.ctx.last(e.folder))?.claudeId;
     e.sessionId = undefined;
     const id = await this.ctx.start({ folder: e.folder, prompt, file: e.file, mode: 'review', resume, close: open.map(s => s.id) });
     e.sessionId = id;
@@ -319,15 +337,17 @@ export class PRAiReviews {
     const p = this.ctx.prs?.().find(x => x.url === e.pr.url);
     const series = p ? reviewSeries(p, this.ctx.prs!()) : { waitsFor: [], blocks: [] };
     const tmp = e.draftFile + '.tmp';
-    writeFileSync(tmp, reviewPageHtml({ pr: e.pr, branch: e.branch, base: e.base, state: e.state, draft: e.draft, series }), { mode: 0o600 });
+    writeFileSync(tmp, reviewPageHtml({ pr: e.pr, branch: e.branch, base: e.base, state: e.state, draft: e.draft, series, conversation: this.talked(e) }), { mode: 0o600 });
     renameSync(tmp, e.draftFile);
   }
 
-  /** The review page's buttons (web/src/ui/Browsers.tsx): switch a comment, answer a question, send the answers or ask
-   *  for the post. What has to reach the reviewer comes back as a message for the client to send to its conversation */
-  async act(file: unknown, type: unknown, id: unknown, value: unknown): Promise<{ send?: { sessionId: string; text: string } }> {
+  /** The review page's buttons (web/src/ui/Browsers.tsx): switch a comment, answer a question, send the answers, ask
+   *  for the post or open its conversation. What has to reach the reviewer comes back as a message for the client to
+   *  send to its conversation; the conversation to open, for the client to open */
+  async act(file: unknown, type: unknown, id: unknown, value: unknown): Promise<{ send?: { sessionId: string; text: string }; open?: ReviewConversation }> {
     const e = this.ofPage(file);
     if (!e?.draft) throw new Error(t('reviews.page.gone'));
+    if (type === 'open') return { open: await this.conversation({ file }) };
     const to = () => { const id = e.sessionId ?? this.conversationsIn(e).find(s => s.state !== 'closed')?.id; if (!id) throw new Error(t('reviews.page.noConversation')); return id; };
     if (type === 'toggle' && !e.draft.posted) e.draft = setCommentPost(e.draft, String(id), value === true);
     else if (type === 'answer') e.draft = answerQuestion(e.draft, String(id), String(value ?? ''));

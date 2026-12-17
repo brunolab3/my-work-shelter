@@ -18,6 +18,8 @@ import { SFX } from '../ui-core/audio';
 import { nextZ, windowShortcut, WindowButtons, CMD } from './windows';
 import { followLink } from './linkOptions';
 import { aiReviewAction } from './reviewCard';
+import { openReviewConversation } from './reviewConversation';
+import type { ReviewConversation } from '@shared/reviews';
 import { pageLinkTarget } from '@shared/linkOptions';
 
 // dominios: los de la web (y sus subdominios), para abrir dentro sus enlaces; electron/main.cjs tiene sus familias
@@ -366,8 +368,10 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     const listen = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.data?.shelter !== 'reviewPage') return;
       const { type, id, value } = e.data;
-      client.action<{ send?: { sessionId: string; text: string } }>('reviews.page.act', { path, type: String(type), id: typeof id === 'string' ? id : undefined, value: type === 'answer' ? String(value ?? '').slice(0, 4000) : value === true })
-        .then(r => { if (r?.send) { client.send({ t: 'send', sessionId: r.send.sessionId, text: r.send.text }); SFX.shortSuccess(); } else SFX.click(); })
+      const act = client.action<{ send?: { sessionId: string; text: string }; open?: ReviewConversation }>('reviews.page.act', { path, type: String(type), id: typeof id === 'string' ? id : undefined, value: type === 'answer' ? String(value ?? '').slice(0, 4000) : value === true });
+      // «💬 open conversation» in its header
+      if (type === 'open') { openReviewConversation(act.then(r => r?.open)); return; }
+      act.then(r => { if (r?.send) { client.send({ t: 'send', sessionId: r.send.sessionId, text: r.send.text }); SFX.shortSuccess(); } else SFX.click(); })
         .catch(err => { SFX.notAllowed(); addNotice('error', String((err as Error)?.message ?? err)); setRound(x => x + 1); });
     };
     addEventListener('message', listen);
@@ -447,6 +451,9 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   // la conversación que la enlazó; si se abrió sin saberlo, la última que la enlazó
   // (a PR's page, server/prAiReview.ts: the conversation that reviews it, which drafts the GitHub review with them)
   const session = aiReview?.owner ?? v.session ?? (v.path ? sessionThatLinked(v.path) : undefined);
+  // a PR's page whose review has a conversation (its AI review's, or one opened from the board): «💬 open conversation»
+  const reviewTalked = live.use(e => { const url = aiReview?.pr?.url, r = url ? e.reviews.reviews.find(x => x.prs.some(p => p.url === url)) : undefined;
+    return r && (r.started || r.prs.some(p => p.url === url && p.ai?.conversation)) ? url : undefined; });
   // quitar las notas de la página (ya mandadas, copiadas o descartadas)
   const [discard, setDiscard] = React.useState(false);
   const clearNotes = () => {
@@ -515,6 +522,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
           <button className="console-x" onClick={() => { if (isLocal(v.id)) { SFX.notAllowed(); return; } if (isRemote(v.id)) { remoteOrder('navegar', 'atras').catch(() => {}); return; } const w = webviews.get(v.id); if (w?.canGoBack()) w.goBack(); else SFX.notAllowed(); }} title={t('windows.backShortcut', { shortcut: `${CMD}[` })}>◂</button>
           <button className="console-x" onClick={() => { if (isLocal(v.id)) setRound(n => n + 1); else if (isRemote(v.id)) remoteOrder('navegar', 'recargar').catch(() => {}); else webviews.get(v.id)?.reload(); }} title={t('windows.reloadShortcut', { shortcut: `${CMD}R` })}>↻</button>
           {compare && (aiReview?.reviewable || aiReview?.pr) && <AiReviewChip state={aiReview} review={() => reviewNow()} open={() => { setFindingsOpen(x => !x); SFX.click(); }} />}
+          {compare && reviewTalked && <button className="console-x vn-notas" title={t('reviews.conversationHint')} onClick={() => openReviewConversation(client.action<ReviewConversation>('review.conversation', { url: reviewTalked }))}>{t('reviews.conversation')}</button>}
           {isLocal(v.id) && v.path && /\.(md|markdown)$/i.test(v.path) && <button className="console-x vn-notas" onClick={() => exportHtml(v.path!)} title={t('windows.exportHtmlHint')}>⤓ {t('windows.exportHtml')}</button>}
           {isLocal(v.id) && v.path && <button className="console-x" onClick={() => revealPage(v.path!)} title={t('windows.showInFinderHint')}>📁</button>}
           <button className="console-x" onClick={() => { window.open(isLocal(v.id) ? new URL(v.url, location.href).href : v.url, '_blank'); SFX.click(); }} title={t('windows.openThisPageInThe')}>↗</button>

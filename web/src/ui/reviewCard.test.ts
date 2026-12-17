@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardReview, aiReviewAction } from './reviewCard';
+import { cardReview, aiReviewAction, openReviewConversationWith } from './reviewCard';
 
 describe('cardReview', () => {
   it('opens the conversation of a review under way, also of a repo without a room', () => {
@@ -24,5 +24,24 @@ describe('aiReviewAction', () => {
     expect(aiReviewAction(undefined)).toBe('start');
     expect(aiReviewAction({ state: 'failed', page: '/p/pr-o-a-1.html' })).toBe('start');
     expect(aiReviewAction({ state: 'done', page: '' })).toBe('start');
+  });
+});
+
+describe('openReviewConversationWith', () => {
+  const run = (c: Parameters<typeof openReviewConversationWith>[0], holder: (f: string) => string | undefined = f => 'holo:' + f) => {
+    const did: unknown[] = [];
+    const ok = openReviewConversationWith(c, { open: id => did.push(['open', id]), resume: (hid, el) => did.push(['resume', hid, el.claudeId]) }, holder);
+    return { ok, did };
+  };
+  it('opens the open conversation', () => {
+    expect(run({ folder: '/r/web-1', sessionId: 's1' })).toEqual({ ok: true, did: [['open', 's1']] });
+  });
+  it('resumes a closed one in the intercom of its copy\'s hologram', () => {
+    expect(run({ folder: '/r/web-1', resume: { claudeId: 'c1', title: 'x', modified: 1, cwd: '/r/web-1' } })).toEqual({ ok: true, did: [['resume', 'holo:/r/web-1', 'c1']] });
+    expect(run({ folder: '/r/web-1', resume: { claudeId: 'c1', title: 'x', modified: 1 } }, () => undefined)).toEqual({ ok: false, did: [] });
+  });
+  it('does nothing when it has none', () => {
+    expect(run({})).toEqual({ ok: false, did: [] });
+    expect(run(undefined)).toEqual({ ok: false, did: [] });
   });
 });

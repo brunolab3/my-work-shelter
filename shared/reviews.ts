@@ -3,6 +3,7 @@
 import { branchTask, byPRNumber, textKey } from './tasks.ts';
 import type { PRAiReview } from './compareReview.ts';
 import { blockersBetween } from './deploy.ts';
+import type { HistoryElement } from './protocol.ts';
 
 export type ReviewColumn = 'review' | 'changes' | 'approved';
 export const REVIEW_COLUMNS: ReviewColumn[] = ['review', 'changes', 'approved'];
@@ -74,6 +75,10 @@ export function reviewOfSession(reviews: Review[], s: { roomId: string; cwd: str
 export function reviewOfIntercom(reviews: Review[], roomId: string, s?: { roomId: string; cwd: string; worktree?: string }, copy?: { path: string }) {
   return s ? reviewOfSession(reviews, s) : copy ? reviewOfSession(reviews, { roomId, cwd: copy.path }) : undefined;
 }
+
+/** A review's conversation, for «💬 open conversation» (server/prAiReview.ts `conversation`): the one open now, or the
+ *  last one in its folder to resume with its history; `{}` when it has none */
+export type ReviewConversation = { folder: string; sessionId: string } | { folder: string; resume: HistoryElement } | Record<string, never>;
 
 /** PRs read from GitHub's GraphQL answer to REVIEW_ROOM_QUERY (server/reviewRoom.ts): requested ones and reviewed ones,
  *  without repeats and without the Overseer's own */

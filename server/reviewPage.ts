@@ -2,7 +2,7 @@
 // GitHub review its AI review drafted, as it would be posted. The summary and verdict, the reviewer's questions for the
 // Overseer (answered here, sent to the reviewer with one button), each inline comment with the code it points at and
 // whether it «will post» or is «kept here» (switched here), the exact list that gets posted, and the PR's series when
-// it is stacked. Its buttons talk to the game by postMessage (`shelter: 'reviewPage'`, web/src/ui/Browsers.tsx, action
+// it is stacked, and «💬 open conversation» in its header. Its buttons talk to the game by postMessage (`shelter: 'reviewPage'`, web/src/ui/Browsers.tsx, action
 // `reviews.page.act`); everything the reviewer wrote is escaped text, so nothing in it can script the page.
 import { t } from '../shared/language.ts';
 import { commentPlace, postingLines, cannotPost, toPost, type ReviewDraft, type ReviewPR } from '../shared/reviews.ts';
@@ -11,6 +11,7 @@ import type { CompareReview, PRRef } from '../shared/compareReview.ts';
 export interface ReviewPageInput {
   pr: PRRef; branch: string; base: string; state: CompareReview['state']; draft: ReviewDraft;
   series: { waitsFor: ReviewPR[]; blocks: ReviewPR[] };
+  conversation?: boolean;   // it has a conversation: «💬 open conversation» in its header
 }
 
 const EVENT_KEYS = { COMMENT: 'reviews.page.eventComment', APPROVE: 'reviews.page.eventApprove', REQUEST_CHANGES: 'reviews.page.eventRequestChanges' } as const;
@@ -40,7 +41,7 @@ const SCRIPT = `(() => {
     const act = b.dataset.act, id = b.dataset.id;
     if (act === 'answer') { const a = document.querySelector('textarea[data-q="' + id + '"]'); post({ type: 'answer', id, value: a ? a.value : '' }); }
     else post({ type: act, id, value: b.dataset.value === 'true' });
-    b.disabled = true;
+    if (act !== 'open') b.disabled = true;   // the others rewrite the page
   });
 })();`;
 
@@ -82,7 +83,7 @@ export function reviewPageHtml(o: ReviewPageInput): string {
     ${excerpt(c)}
     <div class="card-body"><div class="text">${esc(c.body)}</div>${c.outside ? `<p class="warn">${esc(t('reviews.page.outside'))}</p>` : ''}${!c.excerpt ? `<p class="dim">${esc(t('reviews.page.noExcerpt'))}</p>` : ''}</div></div>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body>
-<h1>${esc(title)} <span class="badge ${d.event}">${esc(eventText(d.event))}</span></h1>
+<h1>${esc(title)} <span class="badge ${d.event}">${esc(eventText(d.event))}</span>${o.conversation ? ` <button data-act="open" title="${esc(t('reviews.conversationHint'))}">${esc(t('reviews.conversation'))}</button>` : ''}</h1>
 <div class="dim">${prLink(pr)} · ${esc(t('reviews.byAuthor', { author: pr.author }))} · ${esc(o.base)} ← ${esc(o.branch)} · ${esc(t('reviews.page.at', { head: d.head.slice(0, 12) }))} · ${esc(t('reviews.page.updated', { when: new Date(d.updated).toLocaleString() }))}</div>
 ${series}
 ${questions}

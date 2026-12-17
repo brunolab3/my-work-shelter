@@ -2,7 +2,8 @@
 // three columns, one card per review (one PR, in its task's colour). Enter opens the review: its copy and its
 // conversation, where its hologram stands in the room; C opens the PR's compare page; X retires it (the PR stays on the board).
 // Each PR row has a «Review» button: it starts the PR's AI review, or opens the review's conversation once under way;
-// once that review drafted its GitHub review, «📝 review page» opens it (server/reviewPage.ts).
+// once that review drafted its GitHub review, «📝 review page» opens it (server/reviewPage.ts); «💬 open conversation»
+// opens its conversation in the intercom (reviewConversation.ts).
 import React, { useState } from 'react';
 import { live, client } from '../net/client';
 import { juego } from './gameState';
@@ -18,6 +19,7 @@ import { idCopy } from './copies';
 import { useColorsTasks } from './tasks';
 import { cardReview, aiReviewAction } from './reviewCard';
 import { linkMenu } from './linkOptions';
+import { openReviewConversation } from './reviewConversation';
 
 export const REVIEW_ROOM = 'review';
 const CARD_REVIEW = { conversation: 'reviews.cardConversation', start: 'reviews.cardReview', open: 'reviews.open' } as const;
@@ -103,6 +105,7 @@ export function PanelReview() {
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }} onContextMenu={linkMenu(p.url)}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
                     {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
                     {p.ai?.draft && <> · <a href="#" title={t('reviews.page.openHint')} onClick={e => { e.preventDefault(); if (p.ai?.draft) openAiPage(p.ai.draft); }}>{t('reviews.page.open')}</a></>}
+                    {(r.started || p.ai?.conversation) && <> · <a href="#" className="review-conversation" title={t('reviews.conversationHint')} onClick={e => { e.preventDefault(); e.stopPropagation(); openReviewConversation(client.action('review.conversation', { url: p.url })); }}>{t('reviews.conversation')}</a></>}
                     <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
                       title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>
                   </small>))}

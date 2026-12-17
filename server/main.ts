@@ -1031,7 +1031,7 @@ const closed = async (id?: string) => {
 const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   root: reviewsRoot,
   prepare: p => reviewRoom.prepare(p.url),
-  last: async folder => (await lastInFolder(folder))?.claudeId,
+  last: folder => lastInFolder(folder),
   git: gitIn,
   room: repoRoomOf,
   noRoom: noRoomFor,
@@ -1440,6 +1440,11 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       const p = reviewRoom.reviews().flatMap(r => r.prs).find(x => x.url === d.url);
       if (!p) throw new Error(t('reviews.notFound', { key: String(d.url ?? '—') }));
       return prAiReviews.start(p);
+    }
+    // «💬 open conversation» on a review's board row or its compare page (prAiReview.ts): open, to resume, or none
+    case 'review.conversation': {
+      const folder = typeof d.url === 'string' ? reviewRoom.reviews().find(r => r.prs.some(p => p.url === d.url))?.folder : undefined;
+      return prAiReviews.conversation({ url: d.url, file: d.path, folder });
     }
     // the review page's buttons (server/reviewPage.ts): a comment switched, an answer, the answers or the post asked for
     case 'reviews.page.act': return prAiReviews.act(d.path, d.type, d.id, d.value);

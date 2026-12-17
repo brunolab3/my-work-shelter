@@ -10,7 +10,7 @@ import path from 'node:path';
 import { buildCompare, readSidecar } from './compare.ts';
 import { PRAiReviews, type CtxPRAiReview } from './prAiReview.ts';
 import { makeCopy } from './reviewCopy.ts';
-import type { SessionSummary } from '../shared/protocol.ts';
+import type { HistoryElement, SessionSummary } from '../shared/protocol.ts';
 import type { ReviewPR } from '../shared/reviews.ts';
 import { t } from '../shared/language.ts';
 
@@ -37,7 +37,8 @@ const setup = (room: string) => setupIn(mkdtempSync(path.join(os.tmpdir(), 'pr-a
 function setupIn(data: string, room: string) {
   const pages = path.join(data, 'compares'), root = path.join(data, 'review');
   const started: Parameters<CtxPRAiReview['start']>[0][] = [], notices: string[] = [], prepared: string[] = [];
-  const open: SessionSummary[] = [];
+  const open: SessionSummary[] = [], closed = new Set<string>();
+  const history: { last?: HistoryElement } = { last: { claudeId: 'c-plain', title: 'Plain', modified: 1 } };
   const posts: { repo: string; number: number; payload: any }[] = [], prs: ReviewPR[] = [];
   const ctx: CtxPRAiReview = {
     root: () => root, git,
@@ -48,16 +49,16 @@ function setupIn(data: string, room: string) {
       if (!existsSync(folder)) { await makeCopy(git, room, folder); await git(folder, ['fetch', '-q', 'origin', `pull/${p.number}/head`]); await git(folder, ['checkout', '-q', '--detach', p.head]); }
       return folder;
     },
-    last: async () => 'c-plain', room: async repo => (repo === 'acme/web' ? { id: 'web', path: room } : undefined),
+    last: async () => history.last, room: async repo => (repo === 'acme/web' ? { id: 'web', path: room } : undefined),
     build: async (w, o) => (await buildCompare(w, { ...o, uncommitted: false }, pages)).file,
     jira: async () => ({ title: 'Do the thing', description: 'desc' }),
     start: async o => { started.push(o); return 's' + started.length; },
-    session: id => ({ id, dwellerId: 'h1', roomId: 'review', claudeId: 'c-' + id, cwd: root, state: 'finished', unread: false, title: '' } as SessionSummary),
+    session: id => ({ id, dwellerId: 'h1', roomId: 'review', claudeId: 'c-' + id, cwd: root, state: closed.has(id) ? 'closed' : 'finished', unread: false, title: '' } as SessionSummary),
     sessions: () => open, changed: () => {}, notice: text => { notices.push(text); },
     post: async (repo, number, payload) => { posts.push({ repo, number, payload }); return `https://github.com/${repo}/pull/${number}#pullrequestreview-1`; },
     prs: () => prs,
   };
-  return { reviews: new PRAiReviews(data, ctx), started, notices, open, root, data, prepared, posts, prs };
+  return { reviews: new PRAiReviews(data, ctx), started, notices, open, closed, history, root, data, prepared, posts, prs };
 }
 /** What the Review room does when the author pushes: the copy moves to the PR's new head */
 const move = async (room: string, folder: string, head: string) => { await git(folder, ['fetch', '-q', 'origin', 'pull/1/head']); await git(folder, ['checkout', '-q', '--detach', head]); };
@@ -194,6 +195,40 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(reviews.pendingDraft(e.folder)).toBe(false);
     expect(await reviews.postDraft(e.folder, async () => true)).not.toContain('pullrequestreview');
     expect(posts).toHaveLength(1);
+  });
+
+  it('«💬 open conversation»: the review\'s open conversation, else the last one in its folder to resume, else none', async () => {
+    const { room, head } = origin();
+    const { reviews, started, open, closed, history } = setup(room);
+    const pr = prOf(head);
+    expect(await reviews.conversation({ url: pr.url })).toEqual({});
+    await reviews.start(pr);
+    const e = started[0], folder = e.folder;
+    await reviews.report(e.file, 's1', []);
+    expect(reviews.ofPR(pr.url)?.conversation).toBe(true);
+    // open: its own, by its PR or either of its pages
+    expect(await reviews.conversation({ url: pr.url })).toEqual({ folder, sessionId: 's1' });
+    expect(await reviews.conversation({ file: e.file })).toEqual({ folder, sessionId: 's1' });
+    // closed: the last one in its folder, to resume with its history; another opened there by hand, that one
+    closed.add('s1');
+    expect(await reviews.conversation({ url: pr.url })).toEqual({ folder, resume: { claudeId: 'c-plain', title: 'Plain', modified: 1, cwd: folder } });
+    open.push({ id: 'hand', state: 'finished', cwd: folder } as SessionSummary);
+    expect(await reviews.conversation({ url: pr.url })).toEqual({ folder, sessionId: 'hand' });
+    open.length = 0;
+    // none in its folder's history: its own by its id
+    history.last = undefined;
+    expect(await reviews.conversation({ url: pr.url })).toMatchObject({ folder, resume: { claudeId: 'c-s1', cwd: folder } });
+    // a review without an AI review, by its folder; nothing at all: none
+    expect(await reviews.conversation({ url: 'https://github.com/acme/web/pull/9', folder: '/r/web-9' })).toEqual({});
+    history.last = { claudeId: 'c-9', title: 'Nine', modified: 2, cwd: '/r/web-9' };
+    expect(await reviews.conversation({ url: 'https://github.com/acme/web/pull/9', folder: '/r/web-9' })).toEqual({ folder: '/r/web-9', resume: history.last });
+    expect(await reviews.conversation({})).toEqual({});
+    // its review page's header button
+    closed.delete('s1');
+    await reviews.saveDraft(folder, { event: 'COMMENT', body: 'Ok', comments: [] }, true);
+    const page = reviews.ofPR(pr.url)!.draft!;
+    expect(readFileSync(page, 'utf8')).toContain('data-act="open"');
+    expect(await reviews.act(page, 'open', undefined, undefined)).toEqual({ open: { folder, sessionId: 's1' } });
   });
 
   it('only the first notes carry the drafting brief: after a new pass, the Overseer\'s notes go as they are', async () => {
