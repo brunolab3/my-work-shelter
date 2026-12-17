@@ -203,6 +203,31 @@ try {
     check(!(await pg.$('.bar-find')), 'Esc closes the find bar');
     await pg.evaluate(() => window.__windows.browsers.set({ list: [] })); await sleep(200);
   } else check(false, 'the «Página» window opens for ⌘F');
+  // a compare page (the server's compares folder) comes marked `review` and opens in the review side page, on the left,
+  // not in «Página»; Esc closes it, and opening the same page while it's in front closes it too (the PRs side page's toggle)
+  mkdirSync(path.join(DATA, 'compares'), { recursive: true });
+  writeFileSync(path.join(DATA, 'compares', 'qa-compare.html'), '<h1>QA compare</h1><p>main → QA-1</p>');
+  const { page: cmp } = await pg.evaluate(p => window.__client.action('link.local', { path: p }), path.join(DATA, 'compares', 'qa-compare.html'));
+  check(cmp?.review === true, 'a compares-folder page comes marked review');
+  await pg.evaluate(p => window.__windows.openPage(p.url, p.title, undefined, p.path, p.review), cmp);
+  const side = '.window-browser.review-side.beside';
+  if (await pg.waitForSelector(`${side} iframe.vn-page`, { timeout: 8000 }).then(() => true, () => false)) {
+    check(await pg.evaluate(() => !window.__windows.browsers.get().list.some(x => x.id === 'page')), 'not in the «Página» window');
+    const box = await pg.$eval(side, x => { const r = x.getBoundingClientRect(); return { left: r.left, right: r.right, w: innerWidth }; });
+    check(box.left < 40 && box.right < box.w * 0.75, `on the left side (${Math.round(box.left)}–${Math.round(box.right)} of ${box.w})`);
+    await sleep(600); await pg.screenshot({ path: `${dir}/plain-review-side.png` });
+    await pg.click(`${side} .vt-title`); await pg.keyboard.press('Escape'); await sleep(300);
+    check(!(await pg.$(side)), 'Esc closes the review side page');
+    await pg.evaluate(p => window.__windows.openPage(p.url, p.title, undefined, p.path, p.review), cmp);
+    await pg.waitForSelector(`${side} iframe.vn-page`, { timeout: 5000 }).catch(() => {}); await sleep(800);
+    await pg.click(`${side} iframe.vn-page`, { position: { x: 200, y: 200 } }); await pg.keyboard.press('Escape'); await sleep(300);
+    check(!(await pg.$(side)), 'and so does Esc inside its page');
+    await pg.evaluate(p => window.__windows.openPage(p.url, p.title, undefined, p.path, p.review), cmp);
+    await pg.waitForSelector(side, { timeout: 5000 }).catch(() => {});
+    await pg.evaluate(p => window.__windows.openPage(p.url, p.title, undefined, p.path, p.review), cmp); await sleep(300);
+    check(!(await pg.$(side)), 'opening the same page while in front closes it');
+    await pg.evaluate(() => window.__windows.browsers.set({ list: [] })); await sleep(200);
+  } else check(false, 'the review side page opens');
   // the sidebar carries the shelter's marks: the bridge's ⏰ under Settings
   await pg.click(id('plain-tab-settings')); await sleep(300);
   check(await pg.waitForSelector(`${id('plain-room-bridge')} [data-testid="plain-mark"]`, { timeout: 10000 }).then(x => x.textContent()).then(x => x.startsWith('⏰'), () => false), 'the sidebar shows the bridge\'s ⏰ scheduled mark');

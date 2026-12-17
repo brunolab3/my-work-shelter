@@ -125,6 +125,7 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.browserName': { es: 'Navegador: {name}', en: 'Browser: {name}' },
   'windows.browser': { es: 'NAVEGADOR', en: 'BROWSER' },
   'windows.page': { es: 'Página', en: 'Page' },
+  'windows.reviewPage': { es: 'Revisión', en: 'Review' },
   // a link's options (web/src/ui/linkOptions.ts): a click on a link in a reply
   'windows.web': { es: 'Web', en: 'Web' },
   'windows.linkOpenInGame': { es: 'Abrir en el juego', en: 'Open in the game' },
@@ -143,6 +144,7 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.linkMissing': { es: 'Ese archivo no está en el Mac', en: 'That file is not on the Mac' },
   'windows.linkDefaultHint': { es: 'Clic abre la primera opción; clic derecho, este menú', en: 'Click opens the first option; right click, this menu' },
   'windows.thePage': { es: 'la página', en: 'the page' },
+  'windows.theReviewPage': { es: 'la página de revisión', en: 'the review page' },
   'windows.sendNotes': { es: 'Enviar notas', en: 'Send notes' },
   // ⌘F find bar (web/src/ui/FindBar.tsx)
   'windows.find.placeholder': { es: 'Buscar', en: 'Find' },

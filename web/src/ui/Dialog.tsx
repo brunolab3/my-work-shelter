@@ -1288,7 +1288,7 @@ function ReviewerPage({ path }: { path: string }) {
 }
 const openLocalPage = (path: Promise<string>) => path
   .then(p => client.action<any>('link.local', { path: p }))
-  .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); })
+  .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path, r.page.review); else SFX.notAllowed(); })
   .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });
 
 // the pre-flight of a task's worktree is always at hand, PR or not: its compare is reviewed before the first push too
@@ -1347,7 +1347,7 @@ function CompareList({ claudeIds, sessionId, refresh }: { claudeIds: (string | u
   }, [ids, refresh]);
   if (!rows.length) return null;
   const openRow = (r: CompareRow) => client.action('link.local', { path: r.file })
-    .then((x: any) => { if (x?.page) openPage(x.page.url, x.page.title, sessionId, x.page.path); else SFX.click(); }).catch(() => SFX.notAllowed());
+    .then((x: any) => { if (x?.page) openPage(x.page.url, x.page.title, sessionId, x.page.path, x.page.review); else SFX.click(); }).catch(() => SFX.notAllowed());
   const row = (r: CompareRow, first: boolean) => <button key={r.file + r.head + r.ts} className={'console-x compare-row' + (first ? '' : ' dim')} title={t('windows.compareHint', { branch: r.branch, commit: r.head.slice(0, 12), when: new Date(r.ts).toLocaleString() })} onClick={() => openRow(r)}>
     {t('windows.compareRow', { when: ago(r.ts), branch: r.branch, commit: r.head.slice(0, 7) })}
   </button>;
@@ -1634,7 +1634,7 @@ function PagesList({ sessionId, claudeId, entries, base, task, turns }: { sessio
   const unseen = pendingPages(pages).filter(p => !seen(p)).length;
   if (task) for (const p of pages) pageTask.set(p.path, task);
   const openTarget = (path: string) => {
-    client.action('link.local', { path }).then((r: any) => { if (r?.page) openPage(r.page.url, r.page.title, alive ? s.id : undefined, r.page.path); else SFX.click(); }).catch(() => SFX.notAllowed());
+    client.action('link.local', { path }).then((r: any) => { if (r?.page) openPage(r.page.url, r.page.title, alive ? s.id : undefined, r.page.path, r.page.review); else SFX.click(); }).catch(() => SFX.notAllowed());
     setOpen(false);
   };
   const openFolder = (dir: string) => client.action('link.local', { path: dir, outside: true }).then(() => SFX.click()).catch(() => SFX.notAllowed());

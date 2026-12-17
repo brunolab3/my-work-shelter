@@ -116,6 +116,8 @@
   bSi.onclick = save; bNo.onclick = close;
   bBorrar.onclick = () => { if (editing) { notes = notes.filter(x => x.id !== editing.id); close(); pintar(); notify(); } };
   area.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
+  // an Esc nothing in the page took goes to the game (the review side page closes with it)
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) post({ type: 'escape' }); });
 
   // seleccionar → «✎ Nota» junto a la selección
   let pending = null;

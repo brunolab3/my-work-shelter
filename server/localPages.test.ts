@@ -32,6 +32,11 @@ describe('páginas HTML del Mac en el juego', () => {
     const r = await openLink(path.join(folder, 'mi plan.html') + ':3', '/Users/nadie') as any;
     expect(r.page.title).toBe('mi plan.html');
     expect(r.page.url).toMatch(/^\/pagina\/[0-9a-f]{32}\/mi%20plan\.html$/);
+    expect(r.page.review).toBeUndefined();
+  });
+  it('a page inside a review folder (compares, PR review pages) comes marked for the review side page', async () => {
+    expect((await openLink(path.join(folder, 'mi plan.html'), '/Users/nadie', false, [folder]) as any).page.review).toBe(true);
+    expect((await openLink(path.join(folder, 'mi plan.html'), '/Users/nadie', false, [folder + '-otra', '/no/existe']) as any).page.review).toBeUndefined();
   });
   it('se sirve con la cabecera sandbox y sin conexiones, y también lo relativo de su carpeta', async () => {
     const { page } = await openLink(`file://${encodeURI(path.join(folder, 'mi plan.html'))}`, '/Users/nadie') as any;

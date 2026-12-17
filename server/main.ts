@@ -1513,7 +1513,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     // the compares a conversation made (server/compare.ts), for the intercom's list under 📄 Pages
     case 'compares.ofConversation': return comparesOf((Array.isArray(d.claudeIds) ? d.claudeIds : []).filter((x: unknown): x is string => typeof x === 'string' && !!x));
     case 'pages.updated': return pagesUpdated(d.paths, os.homedir());
-    case 'link.local': return openLink(String(d.path ?? ''), os.homedir(), d.outside === true);
+    case 'link.local': return openLink(String(d.path ?? ''), os.homedir(), d.outside === true, [COMPARES_FOLDER, prAiReviews.pages]);
     case 'link.kind': return linkKind(String(d.path ?? ''), os.homedir());
     case 'link.thumbnail': return imageThumbnail(String(d.path ?? ''), os.homedir());
     case 'link.reveal': return revealLocal(String(d.path ?? ''), os.homedir());

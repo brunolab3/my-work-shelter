@@ -72,7 +72,7 @@ export class PRAiReviews {
   private list_: Record<string, PRAi> = {};   // by PR url
   private shown = '';                          // the holograms last published
   private file: string;
-  private pages: string;                       // the review pages' folder
+  readonly pages: string;                      // the review pages' folder
   constructor(dir: string, private ctx: CtxPRAiReview) {
     this.file = path.join(dir, 'pr-ai-reviews.json');
     this.pages = path.join(dir, 'review-pages');

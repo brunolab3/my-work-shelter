@@ -44,7 +44,7 @@ function aiText(a: PRAiReview) {
   return t('reviewer.failed', { error: '' });
 }
 function openAiPage(path: string) {
-  client.action<any>('link.local', { path }).then(r => { if (r?.page) { closePanel(); openPage(r.page.url, r.page.title, undefined, r.page.path); } else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
+  client.action<any>('link.local', { path }).then(r => { if (r?.page) { closePanel(); openPage(r.page.url, r.page.title, undefined, r.page.path, r.page.review); } else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
 }
 
 export function PanelReview() {

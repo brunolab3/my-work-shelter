@@ -45,6 +45,8 @@ export const SPOTS: Record<string, Spot> = {
   spotify: { id: 'spotify', name: 'Spotify', start: 'https://open.spotify.com/', domains: ['spotify.com'], remote: true },
   // los planes, informes y comparaciones en HTML que enlazan los habitantes: dentro, no en la app del Mac para los .html
   page: { id: 'page', get name() { return t('windows.page'); }, start: 'about:blank', domains: [], local: true },
+  // the compares and PR review pages (server/localPages.ts `review`): a side page of their own, in the same place
+  review: { id: 'review', get name() { return t('windows.reviewPage'); }, start: 'about:blank', domains: [], local: true },
   // any other web a reply links, opened inside from its options (linkOptions.ts)
   web: { id: 'web', get name() { return t('windows.web'); }, start: 'about:blank', domains: [], loose: true },
 };
@@ -195,26 +197,31 @@ export function openBrowser(spotId: string, url?: string) {
 }
 /** Una página de este Mac en la ventana de páginas del refugio: un archivo HTML (lo sirve el servidor con su llave,
  *  /pagina/…) o una que sirve una herramienta en local (http://127.0.0.1:<puerto>/…, como una página de revisión con
- *  notas). Con `sesion`, la ventana puede avisar a esa conversación de que tiene notas que aplicar. */
-export function openPage(url: string, title: string, session?: string, path?: string) {
+ *  notas). Con `sesion`, la ventana puede avisar a esa conversación de que tiene notas que aplicar. With `review` (a
+ *  compare or PR review page), in the review side page instead, which the same page already in front closes, as the
+ *  «Pull requests» side page's tab does. */
+export function openPage(url: string, title: string, session?: string, path?: string, review = false) {
+  const id = review ? 'review' : 'page';
+  const already = win(id);
+  if (review && already?.url === url && !already.minimized && browsers.get().list.every(x => x.minimized || x.z <= already.z)) { close(id); return; }
   if (path) pageViews.set(x => ({ ...x, [path]: Date.now() }));
   // a la izquierda, al lado del intercomunicador (a la derecha): si este estaba ampliado, deja sitio
   dispatchEvent(new CustomEvent('shelter:page-beside'));
-  const already = win('page');
   if (already) {
     // la misma página: solo al frente (sin recargarla); otra, en su sitio
-    if (already.url === url) update('page', { title, session: session ?? already.session, path: path ?? already.path, minimized: false }); else update('page', { url, title, session, path, minimized: false });
-    onFront('page'); return;
+    if (already.url === url) update(id, { title, session: session ?? already.session, path: path ?? already.path, minimized: false }); else update(id, { url, title, session, path, minimized: false });
+    onFront(id); return;
   }
-  create('page', url, false, false, title);
-  update('page', { session, path });
+  create(id, url, false, false, title);
+  update(id, { session, path });
   SFX.open();
 }
-/** Al abrir un intercomunicador sin ampliar: lo ampliado que lo taparía deja sitio. La ventana «Página» vuelve a su
- *  sitio de la izquierda (se ven las dos); un navegador ampliado se minimiza */
+/** Al abrir un intercomunicador sin ampliar: lo ampliado que lo taparía deja sitio. La ventana «Página» (or the review
+ *  side page) vuelve a su sitio de la izquierda (se ven las dos); un navegador ampliado se minimiza */
+const beside = (id: string) => id === 'page' || id === 'review';
 export function makeRoomForIntercom() {
   for (const v of browsers.get().list) if (v.maximized && !v.minimized) {
-    if (v.id === 'page') update(v.id, { maximized: false }); else { dropFocus(v.id); update(v.id, { minimized: true, maximized: false }); }
+    if (beside(v.id)) update(v.id, { maximized: false }); else { dropFocus(v.id); update(v.id, { minimized: true, maximized: false }); }
   }
 }
 /** Una página que sirve otro programa de este Mac (no el juego): se ve en la ventana «Página» */
@@ -331,6 +338,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
       if (e.data.type === 'hello') { frame.current?.contentWindow?.postMessage({ shelter: 'notes', type: 'restore', texts, notes: pageNotes.get()[path] ?? [], scroll: scrollOf.get(path) ?? 0 }, '*'); postFindings(); }
       else if (e.data.type === 'finding') onFinding(path, e.data);
       else if (e.data.type === 'scroll' && typeof e.data.y === 'number') scrollOf.set(path, e.data.y);
+      else if (e.data.type === 'escape' && v.id === 'review') close(v.id);
       else if (e.data.type === 'link') {
         // a link of the page: like one of a reply, at the pointer (the <iframe>'s coordinates are its own)
         const target = pageLinkTarget(e.data.href, path), r = frame.current?.getBoundingClientRect();
@@ -403,7 +411,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
     if (pr && !again && aiReviewAction(ai) === 'open') {
       SFX.click();
       if (ai!.page === v.path) client.action<CompareReviewState | null>('compare.reviewState', { path: v.path }).then(r => setAiReview(r ?? null)).catch(() => {});
-      else client.action<any>('link.local', { path: ai!.page }).then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path); else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
+      else client.action<any>('link.local', { path: ai!.page }).then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path, r.page.review); else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
       return;
     }
     if (pr) { client.action('review.aiReview', { url: pr.url }).then(() => SFX.click()).catch(e => { SFX.notAllowed(); addNotice('error', String((e as Error)?.message ?? e)); }); return; }
@@ -482,9 +490,11 @@ function BrowserWindow({ v }: { v: WindowNav }) {
   const image = isLocal(v.id) && !!v.path && IMAGE_FILE.test(v.path);
   const [realSize, setRealSize] = React.useState(false);
   return (
-    <div className={'window-browser interactive' + (v.maximized ? ' maximized' : '') + (v.minimized ? ' minimized' : '') + (v.id === 'page' ? ' beside' : '')}
+    <div className={'window-browser interactive' + (v.maximized ? ' maximized' : '') + (v.minimized ? ' minimized' : '') + (beside(v.id) ? ' beside' : '') + (v.id === 'review' ? ' review-side' : '')}
       style={{ zIndex: v.maximized ? 200000 + v.z : v.z }} onPointerDown={() => { if (!v.minimized) onFront(v.id); }}
-      onKeyDownCapture={e => windowShortcut(e, actions(v))} role="dialog" aria-label={t('windows.browserName', { name: s?.name ?? v.id })}>
+      onKeyDownCapture={e => windowShortcut(e, actions(v))} role="dialog" aria-label={t('windows.browserName', { name: s?.name ?? v.id })}
+      tabIndex={v.id === 'review' ? -1 : undefined}
+      onKeyDown={v.id === 'review' ? e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close(v.id); } } : undefined}>
       <div className="vt-head vn-head" onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button')) toggleMaximize(v.id); }}>
         <span className="grid" /><span className={'pilot ' + (v.loading ? 'working' : 'idle')} />
         <span className="vt-title">{t('windows.browser')} · {s?.name ?? v.id}</span>
@@ -500,7 +510,7 @@ function BrowserWindow({ v }: { v: WindowNav }) {
           {isLocal(v.id) && v.path && <button className="console-x" onClick={() => revealPage(v.path!)} title={t('windows.showInFinderHint')}>📁</button>}
           <button className="console-x" onClick={() => { window.open(isLocal(v.id) ? new URL(v.url, location.href).href : v.url, '_blank'); SFX.click(); }} title={t('windows.openThisPageInThe')}>↗</button>
         </span>
-        <WindowButtons maximized={v.maximized} minimize={() => minimize(v.id)} toggleMaximize={() => toggleMaximize(v.id)} close={() => close(v.id)} closesThat={isLocal(v.id) ? t('windows.thePage') : t('windows.theBrowserTheSessionIs')} />
+        <WindowButtons maximized={v.maximized} minimize={() => minimize(v.id)} toggleMaximize={() => toggleMaximize(v.id)} close={() => close(v.id)} closesThat={v.id === 'review' ? t('windows.theReviewPage') : isLocal(v.id) ? t('windows.thePage') : t('windows.theBrowserTheSessionIs')} />
       </div>
       <div ref={box} className="vn-body">
         {isRemote(v.id) && <RemoteView v={v} />}

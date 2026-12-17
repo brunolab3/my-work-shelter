@@ -38,7 +38,7 @@ export const PAGE_CSP = `sandbox allow-scripts allow-popups allow-popups-to-esca
 const keys = new Map<string, { folder: string; file?: string; text?: boolean }>();
 const MAX_KEYS = 300;
 
-export interface LocalPage { url: string; title: string; path: string }
+export interface LocalPage { url: string; title: string; path: string; review?: boolean }   // review: a compare or PR review page (the review side page)
 
 // la capa de notas, al final de la página (se lee una vez; «</script» no puede salir dentro)
 const NOTES_LAYER = `<script>${readFileSync(path.join(import.meta.dirname, 'page', 'notes.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`;
@@ -111,11 +111,15 @@ async function linkedFile(link: string, home: string, type: RegExp) {
 
 /** Un enlace a un archivo del Mac: una página HTML, un .md, una imagen o un archivo de texto o código se ve en el
  *  juego; lo demás se abre como siempre (open.ts). With `fuera`, outside the game even if it could be seen inside (the
- *  link's options) */
-export async function openLink(link: string, home: string, outside = false): Promise<string | { page: LocalPage }> {
+ *  link's options). A page inside one of `reviewFolders` (compares, PR review pages) comes marked `review` */
+export async function openLink(link: string, home: string, outside = false, reviewFolders: string[] = []): Promise<string | { page: LocalPage }> {
   if (outside) return openLocal(link, home);
   const page = await linkedFile(link, home, OF_PAGE);
-  if (page) return { page: await registerPage(page) };
+  if (page) {
+    const roots = await Promise.all(reviewFolders.map(f => fs.realpath(f).catch(() => null)));
+    const review = roots.some(r => r && page.startsWith(r + path.sep));
+    return { page: { ...await registerPage(page), ...review ? { review } : {} } };
+  }
   const image = await linkedFile(link, home, IMAGE_FILE);
   if (image) return { page: registerImage(image) };
   const text = await linkedFile(link, home, OF_TEXT);
