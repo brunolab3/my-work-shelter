@@ -127,21 +127,22 @@ describe('mando a distancia por Slack', () => {
     expect(answers.length).toBe(1);
   });
 
-  it('el chat queda con las decisiones abiertas y el estado siempre abajo: lo resuelto o de una conversación que ya no está se borra', async () => {
+  it('the summary stays on top, edited in place; each decision goes below as a new message, and the resolved or orphaned ones are deleted', async () => {
     const a = session('a', { state: 'waiting', pending: PERMISSION }), b = session('b', { state: 'waiting', pending: { ...PERMISSION, id: 'p2' } });
     const list = [a, b];
-    const { sk, calls } = await paired(list);
+    const { sk, calls } = await paired(list);   // 100: paired; 101: the summary
     await sk.request(a); await sk.request(b);
-    // cada decisión, y el estado otra vez debajo (el de antes, borrado)
-    const texts = calls.filter(l => l.method === 'chat.postMessage').map(l => l.p.text as string);
-    expect(texts.at(-1)).not.toMatch(/^❓/);
-    expect(texts.filter(x => x.startsWith('❓')).length).toBe(2);
+    await sk.receive(dm('hola'));
+    await sk.receive(button('ls'));
+    // only the two decisions are posted; the summary is never sent again nor deleted, only edited
+    expect(calls.filter(l => l.method === 'chat.postMessage').map(l => l.p.text.startsWith('❓'))).toEqual([true, true]);
+    expect(calls.filter(l => l.method === 'chat.update').map(l => l.p.ts)).toEqual(['101', '101']);
     const deleted = () => calls.filter(l => l.method === 'chat.delete').map(l => l.p.ts);
-    expect(deleted().length).toBeGreaterThanOrEqual(2);   // los estados que se quedaron arriba
+    expect(deleted()).toEqual([]);
     // la conversación «a» desaparece (cerrada sin aviso): con el siguiente cambio de otra, su decisión se borra
     list.splice(0, 1);
     await sk.request(b);
-    expect(deleted()).toContain('102');   // la de «a» (100: emparejado; 101: el primer estado)
+    expect(deleted()).toEqual(['102']);
   });
 
   it('tras un reinicio, las decisiones que quedaron en el chat se borran y el estado se pone al día donde estaba', async () => {

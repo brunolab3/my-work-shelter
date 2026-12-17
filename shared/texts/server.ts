@@ -76,7 +76,6 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.remoteOpeningRemoteControl': { es: 'Abriendo con Remote Control…', en: 'Opening with Remote Control…' },
   'server.remoteOpenedInRemoteControl': { es: 'Listo: {n} con Remote Control. Ábrelas en la app de Claude (Code), con el nombre del habitante.', en: 'Done: {n} with Remote Control. Open them in the Claude app (Code), under the dweller\'s name.' },
   'server.remoteCouldNotOpen': { es: 'No se ha podido abrir nada con Remote Control.', en: 'Nothing could be opened with Remote Control.' },
-  'server.remoteNoneHere': { es: 'sin conversaciones', en: 'no conversations' },
   'server.remoteRefresh': { es: '🔄 Actualizar', en: '🔄 Refresh' },
   'server.remoteStarting': { es: 'arrancando', en: 'starting' },
   'server.remoteWorking': { es: 'trabajando', en: 'working' },

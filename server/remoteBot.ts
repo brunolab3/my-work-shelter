@@ -9,10 +9,10 @@
 // y mientras el Supervisor esté usando el juego (`enUso`: la ventana delante y tocándola), siguen esperando.
 // Once one has waited its full delay unanswered, the Overseer is away (`away`) and every request goes out at
 // once, until the Overseer touches the game again.
-// El chat queda siempre así: arriba, las decisiones abiertas; abajo del todo, un solo mensaje de estado (las salas y sus
-// conversaciones) que se edita sin avisar cuando algo cambia y baja debajo de cada decisión nueva. Lo resuelto (aquí,
-// en el refugio o en otro mando) y lo de conversaciones que ya no están se borra. Lo escrito se guarda (`Rastro`): tras
-// un reinicio, las decisiones de antes (que ya no valen) se borran y el estado se pone al día.
+// The chat always reads: on top, one summary message (the rooms with open conversations) that is edited in place,
+// silently, when something changes, and never sent again unless it is gone; below it, the open decisions. What is
+// resolved (here, in the shelter or on another remote) and those of conversations no longer there are deleted. What was
+// written is saved (`Trail`): after a restart, the earlier decisions (no longer valid) are deleted and the summary updated.
 import path from 'node:path';
 import { t, locale } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
@@ -64,8 +64,8 @@ const time = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: '
 const STATE: Record<string, string> = { starting: 'server.remoteStarting', working: 'server.remoteWorking', waiting: 'server.remoteWaiting', idle: 'server.remoteIdle', error: 'server.remoteStuck' };
 export function stateOf(s: SessionSummary) { return s.state === 'finished' ? t('server.remoteFinishedAt', { time: time(s.updated) }) : t(STATE[s.state] ?? 'server.remoteIdle'); }
 
-/** Lo que se manda al móvil: cada sala con sus conversaciones abiertas, y un botón de Remote Control por conversación
- *  (y otro para todas). Como mucho 4000 caracteres y 60 conversaciones con botón */
+/** What goes to the phone: each room with open conversations (the rest are left out), and a Remote Control button per
+ *  conversation (and one for all). At most 4000 characters and 60 conversations with a button */
 export function listingView(rooms: { id: string; name: string }[], sessions: SessionSummary[], dweller: (s: SessionSummary) => string): View {
   const l = openSessions(sessions);
   const lines: string[] = [];
@@ -73,11 +73,11 @@ export function listingView(rooms: { id: string; name: string }[], sessions: Ses
   const known = new Set(rooms.map(x => x.id));
   const groups = [...rooms.map(x => ({ name: x.name, sess: l.filter(s => s.roomId === x.id) })), { name: '—', sess: l.filter(s => !known.has(s.roomId)) }];
   for (const g of groups) {
-    if (g.name === '—' && !g.sess.length) continue;
-    lines.push(g.sess.length ? `🏠 ${g.name}` : `🏠 ${g.name} · ${t('server.remoteNoneHere')}`);
+    if (!g.sess.length) continue;
+    lines.push(`🏠 ${g.name}`);
     for (const s of g.sess) { lines.push(`   ${ICON[s.state] ?? '⚪'} ${label(s, dweller(s))} — ${stateOf(s)}`); withButton.push(s); }
   }
-  let text = (l.length ? t('server.remoteChooseConversation') : t('server.remoteNoConversations')) + '\n\n' + lines.join('\n');
+  let text = l.length ? t('server.remoteChooseConversation') + '\n\n' + lines.join('\n') : t('server.remoteNoConversations');
   if (text.length > 4000) text = text.slice(0, 3990) + '\n…';
   const rows: Rows = withButton.slice(0, 60).map(s => [{ text: `📱 ${ICON[s.state] ?? ''} ${label(s, dweller(s))}`.slice(0, 60), data: `rc:${s.id}`.slice(0, 64) }]);
   if (withButton.length > 1) rows.push([{ text: t('server.remoteAllToRemoteControl', { n: withButton.length }), data: 'rc:*' }]);
@@ -169,7 +169,7 @@ export abstract class RemoteBot<R> {
   private tail: Promise<unknown> = Promise.resolve();
   private note?: { text: string; until: number };
 
-  /** El estado, abajo del todo (lo pide quien escribe al bot): se manda de nuevo debajo de lo último */
+  /** The summary brought up to date where it is (asked for by whoever writes to the bot); a new one only if it is gone */
   async sendListing() { await this.setState(true); }
 
   /** Al arrancar con el chat emparejado: las decisiones de antes del reinicio ya no valen (se borran) y el estado se
@@ -186,21 +186,22 @@ export abstract class RemoteBot<R> {
   protected forget() { this.sent.clear(); this.stateRef = undefined; this.stateSignature = ''; clearTimeout(this.stateTimer); this.stateTimer = undefined; }
   private persist() { this.saveTrail({ requests: [...this.sent.values()].flatMap(e => e.ref !== undefined ? [e.ref] : []), state: this.stateRef }); }
 
-  /** El mensaje de estado: uno solo, siempre el último del chat. `abajo`: se manda de nuevo (debajo de lo que acaba de
-   *  salir) y se borra el anterior; si no, se edita donde está, sin avisar, solo si cambia. En cola: nunca dos a la vez */
-  protected setState(below = false) {
-    const r = this.tail.then(() => this.currentState(below)).catch(e => console.error(`${this.channel}:`, (e as Error).message));
+  /** The summary message: only one, edited where it is, silently, only if it changed (`force`: even if not, which also
+   *  finds out whether it was deleted by hand). A new one is posted only when there is none or it can't be edited
+   *  (gone), and that one is the summary from then on. Queued: never two at once */
+  protected setState(force = false) {
+    const r = this.tail.then(() => this.currentState(force)).catch(e => console.error(`${this.channel}:`, (e as Error).message));
     this.tail = r;
     return r;
   }
-  private async currentState(below: boolean) {
+  private async currentState(force: boolean) {
     clearTimeout(this.stateTimer); this.stateTimer = undefined;
     if (!this.ready()) return;
     const v = listingView(this.d.rooms(), this.d.sessions(), this.d.dweller);
     if (this.note && this.note.until > Date.now()) v.text = this.note.text + '\n\n' + v.text; else this.note = undefined;
     const signature = JSON.stringify(v);
-    if (!below && this.stateRef !== undefined) {
-      if (signature === this.stateSignature) return;
+    if (this.stateRef !== undefined) {
+      if (!force && signature === this.stateSignature) return;
       try { await this.edit(this.stateRef, v); this.stateSignature = signature; return; }
       catch { /* borrado a mano o demasiado viejo para editarlo: va otro abajo */ }
     }
@@ -275,14 +276,13 @@ export abstract class RemoteBot<R> {
     try { e.ref = await this.post({ text: v.text, rows: requestButtons(pet, k, 0, v.revisable, s.id) }); }
     catch (err) { this.sent.delete(k); console.error(`${this.channel}:`, (err as Error).message); return; }
     this.persist();
-    await this.setState(true);   // el estado, otra vez debajo
   }
 
   /** Un botón pulsado por quien toca (el canal ya lo ha comprobado) */
   protected async press(data: string, notice: Notice) {
     const aim = /^(ok|no|q):(\d+)(?::(\d+))?$/.exec(data);
     if (aim) { await this.answer(notice, aim[2], aim[1] as 'ok' | 'no' | 'q', Number(aim[3])); return; }
-    if (data === 'ls') { await notice(); await this.setState(); return; }
+    if (data === 'ls') { await notice(); await this.setState(true); return; }
     if (!data.startsWith('rc:')) { await notice(); return; }
     const id = data.slice(3);
     const live = openSessions(this.d.sessions());
