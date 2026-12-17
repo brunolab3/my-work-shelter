@@ -107,10 +107,10 @@ export function Hud({ plain = false }: { plain?: boolean }) {
       {/* las dos puertas de todo lo demás, con su tecla a la vista: el buscador (⌘K) y el menú del juego (Esc) */}
       <div className="seg doors">
         <button className="button-door" onClick={() => openSearch()} title={t('panels.searchConversationsActionsDwellersAnd')}>
-          <span className="key">{MAC ? '⌘K' : 'Ctrl+K'}</span><span className="label">{t('panels.search')}</span>
+          <span className="key">{MAC ? '⌘K' : 'Ctrl+K'}</span><span className="door-label">{t('panels.search')}</span>
         </button>
         <button className="button-door" onClick={() => { if (juego.get().talkingWith) minimizeIntercom(); juego.set({ panel: 'menu', panelData: null }); }} title={t('panels.gameMenuOptionsShortcutsRestart')}>
-          <span className="key">Esc</span><span className="label">{t('panels.menu')}</span>
+          <span className="key">Esc</span><span className="door-label">{t('panels.menu')}</span>
         </button>
       </div>
     </div>

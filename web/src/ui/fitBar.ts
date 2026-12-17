@@ -4,7 +4,7 @@
 // every level happens before the next paint and React's re-renders leave it alone.
 import { useLayoutEffect, type RefObject } from 'react';
 
-export const MAX_COMPACT = 4;
+export const MAX_COMPACT = 5;   // the last level wraps the doors to a second row (styles.css)
 
 /** The first level from 0 up whose measured width is within `room` (the last level when none fits). */
 export function fitLevel(setLevel: (level: number) => void, width: () => number, room: number, max = MAX_COMPACT): number {

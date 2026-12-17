@@ -28,7 +28,8 @@ const PlainHud = () => <div className="plain-hud-fit"><Hud plain /></div>;
 registerHud(PlainHud);
 
 // the windows open below the room's panel tabs (or the top bar where there are none), so those stay in reach
-// (windows.css: --plain-windows-top); measured again when the view or the window's size changes
+// (windows.css: --plain-windows-top); measured again when the view, the window's size or the top bar's height changes
+// (the Hud's doors wrapping to a second row, fitBar.ts)
 function useWindowsTop() {
   const v = view.use(x => x);
   useLayoutEffect(() => {
@@ -38,7 +39,9 @@ function useWindowsTop() {
     };
     set();
     addEventListener('resize', set);
-    return () => removeEventListener('resize', set);
+    const top = document.querySelector('.plain-top'), ro = new ResizeObserver(set);
+    if (top) ro.observe(top);
+    return () => { removeEventListener('resize', set); ro.disconnect(); };
   }, [v]);
 }
 

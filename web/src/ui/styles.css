@@ -202,7 +202,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .button-restart:hover { color: var(--amber); border-color: #6a5a3a; }
 .button-restart:active { transform: translateY(1px); box-shadow: inset 0 1px 0 #6a6256; }
 .button-restart .icon svg { width: calc(var(--u) * 1); height: calc(var(--u) * 1); display: block; }
-.doors { display: flex; gap: calc(var(--u) * 0.4); }
+.doors { display: flex; flex: none; gap: calc(var(--u) * 0.4); }   /* both doors stay whole: the bar shrinks the rest, then wraps them (fitBar.ts) */
 .button-door { display: flex; align-items: center; gap: calc(var(--u) * 0.35); font: 600 calc(var(--u) * 0.8) var(--t-mono); color: var(--cream); background: linear-gradient(180deg, #4a453d, #2c2925); border: 1px solid #0b0a09; border-radius: 3px; padding: calc(var(--u) * 0.2) calc(var(--u) * 0.5) calc(var(--u) * 0.2) calc(var(--u) * 0.3); box-shadow: inset 0 1px 0 #6a6256, 0 2px 0 #0b0a09; cursor: pointer; }
 .button-door:hover { color: var(--amber); border-color: #6a5a3a; }
 .button-door:active { transform: translateY(1px); box-shadow: inset 0 1px 0 #6a6256; }
@@ -1064,20 +1064,23 @@ span.vt-list-mark { cursor: default; }
 .chip-channel { display: inline-flex; gap: .35em; align-items: center; margin: 0 .8em .35em 0; font-size: .86em; cursor: pointer; }
 /* the top bar compacts itself to what fits (fitBar.ts measures it and sets data-compact, 0 = everything): first the
    idle counters keep only their number, then every counter and the date, then the chips' secondary labels (the running
-   chip and the light keep their dot and figure, the doors their key), then the counters' keys and a shorter shelter
-   name. Dropped labels are only hidden from view: tooltips and screen readers keep the full text. */
+   chip and the light keep their dot and figure), then the counters' keys and a shorter shelter name, and last the two
+   doors, always whole with key and word, wrap to a second row. Dropped labels are only hidden from view: tooltips and
+   screen readers keep the full text. */
 .power-strip[data-compact="1"] .counter.off .txt,
 .power-strip[data-compact="2"] :is(.counter .txt, .hour .date),
-.power-strip[data-compact="3"] :is(.counter .txt, .hour .date, .processes .txt, .traffic-light .txt, .button-door .label, .no-link .txt),
-.power-strip[data-compact="4"] :is(.counter .txt, .hour .date, .processes .txt, .traffic-light .txt, .button-door .label, .no-link .txt, .counter .key) {
+.power-strip[data-compact="3"] :is(.counter .txt, .hour .date, .processes .txt, .traffic-light .txt, .no-link .txt),
+.power-strip:is([data-compact="4"], [data-compact="5"]) :is(.counter .txt, .hour .date, .processes .txt, .traffic-light .txt, .no-link .txt, .counter .key) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .power-strip:not([data-compact="0"]) .counter .txt { max-width: 9em; }
 .power-strip:not([data-compact="0"]) .seg { padding: 0 calc(var(--u) * 0.4); }
-.power-strip:is([data-compact="3"], [data-compact="4"]) .counters { gap: calc(var(--u) * 0.7) !important; }
-.power-strip:is([data-compact="3"], [data-compact="4"]) .limits { gap: calc(var(--u) * 0.5) !important; }
-.power-strip[data-compact="4"] .seg { padding: 0 calc(var(--u) * 0.3); }
-.power-strip[data-compact="4"] .plate-shelter .name { display: inline-block; font-size: calc(var(--u) * 1.3); max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.power-strip:is([data-compact="3"], [data-compact="4"], [data-compact="5"]) .counters { gap: calc(var(--u) * 0.7) !important; }
+.power-strip:is([data-compact="3"], [data-compact="4"], [data-compact="5"]) .limits { gap: calc(var(--u) * 0.5) !important; }
+.power-strip:is([data-compact="4"], [data-compact="5"]) .seg { padding: 0 calc(var(--u) * 0.3); }
+.power-strip:is([data-compact="4"], [data-compact="5"]) .plate-shelter .name { display: inline-block; font-size: calc(var(--u) * 1.3); max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.power-strip[data-compact="5"] { flex-wrap: wrap; width: calc(100% - 2 * var(--u)); box-sizing: border-box; }
+.power-strip[data-compact="5"] .doors { margin-left: auto; }
 .row-chips .lbl { white-space: nowrap; width: auto; min-width: 6.5em; }
 /* plano en corte: cada sala con su color de acento como luz interior, suelo marcado y el hueco del ascensor como pozo */
 .map-cell:not(.empty) { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, #0b0d0a) 0%, #0b0d0a 70%); box-shadow: inset 0 -5px 0 color-mix(in srgb, var(--accent) 55%, #000); border-color: color-mix(in srgb, var(--accent) 60%, #222); }

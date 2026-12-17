@@ -5,7 +5,7 @@
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
 // plain-panel-<name>, plain-switcher.
-// Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
+// The top bar's two doors whole at 1280 px and squeezed. Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
 // notice and the Dock badge, and the window over its memory limit offers «Reload now»; the running list groups three processes of the same program in one row.
 // Own server in an empty test shelter with two empty git repos as its repos root, no Claude sessions. Needs the built
@@ -356,6 +356,27 @@ try {
   await pg.locator('.processes-pop').screenshot({ path: `${dir}/plain-running-groups.png` }).catch(() => {}); console.log('->', `${dir}/plain-running-groups.png`);
   check(!plainThree.length, 'no request loads Three.js: ' + (plainThree.join(', ') || 'none'));
   check(await pg.evaluate(() => window.__THREE__ === undefined), 'no module loaded Three.js (window.__THREE__ unset)');
+  // the top bar's two doors stay whole, uncovered and inside the bar with key and word, at the narrowest window
+  // Electron allows (1280) and with the bar squeezed far below it, where they wrap to a second row (fitBar.ts, level 5)
+  const doorsWhole = () => pg.evaluate(() => {
+    const strip = document.querySelector(`[data-testid="plain-hud"] .power-strip`), s = strip.getBoundingClientRect();
+    const doors = [...strip.querySelectorAll('.doors .button-door')].map(d => {
+      const r = d.getBoundingClientRect(), parts = [...d.children].map(c => c.getBoundingClientRect());
+      const uncovered = [[.5, .5], [.1, .2], [.1, .8], [.9, .2], [.9, .8]].every(([x, y]) => d.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
+      const over = uncovered ? undefined : [[.1, .2], [.9, .8]].map(([x, y]) => { const e = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return e && (e.className || e.tagName) + ' < ' + (e.parentElement?.className ?? ''); });
+      return { text: d.innerText.replace(/\s+/g, ' '), over, ok: uncovered && r.left >= s.left && r.right <= s.right && r.left >= 0 && r.right <= innerWidth
+        && parts.length === 2 && parts.every(p => p.width > 4 && p.left >= r.left - 1 && p.right <= r.right + 1) };
+    });
+    return { level: strip.dataset.compact, doors };
+  });
+  await pg.mouse.move(5, 880); await pg.setViewportSize({ width: 1280, height: 900 }); await sleep(500);   // away from the running chip's popover
+  let doors = await doorsWhole();
+  check(doors.doors.length === 2 && doors.doors.every(d => d.ok), `at 1280 px both doors are whole and uncovered: ${JSON.stringify(doors)}`);
+  await pg.evaluate(() => { document.querySelector('.plain-hud-fit').style.maxWidth = '300px'; }); await sleep(500);
+  doors = await doorsWhole();
+  await pg.locator(id('plain-hud')).screenshot({ path: `${dir}/plain-hud-narrow.png` });
+  check(doors.level === '5' && doors.doors.length === 2 && doors.doors.every(d => d.ok), `squeezed, the doors wrap whole to a second row: ${JSON.stringify(doors)}`);
+  await pg.evaluate(() => { document.querySelector('.plain-hud-fit').style.maxWidth = ''; }); await pg.setViewportSize({ width: 1400, height: 900 }); await sleep(300);
   await pg.screenshot({ path: `${dir}/plain.png` }); console.log('->', `${dir}/plain.png`);
 } finally { await b.close(); server.kill(); for (const w of workers) w.kill(); rmSync(CLAUDE, { recursive: true, force: true }); for (let i = 0; i < 40 && (await up()); i++) await sleep(250); }
 console.log(failures ? `${failures} FALLOS` : 'todo OK'); process.exit(failures ? 1 : 0);
