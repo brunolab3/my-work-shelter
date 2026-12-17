@@ -87,6 +87,8 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(e.prompt).toContain('acme/web');
     expect(e.prompt).toContain('Do the thing');
     const page = e.file;
+    // the start message carries the whole job: the PR, its branches and head, its copy and compare page, what to deliver
+    for (const s of ['acme/web#1', 'PROJ-7 the thing', pr.url, 'PROJ-7-thing', 'main', head.slice(0, 12), e.folder, page, 'save_review_draft', 'report_findings']) expect(e.prompt).toContain(s);
     expect((await readSidecar(page))).toMatchObject({ pr: { number: 1, author: 'bea' }, review: { state: 'reviewing', sessionId: 's1' } });
     expect(reviews.waiting(e.folder)).toBe(false);
 
@@ -124,6 +126,7 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     await reviews.follow([prOf(now)]);
     expect(started[2]).toMatchObject({ mode: 'review', resume: 'c-s2', close: ['s2'], file: page });
     expect(started[2].prompt).toContain('bea');
+    expect(started[2].prompt).toContain('save_review_draft');
     expect((await readSidecar(page))!.review).toMatchObject({ state: 'reviewing', from: head, head: now, findings: [{ line: 4 }] });
     open.length = 0;
     // its turn ends without a report: failed
@@ -205,6 +208,30 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     await reviews.report(started[0].file, 's2', []);
     await reviews.draft('s2', 'more notes');
     expect(started[2].prompt).toBe('more notes');
+  });
+
+  it('its read-only pass writes the review page itself (save_review_draft alone, even with no comments) and still reports and waits for the Overseer', async () => {
+    const { room, head } = origin();
+    const { reviews, started } = setup(room);
+    const pr = prOf(head);
+    await reviews.start(pr);
+    const e = started[0];
+    // the read-only pass gets save_review_draft and nothing that posts
+    const tools = Object.keys((reviews.draftServer(e.folder) as any).instance._registeredTools);
+    expect(tools).toEqual(['save_review_draft']);
+    expect(Object.keys((reviews.draftServer(e.folder, async () => true) as any).instance._registeredTools)).toContain('post_review');
+    const saved = await reviews.saveDraft(e.folder, { event: 'APPROVE', body: 'Looks good.', comments: [] }, true);
+    const file = reviews.ofPR(pr.url)!.draft!;
+    expect(saved).toContain(file);
+    expect(saved).toContain('report_findings');
+    expect(readFileSync(file, 'utf8')).toContain('Looks good.');
+    expect(reviews.ofPR(pr.url)?.state).toBe('reviewing');
+    await reviews.report(e.file, 's1', []);
+    expect(reviews.ofPR(pr.url)?.state).toBe('waiting');
+    // saved again from that pass after its report: it still waits for the Overseer's notes
+    await reviews.saveDraft(e.folder, { event: 'COMMENT', body: 'No comments.', comments: [] }, true);
+    expect(reviews.ofPR(pr.url)?.state).toBe('waiting');
+    expect(reviews.catches('s1')).toBe(true);
   });
 
   it('waits while the review conversation works; a repo with no room has no AI review; a restart fails the one running', async () => {

@@ -1,8 +1,9 @@
 // The AI review of someone else's PR (the Review room's board, «🔍 AI review»), in that PR's review (reviewRoom.ts): its
 // copy (`<repo>-<n>`, started if it wasn't) and its conversation, so one hologram per PR (⏳ while it waits for the
-// Overseer). That conversation, resumed read-only on Opus, makes a first pass (`report_findings` into a compare page of
-// the PR, the same cards as compareReview.ts), waits for the Overseer's notes from that page, then is resumed without
-// the limits to draft the GitHub review: `save_review_draft` puts it on its review page (server/reviewPage.ts), where
+// Overseer). That conversation, resumed read-only on Opus, makes a first pass: its draft of the GitHub review on its
+// review page (`save_review_draft`, the one write it has) and `report_findings` into a compare page of the PR (the same
+// cards as compareReview.ts). It waits for the Overseer's notes from those pages, then is resumed without the limits
+// to redraft the GitHub review: `save_review_draft` puts it on its review page (server/reviewPage.ts), where
 // the Overseer switches each comment between «will post» and «kept here» and answers its questions, and `post_review`
 // posts only that list after the Overseer's OK on it (other posts are refused meanwhile, `reviewGate`). The Review room
 // moves the copy when the author pushes; the same conversation then reviews only the new commits. They run in parallel,
@@ -154,8 +155,8 @@ export class PRAiReviews {
     const task = key ? await this.ctx.jira(key).catch(() => undefined) : undefined;
     const again = !!e.claudeId;
     const prompt = t(again ? 'reviewer.prAgain' : 'reviewer.promptPR', {
-      repo: e.pr.repo, number: e.pr.number, title: e.pr.title, author: e.pr.author, url: e.pr.url, base: e.base,
-      from: from.slice(0, 12), head: head.slice(0, 12), max: MAX_FINDINGS,
+      repo: e.pr.repo, number: e.pr.number, title: e.pr.title, author: e.pr.author, url: e.pr.url, base: e.base, branch: e.branch,
+      folder: e.folder, page: e.file, from: from.slice(0, 12), head: head.slice(0, 12), max: MAX_FINDINGS,
       scope: t(incremental ? 'reviewer.scopeNew' : 'reviewer.scopeAll'),
       task: task?.title ? t('reviewer.task', { key: key!, title: task.title, description: (task.description ?? '').slice(0, 6000) || '—' }) : '',
     });
@@ -282,8 +283,9 @@ export class PRAiReviews {
   private ofPage(file: unknown) { const f = path.resolve(String(file ?? '')); return Object.values(this.list_).find(e => e.draftFile && path.resolve(e.draftFile) === f); }
 
   /** `save_review_draft`: the draft over the one before (the Overseer's switches and answers stay), each comment with
-   *  its code at the head and whether it is in the PR's diff (one outside starts «kept here»); then its page */
-  async saveDraft(cwd: string, input: unknown): Promise<string> {
+   *  its code at the head and whether it is in the PR's diff (one outside starts «kept here»); then its page. From the
+   *  read-only pass (`review`) the review's state stays: its report still follows, or it waits for the Overseer */
+  async saveDraft(cwd: string, input: unknown, review = false): Promise<string> {
     const e = this.ofFolder(cwd);
     if (!e) return t('reviews.page.notAReview');
     const head = (e.head || (await this.ctx.git(e.folder, ['rev-parse', 'HEAD']))).trim();
@@ -301,8 +303,9 @@ export class PRAiReviews {
     }
     e.draft = d;
     await this.renderDraft(e);
-    if (e.state === 'waiting') await this.setState(e, 'drafting');
+    if (e.state === 'waiting' && !review) await this.setState(e, 'drafting');
     this.save(); this.publish(true);
+    if (review) return t('reviews.page.savedInReview', { link: e.draftFile!, of: d.comments.length, questions: d.questions.length });
     return t('reviews.page.saved', { link: e.draftFile!, n: toPost(d).length, of: d.comments.length, questions: d.questions.length });
   }
   private async setState(e: PRAi, state: CompareReview['state']) {
@@ -366,8 +369,9 @@ export class PRAiReviews {
     return t('reviews.page.postedTool', { n: payload.comments.length, url: url ?? e.pr.url });
   }
 
-  /** The drafting tools of a conversation in an AI review's folder (none elsewhere) */
-  draftServer(cwd: string, ask: (title: string, input: InputView[]) => Promise<boolean>) {
+  /** The drafting tools of a conversation in an AI review's folder (none elsewhere). Without `ask`, its read-only pass:
+   *  save_review_draft alone (it only writes the review page), no post_review */
+  draftServer(cwd: string, ask?: (title: string, input: InputView[]) => Promise<boolean>) {
     if (!this.ofFolder(cwd)) return undefined;
     return createSdkMcpServer({
       name: MCP.reviewDraft, version: '1.0.0',
@@ -380,8 +384,8 @@ export class PRAiReviews {
             start_line: z.number().int().optional().describe(t('reviews.page.paramStart')), body: z.string().describe(t('reviews.page.paramComment')),
           })).max(MAX_DRAFT_COMMENTS),
           questions: z.array(z.string()).max(MAX_QUESTIONS).optional().describe(t('reviews.page.paramQuestions')),
-        }, async a => ({ content: [{ type: 'text' as const, text: await this.saveDraft(cwd, a) }] })),
-        tool('post_review', t('reviews.page.toolPost'), {}, async () => ({ content: [{ type: 'text' as const, text: await this.postDraft(cwd, ask).catch(err => t('reviews.page.postFailed', { error: firstLine(err) })) }] })),
+        }, async a => ({ content: [{ type: 'text' as const, text: await this.saveDraft(cwd, a, !ask) }] })),
+        ...ask ? [tool('post_review', t('reviews.page.toolPost'), {}, async () => ({ content: [{ type: 'text' as const, text: await this.postDraft(cwd, ask).catch(err => t('reviews.page.postFailed', { error: firstLine(err) })) }] }))] : [],
       ],
     });
   }

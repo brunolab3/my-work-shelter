@@ -282,6 +282,7 @@ const sessions = new Sessions({
   mcpRooms: (id, sid, inWorktree) => mcpRooms(ctxRooms, id, sid, inWorktree),
   mcpReviewer: (file, sid) => (prAiReviews.owns(file) ? prAiReviews.mcp(file, sid) : compareReviewer.mcp(file, sid)),
   mcpReviewDraft: (cwd, ask) => prAiReviews.draftServer(cwd, ask),
+  mcpReviewerDraft: (file, cwd) => (prAiReviews.owns(file) ? prAiReviews.draftServer(cwd) : undefined),
   reviewDraftPending: cwd => prAiReviews.pendingDraft(cwd),
   mcpPlan: id => { const s = store.state.rooms.find(x => x.id === id && x.type === 'repo'); return s && plans.ofRoom(id).length ? mcpPlan(ctxPlan, { roomId: id, room: s.name }) : undefined; },
   preflight: { state: cwd => preflightToolset.state(cwd), respond: (cwd, item, state, note) => preflightToolset.respond(cwd, item, state, note) },

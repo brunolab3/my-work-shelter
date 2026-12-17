@@ -7,7 +7,7 @@ import path from 'node:path';
 import { cwdBeforeRelocation, lastActivity, projectFolder } from './repos.ts';
 import { mcpReview } from './compare.ts';
 import { REVIEWER_TOOLS } from './compareReview.ts';
-import { SELF_GATED } from './mcpServers.ts';
+import { SELF_GATED, MCP, mcpTool } from './mcpServers.ts';
 import { prMergeOf } from '../shared/preflight.ts';
 import { reviewPostOf } from '../shared/reviews.ts';
 import { COMPACT_URGE, handoffDue } from '../shared/compact.ts';
@@ -94,6 +94,8 @@ export interface RoomsResolver {
   mcpRooms?(roomId: string, sessionId: string, inWorktree: boolean): McpSdkServerConfigWithInstance | undefined;
   // a compare page's reviewer: its only tool, report_findings (server/compareReview.ts)
   mcpReviewer?(file: string, sessionId: string): McpSdkServerConfigWithInstance | undefined;
+  // a PR AI review's read-only pass also drafts its review page: save_review_draft alone (server/prAiReview.ts)
+  mcpReviewerDraft?(file: string, cwd: string): McpSdkServerConfigWithInstance | undefined;
   // a PR's AI review drafting its GitHub review: save_review_draft and post_review (server/prAiReview.ts), in its folder
   mcpReviewDraft?(cwd: string, ask: (title: string, input: InputView[]) => Promise<boolean>): McpSdkServerConfigWithInstance | undefined;
   // whether the review in that folder has a draft not posted yet: then only post_review posts, with its list (reviewGate)
@@ -436,13 +438,14 @@ export class Sessions extends EventEmitter {
     // the game's self-gated servers as allow rules: in auto mode the classifier runs before canUseTool, and would judge them
     const options: Options = { ...this.optionsBase(x, resume), canUseTool: this.canUse(x), allowedTools: SELF_GATED.map(s => `mcp__${s}`) };
     // a compare page's reviewer reads and reports, nothing else: no game tools but its report, nothing asked, git's read
-    // commands only (a hook, so the project's own allow rules can't widen it)
+    // commands only (a hook, so the project's own allow rules can't widen it); a PR's AI review also writes its review page
     if (x.options.reviewer) {
       const report = this.resolver.mcpReviewer?.(x.options.reviewer, x.r.id);
-      options.allowedTools = REVIEWER_TOOLS; options.disallowedTools = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+      const draft = this.resolver.mcpReviewerDraft?.(x.options.reviewer, x.r.worktree ?? x.r.cwd);
+      options.allowedTools = draft ? [...REVIEWER_TOOLS, mcpTool(MCP.reviewDraft, 'save_review_draft')] : REVIEWER_TOOLS; options.disallowedTools = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
       options.canUseTool = async () => ({ behavior: 'deny', message: t('reviewer.readOnly') });
       options.hooks = { ...options.hooks, PreToolUse: [...options.hooks?.PreToolUse ?? [], { matcher: 'Bash', hooks: [async (h: any) => reviewerBash(String(h?.tool_input?.command ?? ''))] }] };
-      options.mcpServers = report ? { [report.name]: report } : {};
+      options.mcpServers = Object.fromEntries([report, draft].flatMap(s => (s ? [[s.name, s]] : [])));
       options.systemPrompt = { type: 'preset', preset: 'claude_code' };   // not a dweller: no annex
       x.q = query({ prompt: queue, options: options });
       x.alive = true; x.closing = false;
