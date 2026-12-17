@@ -349,8 +349,7 @@ export class PRAiReviews {
     if (why) return t(`reviews.page.cannot.${why}`);
     if (!this.ctx.post) return t('reviews.page.noGitHub');
     const payload = reviewPayload(d), lines = postingLines(d);
-    const ok = await ask(t('reviews.page.okTitle', { pr: label(e.pr), n: lines.length }), [
-      { type: 'text', text: t('reviews.page.okList', { event: eventText(d.event), n: lines.length, page: e.draftFile ?? '' }) },
+    const ok = await ask(t('reviews.page.okTitle', { pr: label(e.pr), n: lines.length, event: eventText(d.event) }), [
       { type: 'code', text: lines.join('\n') || '—' },
       ...d.body ? [{ type: 'text' as const, text: d.body.slice(0, 3000) }] : [],
     ]);
