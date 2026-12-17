@@ -142,6 +142,22 @@ try {
       check(ok, `panel ${p} mounts` + (tab ? '' : ' (no plain-paneltab-' + p + ')'));
       await pg.screenshot({ path: `${dir}/plain-${p}.png` });
     }
+    // the Git tab's «Pull requests» opens its side page in the windows layer, on the left of the view, not in the stage
+    // (clicked from the page: the intercom the loop opened floats over the tab)
+    await pg.click(id('plain-paneltab-git')); await sleep(300);
+    const prsTab = `${id('plain-panel-git')} .gc-tab:has-text("Pull requests")`;
+    if (await pg.waitForSelector(prsTab, { timeout: 10000 }).then(() => true, () => false)) {
+      await pg.$eval(prsTab, x => x.click()); await sleep(500);
+      const prs = await pg.$eval('.git-prs-side', x => { const r = x.getBoundingClientRect(); return { left: r.left, w: innerWidth, staged: !!x.closest('.plain-stage'), layer: !!x.closest('[data-testid="plain-window-prs"]') }; }).catch(() => null);
+      check(prs && !prs.staged && prs.layer, 'the PRs side page opens in the windows layer, not inside the Git tab\'s stage');
+      check(prs && prs.left < prs.w * 0.5, `on the left of the view (left ${Math.round(prs?.left ?? -1)} of ${prs?.w})`);
+      check(await pg.isVisible(id('plain-panel-git')), 'the Git tab stays in front');
+      await pg.screenshot({ path: `${dir}/plain-prs-side.png` });
+      await pg.click('.git-prs-side .vt-title'); await pg.keyboard.press('Escape'); await sleep(300);
+      check(!(await pg.$('.git-prs-side')), 'Esc closes the PRs side page');
+      await pg.$eval(prsTab, x => x.click()); await sleep(300); await pg.click('.git-prs-side .buttons-window .console-x'); await sleep(300);
+      check(!(await pg.$('.git-prs-side')), 'and so does its ×');
+    } else check(false, 'the Git tab shows its «Pull requests» button');
   }
   // the repo room's menu (open in, plans folder, link, hide, remove…) and, on a task, its copy's (terminal, discard)
   if (await pg.$(id('plain-room-qa-alpha'))) {

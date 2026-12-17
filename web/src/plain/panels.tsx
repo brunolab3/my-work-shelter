@@ -11,7 +11,7 @@ import { juego } from '../ui/gameState';
 import { idCopy } from '../ui/copies';
 import { claimVisitors } from '../ui/Dialog';
 import { GitClient } from '../ui/git/GitClient';
-import { openGit, windowGit, closePRs } from '../ui/git/window';
+import { openGit, windowGit } from '../ui/git/window';
 import { PullRequests } from '../ui/git/PullRequests';
 import { PanelReview } from '../ui/Review';
 import { terminals, openTerminal, openTerminalIn, onFront as terminalFront } from '../ui/Terminals';
@@ -56,7 +56,7 @@ function Git({ roomId, task }: PanelProps) {
   const open = windowGit.use(e => e.open && !e.minimized);
   const path = repoPath(roomId, task);
   useEffect(() => { openGit({ ...(path ? { path } : {}), view: 'changes' }); }, [path]);
-  return <Stage bar={!open && <button className="plain-chip" onClick={() => openGit(path ? { path } : {})}>{t('plain.reopen')}</button>}><GitClient /></Stage>;
+  return <Stage bar={!open && <button className="plain-chip" onClick={() => openGit(path ? { path } : {})}>{t('plain.reopen')}</button>}><GitClient prsSide={false} /></Stage>;
 }
 
 // ---- pull requests: the git window's «Pull requests» lists, on their own
@@ -109,10 +109,11 @@ registerPanel('browsers', Webs);
 registerPanel('files', Files);
 registerPanel('worklog', Log);
 
-// What opens elsewhere (the git window's Files or «Pull requests», «Review») shows its panel, the Review board in its tab
-// instead of over the page; the intercom, terminals and pages are floating windows (plain-windows), so they need no tab.
+// What opens elsewhere (the git window's Files, «Review») shows its panel, the Review board in its tab instead of over
+// the page; the intercom, terminals, pages and the «Pull requests» side page are floating windows (plain-windows), so
+// they need no tab.
 // With no room in front (Board, Deploy), as the game's G there, they show in the Git room (Work)
-const front = (panel: 'git' | 'prs' | 'files') => {
+const front = (panel: 'git' | 'files') => {
   const v = view.get();
   if (!hasSidebar(v.section) || !currentRoom(v)) go('git', 'work');
   showPanel(panel);
@@ -122,8 +123,7 @@ let was = { git: 0, files: 0 };
 const follow = () => {
   const g = windowGit.get(), f = filesWindow.get();
   const now = { git: g.open && !g.minimized ? g.z : 0, files: f.isOpen && !f.minimized ? f.z : 0 };
-  if (g.prs) { closePRs(); front('prs'); }
-  else if (now.git && now.git !== was.git) front('git');
+  if (now.git && now.git !== was.git) front('git');
   else if (now.files && now.files !== was.files) front('files');
   else if (juego.get().panel === 'review') { juego.set({ panel: null, panelData: null }); showPanel('review'); }
   was = now;

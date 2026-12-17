@@ -1,5 +1,6 @@
 // The game's windows in the plain client: its Hud on the right of the top bar (the plain-hud slot) and, over the whole
-// page, the intercom, the terminals and the pages (the «Página» window and the browsers) with the window bar (COM, TERM,
+// page, the intercom, the terminals, the pages (the «Página» window and the browsers) and the git window's «Pull
+// requests» side page (on the left, as the review one; GitClient in the Git tab leaves it out) with the window bar (COM, TERM,
 // NAV) at the bottom left, the notices (teletypes), ⌘F's find bar, the pre-flight box and the game's panels (Esc menu,
 // options, F1, map, busy list, a holographic copy's panel…) with their keys. The same components and stores as the game,
 // in the same order, so tabs, minimise to the bar, maximise and their shortcuts work as there; plain-panels' intercom,
@@ -10,6 +11,7 @@ import { Hud } from '../ui/Hud';
 import { Dialog, intercoms } from '../ui/Dialog';
 import { Terminals, terminals, openTerminalIn } from '../ui/Terminals';
 import { Browsers, browsers, openPage } from '../ui/Browsers';
+import { PRsSidePage } from '../ui/git/GitClient';
 import { juego } from '../ui/gameState';
 import { Bar } from '../ui/Bar';
 import { Panels } from '../ui/Panels';
@@ -51,6 +53,7 @@ export function Windows() {
       <Win name="panels"><Panels plain /></Win>
       <Win name="terminals"><Terminals /></Win>
       <Win name="pages"><Browsers /></Win>
+      <Win name="prs"><PRsSidePage /></Win>
       <div className="column-left"><Bar testid="plain" /></div>
       <Notices />
       <FindBar />

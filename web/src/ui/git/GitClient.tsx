@@ -51,13 +51,20 @@ function useRepos(): Repo[] {
   }, [rooms, repos]);
 }
 
-export function GitClient() {
+// prsSide: false where the side page is mounted elsewhere (the plain client's windows layer, PRsSidePage)
+export function GitClient({ prsSide = true }: { prsSide?: boolean }) {
   const v = windowGit.use(e => e);
   const repos = useRepos();
   if (!v.open) return null;
   // el repo: el elegido; si no, el último que usaste; si no, el que más cambios tiene
   const path = [v.path, lastPath()].find(r => r && repos.some(x => x.path === r)) ?? [...repos].sort((a, b) => b.changes - a.changes)[0]?.path ?? null;
-  return <><Window v={v} repos={repos} path={path} />{v.prs && !v.minimized ? <PRsSide z={v.prs} /> : null}</>;
+  return <><Window v={v} repos={repos} path={path} />{prsSide && <PRsSidePage />}</>;
+}
+
+/** The «Pull requests» side page while the git window is open and not minimized */
+export function PRsSidePage() {
+  const z = windowGit.use(e => (e.open && !e.minimized ? e.prs : 0));
+  return z ? <PRsSide z={z} /> : null;
 }
 
 // The «Pull requests» tab's lists in a side page where the «Página» window goes (on the left, full height); outside the
