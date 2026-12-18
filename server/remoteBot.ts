@@ -39,7 +39,7 @@ export interface Trail<R> { requests: R[]; state?: R }
 export interface RemoteDeps {
   sessions: () => SessionSummary[];
   rooms: () => { id: string; name: string }[];
-  dweller: (s: SessionSummary) => string;
+  place: (s: SessionSummary) => string;
   /** pasa esas conversaciones a Remote Control (todas, sin ids) */
   aRemoteControl: (ids?: string[]) => Promise<{ sessions: number; notices: string[] }>;
   /** la respuesta a una petición, como la del diálogo del juego (nunca «siempre» desde el móvil) */
@@ -59,14 +59,14 @@ const ICON: Record<string, string> = { starting: '🟡', working: '🟢', waitin
 export const openSessions = (l: SessionSummary[]) => l.filter(s => s.state !== 'closed').sort((a, b) => recentFirst(sessionRecency(a), sessionRecency(b)));
 
 // lo único de cada conversación que sale hacia el móvil: habitante y título (y el worktree, si lo hay)
-export const label = (s: SessionSummary, dweller: string) => [dweller, s.title?.trim() || undefined, s.worktree && path.basename(s.worktree)].filter(Boolean).join(' · ');
+export const label = (s: SessionSummary, place: string) => [place, s.title?.trim() || undefined].filter(Boolean).join(' · ');
 const time = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 const STATE: Record<string, string> = { starting: 'server.remoteStarting', working: 'server.remoteWorking', waiting: 'server.remoteWaiting', idle: 'server.remoteIdle', error: 'server.remoteStuck' };
 export function stateOf(s: SessionSummary) { return s.state === 'finished' ? t('server.remoteFinishedAt', { time: time(s.updated) }) : t(STATE[s.state] ?? 'server.remoteIdle'); }
 
 /** What goes to the phone: each room with open conversations (the rest are left out), and a Remote Control button per
  *  conversation (and one for all). At most 4000 characters and 60 conversations with a button */
-export function listingView(rooms: { id: string; name: string }[], sessions: SessionSummary[], dweller: (s: SessionSummary) => string): View {
+export function listingView(rooms: { id: string; name: string }[], sessions: SessionSummary[], place: (s: SessionSummary) => string): View {
   const l = openSessions(sessions);
   const lines: string[] = [];
   const withButton: SessionSummary[] = [];
@@ -75,11 +75,11 @@ export function listingView(rooms: { id: string; name: string }[], sessions: Ses
   for (const g of groups) {
     if (!g.sess.length) continue;
     lines.push(`🏠 ${g.name}`);
-    for (const s of g.sess) { lines.push(`   ${ICON[s.state] ?? '⚪'} ${label(s, dweller(s))} — ${stateOf(s)}`); withButton.push(s); }
+    for (const s of g.sess) { lines.push(`   ${ICON[s.state] ?? '⚪'} ${label(s, place(s))} — ${stateOf(s)}`); withButton.push(s); }
   }
   let text = l.length ? t('server.remoteChooseConversation') + '\n\n' + lines.join('\n') : t('server.remoteNoConversations');
   if (text.length > 4000) text = text.slice(0, 3990) + '\n…';
-  const rows: Rows = withButton.slice(0, 60).map(s => [{ text: `📱 ${ICON[s.state] ?? ''} ${label(s, dweller(s))}`.slice(0, 60), data: `rc:${s.id}`.slice(0, 64) }]);
+  const rows: Rows = withButton.slice(0, 60).map(s => [{ text: `📱 ${ICON[s.state] ?? ''} ${label(s, place(s))}`.slice(0, 60), data: `rc:${s.id}`.slice(0, 64) }]);
   if (withButton.length > 1) rows.push([{ text: t('server.remoteAllToRemoteControl', { n: withButton.length }), data: 'rc:*' }]);
   rows.push([{ text: t('server.remoteRefresh'), data: 'ls' }]);
   return { text, rows };
@@ -197,7 +197,7 @@ export abstract class RemoteBot<R> {
   private async currentState(force: boolean) {
     clearTimeout(this.stateTimer); this.stateTimer = undefined;
     if (!this.ready()) return;
-    const v = listingView(this.d.rooms(), this.d.sessions(), this.d.dweller);
+    const v = listingView(this.d.rooms(), this.d.sessions(), this.d.place);
     if (this.note && this.note.until > Date.now()) v.text = this.note.text + '\n\n' + v.text; else this.note = undefined;
     const signature = JSON.stringify(v);
     if (this.stateRef !== undefined) {
@@ -269,7 +269,7 @@ export abstract class RemoteBot<R> {
   private async send(s: SessionSummary, pet: PendingRequest) {
     if ([...this.sent.values()].some(e => e.pet.id === pet.id)) return;
     const k = String(this.next++);
-    const who = label(s, this.d.dweller(s));
+    const who = label(s, this.d.place(s));
     const v = requestView(pet, who);
     const e: Sent<R> = { sessionId: s.id, pet, who, text: v.text, step: 0, answers: {}, revisable: v.revisable };
     this.sent.set(k, e);

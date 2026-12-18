@@ -946,7 +946,7 @@ export class Sessions extends EventEmitter {
     this.add(x, this.input('system', t('server.continuesIn', { where })));
     this.close(id);
     if (!(await wait(() => !x.alive, 8000))) throw new Error(t('server.isNotFinishingClosingIn', { title: x.r.title }));
-    return { claudeId: x.r.claudeId, cwd: x.r.cwd, title: x.r.title, dwellerId: x.r.dwellerId, continueLast, model: x.options.model || undefined, effort: x.options.effort || undefined, permissions: x.r.permissionMode };
+    return { claudeId: x.r.claudeId, cwd: x.r.cwd, worktree: x.r.worktree, roomId: x.r.roomId, title: x.r.title, dwellerId: x.r.dwellerId, continueLast, model: x.options.model || undefined, effort: x.options.effort || undefined, permissions: x.r.permissionMode };
   }
 
   markRead(id: string) { const x = this.s.get(id); if (!x) return; x.r.unread = false; if (x.r.state === 'finished') x.r.state = 'idle'; this.play(x); }

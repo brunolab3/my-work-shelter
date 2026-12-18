@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask } from './tasks';
+import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask, placeLabel } from './tasks';
 
 describe('tareas y su color', () => {
   it('la tarea sale de la rama, del título o del nombre del worktree (que manda aunque se cambie de rama dentro)', () => {
@@ -171,5 +171,13 @@ describe('sessionTask', () => {
     expect(sessionTask({ cwd: '/r/web-2', worktree: '/r/web-2/.claude/worktrees/B2BI-16709-multi-day' })).toBe('B2BI-16709');
     expect(sessionTask({ cwd: '/r/app/.claude/worktrees/shelter-task-pages-folder--1xbg' })).toBe('task-pages-folder');
     expect(sessionTask({ cwd: '/r/web-2' })).toBeUndefined();
+  });
+
+  it("a conversation's place: the room for its main copy, room · key for a task, room · worktree name with no key", () => {
+    expect(placeLabel('Bridge')).toBe('Bridge');
+    expect(placeLabel('Bridge', { cwd: '/r/app' })).toBe('Bridge');
+    expect(placeLabel('Web', { cwd: '/r/web-2', worktree: '/r/web-2/.claude/worktrees/B2BI-16709-multi-day' })).toBe('Web · B2BI-16709');
+    expect(placeLabel('Bridge', { cwd: '/r/app/.claude/worktrees/shelter-task-pages-folder--1xbg/' })).toBe('Bridge · task-pages-folder');
+    expect(placeLabel('Bridge', { cwd: '/r/app', worktree: '/r/app/.claude/worktrees/scratch' })).toBe('Bridge · scratch');
   });
 });

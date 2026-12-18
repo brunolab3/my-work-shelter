@@ -16,7 +16,7 @@ export interface AssignmentRoom { id: string; name: string; path: string; branch
 export interface CtxAssignment {
   rooms(): AssignmentRoom[];                                          // las salas de repo del refugio
   pathRoom(path: string): string | undefined;
-  start(roomId: string, prompt: string): Promise<{ sessionId: string; dweller: string }>;
+  start(roomId: string, prompt: string): Promise<{ sessionId: string; place: string }>;
   plans: Plans;
   /** un mensaje a una conversación (del mensajero del refugio); false si ya no está */
   notify(sessionId: string, text: string, origin?: MessageOrigin, fromSession?: string): boolean;
@@ -63,7 +63,7 @@ export function mcpAssignment(ctx: CtxAssignment, o: AssignmentOptions) {
         async () => {
           const rooms = ctx.rooms();
           if (!rooms.length) return text(tr('tool.assign.noRooms'));
-          return text(rooms.map(s => `- ${s.name} (id: ${s.id}) · ${s.path}${s.branch ? tr('tool.assign.roomBranch', { branch: s.branch }) : ''} · ${s.dweller ? tr('tool.assign.roomDweller', { dweller: s.dweller }) : tr('tool.assign.roomNoDweller')}${s.inIsWing ? '' : tr('tool.assign.roomOutside')}`).join('\n')
+          return text(rooms.map(s => `- ${s.name} (id: ${s.id}) · ${s.path}${s.branch ? tr('tool.assign.roomBranch', { branch: s.branch }) : ''}${s.inIsWing ? '' : tr('tool.assign.roomOutside')}`).join('\n')
             + '\n\n' + tr('tool.assign.roomsMissing'));
         }, { alwaysLoad: true, annotations: { readOnlyHint: true } }),
       tool('assign_work', tr('tool.assign.assignDescription'),
@@ -203,7 +203,7 @@ export async function dispatch(ctx: CtxAssignment, o: AssignmentOptions, key: st
   const waitOf = (k: number) => waits[k].ids.filter(id => id !== resolved[k].room!.id);
   const nameOf = (id: string) => candidates.find(c => c.roomId === id)?.room ?? id;
   const si = await o.ask(tr(jobs.length === 1 ? 'tool.assign.confirmOne' : 'tool.assign.confirmMany', { n: jobs.length, task: key ? tr('tool.assign.confirmOf', { key: key }) : '' }),
-    resolved.flatMap((r, k) => [{ type: 'path' as const, text: `${r.room!.name} · ${r.room!.dweller} · ${r.t.title}${waitOf(k).length ? tr('tool.assign.after', { rooms: waitOf(k).map(nameOf).join(', ') }) : ''}` }, { type: 'text' as const, text: r.t.instructions }]));
+    resolved.flatMap((r, k) => [{ type: 'path' as const, text: `${r.room!.name} · ${r.t.title}${waitOf(k).length ? tr('tool.assign.after', { rooms: waitOf(k).map(nameOf).join(', ') }) : ''}` }, { type: 'text' as const, text: r.t.instructions }]));
   if (!si) return { ok: false, text: tr('tool.assign.declined') };
   // el plan compartido se guarda antes de empezar (cada parte lo lee al arrancar) y luego se anota la conversación de cada una
   const plan = textOfPlan.trim() ? ctx.plans.dispatch({ key, coordination: o.roomId, coordinationSession: o.sessionId, text: textOfPlan, parts: resolved.map((r, k) => ({ roomId: r.room!.id, room: r.room!.name, title: r.t.title, ...(waitOf(k).length ? { waitA: waitOf(k) } : {}) })) }) : undefined;
@@ -214,7 +214,7 @@ export async function dispatch(ctx: CtxAssignment, o: AssignmentOptions, key: st
     try {
       const s = await ctx.start(r.room!.id, workPrompt(r.t, { key, coordination: o.coordination, others, plan: plan?.id, wait: waitOf(k).map(nameOf) }));
       const part = plan?.parts.find(x => x.roomId === r.room!.id); if (part) part.sessionId = s.sessionId;
-      lines.push(tr('tool.assign.started', { room: r.room!.name, dweller: s.dweller, title: r.t.title }));
+      lines.push(tr('tool.assign.started', { place: s.place, title: r.t.title }));
     } catch (e) { lines.push(tr('tool.assign.notStarted', { room: r.room!.name, error: (e as Error).message })); }
   }
   if (plan) ctx.plans.save();

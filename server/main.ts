@@ -62,7 +62,7 @@ import { Terminals, SOCKET_TERMINALS } from './terminals.ts';
 import { raisedSessionLimit } from './sessionLimit.ts';
 import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { tonesForRepeated } from '../shared/recruits.ts';
-import { pRTask, remoteName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
+import { placeLabel, pRTask, remoteName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
@@ -143,6 +143,11 @@ const ctxDecor: CtxDecor = {
 };
 // el reparto del trabajo desde las salas de coordinación (dispatch.ts): cada parte, un trabajo nuevo en la sala de su
 // repo y en un worktree propio
+// a conversation's place as it is named outside the game (Room, or Room · KEY): never its dweller's name
+function placeOf(s: { roomId: string; cwd: string; worktree?: string }) {
+  const r = store.state.rooms.find(x => x.id === s.roomId);
+  return placeLabel(r ? roomNameIs(r) : s.roomId, s);
+}
 const ctxAssignment = (wing: string): CtxAssignment => ({
   rooms: () => store.state.rooms.filter(s => s.type === 'repo' && s.path).map(s => ({
     id: s.id, name: s.name, path: s.path!, branch: repos[s.id]?.branch,
@@ -154,7 +159,8 @@ const ctxAssignment = (wing: string): CtxAssignment => ({
     const h = store.state.dwellers.find(x => x.roomId === roomId);
     if (!h) throw new Error(t('server.theRoomHasNoDweller'));
     const sid = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId, prompt, options: { worktree: true } });
-    return { sessionId: sid, dweller: h.name };
+    const s = sessions.list().find(x => x.id === sid);
+    return { sessionId: sid, place: s ? placeOf(s) : placeOf({ roomId, cwd: '' }) };
   },
   ...ctxPlan,
 });
@@ -321,7 +327,7 @@ const remoteDeps: RemoteDeps = {
   markAway: () => { away = true; },
   sessions: () => sessions.list(),
   rooms: () => store.state.rooms.filter(s => isRoomOfRepo(s.type) || sessions.list().some(x => x.roomId === s.id && x.state !== 'closed')).map(s => ({ id: s.id, name: roomNameIs(s) })),
-  dweller: s => store.state.dwellers.find(h => h.id === s.dwellerId)?.name ?? t('server.surface.dweller'),
+  place: placeOf,
   respond: (id, requestId, decision, responses) => sessions.respond(id, requestId, decision, undefined, responses),
   aRemoteControl: ids => exitASurface(ids ? { sessions: ids, remote: true, windowNew: true } : { all: true, remote: true, windowNew: true }),
 };
@@ -414,7 +420,7 @@ function aimOpen() {
   openTimer = setTimeout(() => {
     openTimer = null;
     if (switchingOff) return;
-    const list = sessions.list().filter(s => s.state !== 'closed' && s.claudeId).map(s => ({ claudeId: s.claudeId, cwd: s.cwd, title: s.title, dweller: store.state.dwellers.find(h => h.id === s.dwellerId)?.name, state: s.state, permissions: s.permissionMode }));
+    const list = sessions.list().filter(s => s.state !== 'closed' && s.claudeId).map(s => ({ claudeId: s.claudeId, cwd: s.cwd, title: s.title, label: placeOf(s), state: s.state, permissions: s.permissionMode }));
     try { writeFileSync(path.join(DATA, 'open-sessions.json'), JSON.stringify(list), { mode: 0o600 }); } catch {}
   }, 1000);
 }
@@ -435,7 +441,6 @@ async function upload(d: Record<string, any>, idsSes: string[]) {
   // al móvil (remoto) solo van las conversaciones: Remote Control no lleva terminales
   const idsTerm = d.remote ? [] : d.all ? terminals.openSessions().filter(t => !t.fuera).map(t => t.id) : list(d.terminals).filter(id => terminals.exists(id));
   const notices: string[] = [];
-  const name = (hid: string) => store.state.dwellers.find(h => h.id === hid)?.name ?? t('server.surface.dweller');
   const roomOf = (cwd: string) => { const s = store.state.rooms.find(x => x.id === pathRoom(cwd)); return s ? roomNameIs(s) : path.basename(cwd); };
   // primero las terminales (al momento); las conversaciones que trabajan tardan un poco en pararse
   const terms: ItemDesktop[] = [];
@@ -452,7 +457,7 @@ async function upload(d: Record<string, any>, idsSes: string[]) {
     return { repo: room?.path ? path.basename(room.path) : room?.name ?? path.basename(cwd), wt: wt ? { path: wt, branch: Object.values(repos).flatMap(i => i.worktrees).find(w => w.path === wt)?.branch } : undefined };
   };
   const conv = taken.map(r => {
-    const title = `${name(r.dwellerId)} · ${r.title}`, rc = remoteOf(r.cwd);
+    const title = `${placeOf(r)} · ${r.title}`, rc = remoteOf(r.cwd);
     return { title, command: resumeCommand(d.remote ? { ...r, remote: remoteName(rc.repo, r.title, rc.wt) } : r) };
   });
   if (conv.length && !(await open(conv, !!d.windowNew && !terms.length)))
@@ -1389,7 +1394,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       const r = await stopDwellerProcess(Number(d.pid), sessionOfClaude);
       if ('error' in r) throw new Error(t('server.running.notADwellers'));
       const s = sessions.list().find(x => x.id === r.sessionId);
-      const who = store.state.dwellers.find(h => h.id === s?.dwellerId)?.name ?? s?.title ?? t('server.running.unknownConversation');
+      const who = s ? placeOf(s) : t('server.running.unknownConversation');
       broadcast({ t: 'notice', level: 'info', text: t('server.running.stopped', { who: who, order: r.command.slice(0, 120), n: r.n }) });
       return true;
     }

@@ -80,7 +80,9 @@ function askOnServer(name: string, data: Record<string, unknown>) {
 }
 
 // ---------------------------------------------------------------- sin refugio
-interface Open { claudeId: string; cwd: string; title?: string; dweller?: string; state?: string; permissions?: string }
+// open-sessions.json: `label` is the conversation's place (Room · KEY); older files carry the dweller's name
+const placeOfOpen = (a: Open) => a.label ?? a.dweller ?? path.basename(a.cwd);
+interface Open { claudeId: string; cwd: string; title?: string; label?: string; dweller?: string; state?: string; permissions?: string }
 function openInDisc(): Open[] {
   try { const l = JSON.parse(readFileSync(path.join(DATA, 'open-sessions.json'), 'utf8')); return Array.isArray(l) ? l.filter(x => x && typeof x.claudeId === 'string' && typeof x.cwd === 'string') : []; } catch { return []; }
 }
@@ -110,13 +112,13 @@ async function surface(onlyList: boolean) {
   const terms = (await liveTerminals()).filter(x => !x.fuera);
   if (onlyList) {
     console.log(conv.length || terms.length ? t('server.surface.closedLeftThis') : t('server.surface.closedNothingLeft'));
-    for (const a of conv) console.log(t('server.surface.listConversation', { dweller: a.dweller ?? '', title: a.title ?? a.claudeId, cwd: a.cwd }));
+    for (const a of conv) console.log(t('server.surface.listConversation', { place: placeOfOpen(a), title: a.title ?? a.claudeId, cwd: a.cwd }));
     for (const x of terms) console.log(t('server.surface.listTerminal', { id: x.id + (x.program ? ' · ' + x.program : ''), cwd: x.cwd }));
     return;
   }
   const items: ItemDesktop[] = [
     ...terms.map(x => ({ title: t('server.surface.terminalTitle', { folder: path.basename(x.cwd) }), command: hookCommand(path.join(ROOT, 'shelter'), SOCKET_TERMINALS, x.id) })),
-    ...conv.map(a => ({ title: `${a.dweller ?? t('server.surface.dweller')} · ${a.title ?? t('server.surface.conversation')}`, command: resumeCommand({ claudeId: a.claudeId, cwd: a.cwd, permissions: a.permissions }) })),
+    ...conv.map(a => ({ title: `${placeOfOpen(a)} · ${a.title ?? t('server.surface.conversation')}`, command: resumeCommand({ claudeId: a.claudeId, cwd: a.cwd, permissions: a.permissions }) })),
   ];
   if (!items.length) { console.log(t('server.surface.closedNothingLeft')); return; }
   const app = await openInDesktop(items, { windowNew: true });

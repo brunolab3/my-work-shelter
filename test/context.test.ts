@@ -16,7 +16,7 @@ describe('contexto de cada sesión', () => {
     expect(readFileSync(path.join(root, 'CLAUDE.md'), 'utf8').trim()).toBe('@AGENTS.md');
   });
   it('el anexo de los habitantes (cada conversación del juego) es corto', () => {
-    expect(ANNEX.length).toBeLessThanOrEqual(1450);
+    expect(ANNEX.length).toBeLessThanOrEqual(1465);
     expect(bridgeAnnex().length).toBeLessThanOrEqual(320);
     expect(annexGit([]).length).toBeLessThanOrEqual(300);
     expect(taskAnnex({ plans: '/w/tmp/plans', reports: '/w/tmp/reports', tmp: '/w/tmp' }).length).toBeLessThanOrEqual(160);

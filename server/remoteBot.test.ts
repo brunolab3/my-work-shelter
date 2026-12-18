@@ -29,7 +29,7 @@ class FakeBot extends RemoteBot<number> {
   tap(data: string) { return this.press(data, async () => {}); }
 }
 function mount(sessions: SessionSummary[]) {
-  const d: RemoteDeps = { sessions: () => sessions, rooms: () => ROOMS, dweller: () => 'Ana', aRemoteControl: async () => ({ sessions: 0, notices: [] }),
+  const d: RemoteDeps = { sessions: () => sessions, rooms: () => ROOMS, place: () => 'Studio', aRemoteControl: async () => ({ sessions: 0, notices: [] }),
     respond: (id) => { const s = sessions.find(x => x.id === id); if (s) { s.pending = undefined; s.state = 'working'; } } };
   return new FakeBot(d);
 }
@@ -63,11 +63,11 @@ describe('remote control chat', () => {
   });
 
   it('lists only rooms with open conversations, and says so in one line when there are none', () => {
-    const v = listingView(ROOMS, [session('a'), session('b', { roomId: 'vault', state: 'closed' })], () => 'Ana');
+    const v = listingView(ROOMS, [session('a'), session('b', { roomId: 'vault', state: 'closed' })], () => 'Studio');
     expect(v.text).toContain('🏠 Studio');
     expect(v.text).not.toContain('Vault');
     expect(v.rows.flat().map(x => x.data)).toEqual(['rc:a', 'ls']);
-    const none = listingView(ROOMS, [session('b', { roomId: 'vault', state: 'closed' })], () => 'Ana');
+    const none = listingView(ROOMS, [session('b', { roomId: 'vault', state: 'closed' })], () => 'Studio');
     expect(none.text).toBe(t('server.remoteNoConversations'));
     expect(none.rows.flat().map(x => x.data)).toEqual(['ls']);
   });

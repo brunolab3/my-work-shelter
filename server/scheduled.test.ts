@@ -373,7 +373,7 @@ describe('scheduled messages: a sender\'s messages packed', () => {
     const packed = p.list().find(y => y.id === a.id)!;
     expect(packed.messages!.parts.map(y => y.text)).toEqual(['📨 use v1', '📨 sorry, v2']);
     expect(packed.message).toBe([
-      '📦 2 messages from the “pagos” room (Gaspar), packed while they waited (in the order they were written): later ones may correct or replace earlier ones.',
+      '📦 2 messages from the “pagos” room, packed while they waited (in the order they were written): later ones may correct or replace earlier ones.',
       '📨 use v1', '📨 sorry, v2'].join('\n\n---\n\n'));
     // it keeps its place: first out when the turn ends, as one turn
     busy.delete('s1'); await p.sweep();

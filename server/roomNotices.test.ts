@@ -45,7 +45,10 @@ describe('mensajes entre salas', () => {
     expect(x.fresh[0]).toMatchObject({ roomId: 'express', dwellerId: 'remi', cwd: undefined });
     // de quién viene, el mensaje y cómo contestar
     expect(x.fresh[0].prompt).toContain('Logística');
-    expect(x.fresh[0].prompt).toContain('Inés');
+    // the prompt and the answer name rooms and tasks, never a dweller (a character the game draws, not the session)
+    const names = new RegExp(ROOMS.flatMap(s => s.dweller ? [s.dweller.name] : []).join('|'));
+    expect(x.fresh[0].prompt).not.toMatch(names);
+    expect(r.text).not.toMatch(names);
     expect(x.fresh[0].prompt).toContain('\nInvestiga los saltos del bloqueo de LTD\n');
     expect(x.fresh[0].prompt).toContain('tareas');
     expect(x.notices[0]).toContain('Logística → app-web: Investiga los saltos');
@@ -484,7 +487,7 @@ describe('over the per-minute limit', () => {
     expect(r2).toMatchObject({ ok: true, text: expect.stringContaining(`Se une a tu mensaje ${id}`) });
     await sendToRoom(x.c, 'tareas', { room: 'pagos', key: 'ABC-9', message: 'From another conversation' }, 'other');
     await sendToRoom(x.c, 'tareas', { room: 'pagos', key: 'ABC-8', message: 'Another task' }, 'yo');
-    expect(x.p.list().map(m => m.message.split('\n')[0])).toEqual([expect.stringContaining('📦 2 mensajes de la sala «Logística» (Inés)'), 'From another conversation', 'Another task']);
+    expect(x.p.list().map(m => m.message.split('\n')[0])).toEqual([expect.stringContaining('📦 2 mensajes de la sala «Logística», juntados'), 'From another conversation', 'Another task']);
     timer.t = t0 + 60_000; await x.p.sweep();
     // one turn, framed once as from Logística, with both in order
     const got = x.fresh.filter(f => f.prompt.includes('Use v1'));

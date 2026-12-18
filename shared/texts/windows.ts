@@ -463,7 +463,7 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.keepPlanningILlTell': { es: 'Seguir planificando: te digo qué cambiar…', en: 'Keep planning: I\'ll tell you what to change…' },
   'windows.somethingElse': { es: 'Otra cosa…', en: 'Something else…' },
   'windows.skipTheQuestion': { es: 'Saltar la pregunta', en: 'Skip the question' },
-  'windows.dwellerWaitsForYou': { es: '{name} ({room}) te espera', en: '{name} ({room}) is waiting for you' },
+  'windows.placeWaitsForYou': { es: '{place} te espera', en: '{place} is waiting for you' },
   'windows.someoneWaitsForYou': { es: 'Un habitante te espera', en: 'A dweller is waiting for you' },
   'windows.aHelperNameAsks': { es: 'Un ayudante («{name}») pregunta: ', en: 'A helper («{name}») asks: ' },
   'windows.yourAnswer': { es: 'Tu respuesta', en: 'Your answer' },

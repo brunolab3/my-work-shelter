@@ -18,7 +18,7 @@ function ctxFake(fail: string[] = [], closed: string[] = []) {
   const notices: { sessionId: string; text: string }[] = [], trips: { since: string; a: string[] }[] = [];
   const ctx: CtxAssignment = {
     rooms: () => ROOMS, pathRoom,
-    start: async (roomId, prompt) => { if (fail.includes(roomId)) throw new Error('límite de sesiones'); started.push({ roomId, prompt }); return { sessionId: 's-' + roomId, dweller: ROOMS.find(s => s.id === roomId)!.dweller! }; },
+    start: async (roomId, prompt) => { if (fail.includes(roomId)) throw new Error('límite de sesiones'); started.push({ roomId, prompt }); return { sessionId: 's-' + roomId, place: `${ROOMS.find(s => s.id === roomId)!.name} · ABC-12` }; },
     plans: new Plans(mkdtempSync(path.join(os.tmpdir(), 'planes-'))),
     notify: (sessionId, text) => { if (closed.includes(sessionId)) return false; notices.push({ sessionId, text }); return true; },
     messenger: (since, a) => { trips.push({ since, a }); },
@@ -62,6 +62,9 @@ describe('repartir', () => {
     expect(started.map(e => e.roomId)).toEqual(['api', 'web']);
     expect(started[0].prompt).toMatch(/^ABC-12 Endpoint\n\nbackend/);
     expect(started[1].prompt).toMatch(/^ABC-12 Formulario\n\nfrontend/);
+    // the answer and the Overseer's confirmation name places, never the rooms' dwellers
+    expect(r.text).toContain('Web · ABC-12');
+    expect([r.text, ...p.seen].join('\n')).not.toMatch(/Remi|Lola/);
   });
   it('si el Supervisor dice que no, no empieza nada', async () => {
     const { ctx, started } = ctxFake();
@@ -89,7 +92,7 @@ describe('repartir', () => {
     ]);
     expect(started.map(e => e.roomId)).toEqual(['web']);
     expect(r.text).toContain('api: NO ha empezado: límite de sesiones');
-    expect(r.text).toContain('Web: empezado con Lola');
+    expect(r.text).toContain('Web · ABC-12: empezado (b)');
   });
 });
 

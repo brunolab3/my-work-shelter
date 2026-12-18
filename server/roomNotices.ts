@@ -131,7 +131,7 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
     if (recent.length >= LIMIT) return { ok: false, limited: true, text: tr('tool.rooms.limit', { n: LIMIT, room: target.name }) };
   }
   const frame = (k?: string) => [
-    tr('prompt.room.from', { room: origin?.name ?? since, dweller: origin?.dweller?.name ?? '?', task: k ? tr('prompt.room.task', { key: k }) : thread ? tr('prompt.room.thread', { thread: thread }) : '' }),
+    tr('prompt.room.from', { room: origin?.name ?? since, task: k ? tr('prompt.room.task', { key: k }) : thread ? tr('prompt.room.thread', { thread: thread }) : '' }),
     '', message.trim(), '', ...k ? [tr('prompt.room.outside')] : [], tr('prompt.room.reply', { roomId: since, key: k ? tr('prompt.room.replyKey', { key: k }) : '' }),
   ].join('\n');
   // as the receiver's intercom shows who sent it while it waits and in its log (also when it was scheduled:
@@ -200,7 +200,7 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
   if (same) ctx.delivery?.(target.id, { worktree: cwd, sessionId: receiver });
   const summary = message.trim().replace(/\s+/g, ' ');
   ctx.notice(tr('server.roomMessage', { since: origin?.name ?? since, a: target.name, summary: summary.length > 90 ? summary.slice(0, 89) + '…' : summary }));
-  return { ok: true, text: tr('tool.rooms.sent', { dweller: target.dweller.name, room: target.name, as: how }) + (inherited ? ' ' + tr('tool.rooms.inheritedKey', { key: inherited }) : '') };
+  return { ok: true, text: tr('tool.rooms.sent', { room: target.name, as: how }) + (inherited ? ' ' + tr('tool.rooms.inheritedKey', { key: inherited }) : '') };
 }
 
 // a worktree's cleanup: the game's own (worktreeCleanup.ts), which checks the worktree now and acts once this turn ends

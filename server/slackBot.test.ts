@@ -33,7 +33,7 @@ function mount(sessions: SessionSummary[], extra: { delayMs?: number; inUse?: ()
   const toRC: (string[] | undefined)[] = [];
   const answers: unknown[][] = [];
   const sk = new SlackRemote({
-    data: extra.data ?? mkdtempSync(path.join(os.tmpdir(), 'sk-')), sessions: () => sessions, rooms: () => ROOMS, dweller: () => 'Ana', api,
+    data: extra.data ?? mkdtempSync(path.join(os.tmpdir(), 'sk-')), sessions: () => sessions, rooms: () => ROOMS, place: () => 'Studio', api,
     open: () => ({ send() {}, close() {} }),   // sin red: las pruebas llaman a recibir() y sobre()
     aRemoteControl: async ids => { toRC.push(ids); return { sessions: ids?.length ?? sessions.length, notices: [] }; },
     respond: (...a) => { answers.push(a); const s = sessions.find(x => x.id === a[0]); if (s) s.pending = undefined; },
@@ -115,7 +115,7 @@ describe('mando a distancia por Slack', () => {
     expect(txt).not.toContain('xoxb-1111');
     expect(txt).not.toContain('hunter2');
     expect(sent[0].p.blocks.filter((b: any) => b.type === 'section').every((b: any) => b.text.type === 'plain_text')).toBe(true);
-    expect(sent[0].p.text).toBe('❓ Ana · Arreglar el login');   // la notificación, sin el comando
+    expect(sent[0].p.text).toBe('❓ Studio · Arreglar el login');   // la notificación, sin el comando
     expect(values(sent[0].p.blocks)).toEqual(['ok:1', 'no:1', 'rc:a']);   // sin «siempre» desde el móvil
     await sk.receive(button('ok:1'));
     expect(answers).toEqual([['a', 'p1', 'si', undefined]]);

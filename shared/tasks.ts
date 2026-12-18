@@ -47,11 +47,20 @@ export function worktreeTask(w: { path: string; branch?: string }): string | und
   return slugKeyOf(name) ?? textKey(name.replace(/^shelter-/, '')) ?? (w.branch ? branchTask(w.branch) : undefined);
 }
 
+const sessionWorktree = (s: { worktree?: string; cwd: string }) => s.worktree ?? (/\/\.claude\/worktrees\/[^/]+\/?$/.test(s.cwd) ? s.cwd : undefined);
+
 /** The task of a conversation: its worktree's, when it runs in one (a main copy's folder name is never a key) */
 export const sessionTask = (s: { worktree?: string; cwd: string }) => {
-  const w = s.worktree ?? (/\/\.claude\/worktrees\/[^/]+\/?$/.test(s.cwd) ? s.cwd : undefined);
+  const w = sessionWorktree(s);
   return w ? worktreeTask({ path: w }) : undefined;
 };
+
+/** A conversation's place, the name it goes by outside the game (prompts, tools, remote control, notices): `Room` for
+ *  the main copy, `Room · KEY` for a task (its worktree's name when it has no key). Never a dweller's name */
+export function placeLabel(room: string, s?: { worktree?: string; cwd: string }): string {
+  const w = s && sessionWorktree(s);
+  return w ? `${room} · ${worktreeTask({ path: w }) ?? w.replace(/\/+$/, '').split('/').pop()}` : room;
+}
 
 /** Whether a worktree works a task: by its name or by its branch (exact keys, never a substring: ABC-1 isn't ABC-12) */
 export function worktreeHasTask(w: { path: string; branch?: string }, key: string): boolean {

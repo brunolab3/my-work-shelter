@@ -9,6 +9,7 @@ import { sessionOwner } from './copies';
 import { firstMapNow } from '../ui-core/focus';
 import { noticeChanges, dockBadge } from './pendingNotices';
 import { t, tIs } from '@shared/language';
+import { placeLabel } from '@shared/tasks';
 import type { SessionSummary } from '@shared/protocol';
 
 interface WindowSystem { notify?: (id: string, title: string, body: string) => Promise<boolean>; removeNotice?: (id: string) => Promise<void>; onNoticeClick?: (f: (id: string) => void) => void; setBadge?: (text: string) => Promise<void> }
@@ -16,7 +17,7 @@ interface WindowSystem { notify?: (id: string, title: string, body: string) => P
 function texts(s: SessionSummary) {
   const p = s.pending!, j = juego.get(), hid = sessionOwner(s, j.copies);
   const h = [...j.dwellers, ...j.copies].find(x => x.id === hid);
-  const title = h ? t('windows.dwellerWaitsForYou', { name: h.name, room: h.nameRoom }) : t('windows.someoneWaitsForYou');
+  const title = h ? t('windows.placeWaitsForYou', { place: placeLabel(h.nameRoom, s) }) : t('windows.someoneWaitsForYou');
   const body = p.type === 'question' && p.questions?.[0] ? p.questions[0].question : tIs(p.title);
   return { title, body: (p.ofHelper ? t('windows.aHelperNameAsks', { name: p.ofHelper }) : '') + body };
 }
