@@ -2,7 +2,8 @@
 // your PRs (git.prsBoard stubbed, as in qa-preflight) in several columns, two of one task, one of them with an outsized
 // diff (+additions −deletions on every card, ⚠ and its rule in the tooltip on that one); C switches to one line per PR
 // with its ref, a title cut with an ellipsis, the diff's size, CI, the conflicts mark and the ledger counts, the task block and column
-// headers kept; more PRs fit; the choice survives closing and reopening the board; C again goes back.
+// headers kept; more PRs fit; the choice survives closing and reopening the board; C again goes back. A task's board
+// (`task`) shows only its PRs, another task's blocker as a line on its card, and an empty line with none.
 // Needs the built client (npx vite build). Usage: node scripts/qa-deploy-board.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -47,7 +48,7 @@ try {
     const ledger = unresolved => ({ unresolved, outdated: 0 });
     const pr = (repo, number, branch, x = {}) => ({ number, title: `PR ${number}: ${'a rather long title that will not fit on one line of the column '.repeat(2)}`, url: `https://github.com/${repo}/pull/${number}`, repo, branch, state: 'open', updated: number, base: 'main', ...x });
     const prs = [
-      pr('acme/api', 1, 'QA-1-a', { checks: 'SUCCESS', review: 'REVIEW_REQUIRED', conflicts: false, additions: 120, deletions: 30, changedFiles: 4 }),
+      pr('acme/api', 1, 'QA-1-a', { checks: 'SUCCESS', review: 'REVIEW_REQUIRED', conflicts: false, additions: 120, deletions: 30, changedFiles: 4, dependencies: ['acme/api#3'] }),
       pr('acme/web', 2, 'QA-1-b', { checks: 'FAILURE', review: 'REVIEW_REQUIRED', conflicts: true, ledger: ledger(2), additions: 2400, deletions: 300, changedFiles: 61 }),
       pr('acme/api', 3, 'QA-2-x', { checks: 'PENDING', review: 'CHANGES_REQUESTED', ledger: ledger(1) }),
       pr('acme/api', 4, 'QA-3-y', { state: 'draft' }),
@@ -67,9 +68,13 @@ try {
   check(/^\+120 −30 · 4 (files|fich\.)$/.test(s1.text) && !s1.big, `api#1 shows its size, muted (${s1.text})`);
   check(/^⚠ \+2\.4k −300 · 61 (files|fich\.)$/.test(s2.text) && s2.big && /Out-of-proportion|desproporcionado/.test(s2.card), `web#2, far above its task's other PR, is flagged and its card says why (${s2.text})`);
   check(!(await size('https://github.com/acme/api/pull/4')).text, 'no size when GitHub did not give one');
-  await (await pg.$('.task-block.several')).screenshot({ path: path.join(dir, 'deploy-size.png'), animations: 'disabled' });
+  // below the fold, inside the board's own scroll: scrolled there by hand and clipped (the element's own screenshot waits
+  // for a stillness the scene behind never gives)
+  const block = await pg.$('.task-block.several'); await block.evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await pg.screenshot({ path: path.join(dir, 'deploy-size.png'), clip: await block.boundingBox(), animations: 'disabled', timeout: 120000 });
+  await pg.$eval('.kanban', e => { e.scrollTop = 0; });
   const h0 = await height();
-  await pg.waitForTimeout(400); await pg.screenshot({ path: path.join(dir, 'deploy-normal.png'), animations: 'disabled' });
+  await pg.waitForTimeout(400); await pg.screenshot({ path: path.join(dir, 'deploy-normal.png'), animations: 'disabled', timeout: 120000 });
 
   await pg.keyboard.press('KeyC');
   check(await until(async () => (await pg.$$('.card-pr-compact')).length === 15), 'C: every PR in compact view');
@@ -86,12 +91,23 @@ try {
   const h1 = await height();
   check(h1 < h0 * 0.3, `more PRs fit (height ${h0} → ${h1} px)`);
   check(await pg.evaluate(() => document.body.textContent.includes('normal view') || document.body.textContent.includes('vista normal')), 'the legend offers going back');
-  await pg.waitForTimeout(400); await pg.screenshot({ path: path.join(dir, 'deploy-compact.png'), animations: 'disabled' });
+  await pg.waitForTimeout(400); await pg.screenshot({ path: path.join(dir, 'deploy-compact.png'), animations: 'disabled', timeout: 120000 });
 
   await close(); await pg.waitForTimeout(300); await open();
   check(await until(async () => (await pg.$$('.card-pr-compact')).length === 15), 'reopened, the board remembers the compact view');
   await pg.keyboard.press('KeyC');
   check(await until(async () => (await pg.$$('.card-pr-compact')).length === 0 && (await pg.$$('.card-pr')).length === 15), 'C again: back to the normal view');
+  // a task's board: only its own PRs (both repos); another task's PR that blocks one shows only as a line on that card
+  await close(); await pg.waitForTimeout(300);
+  await pg.evaluate(r => window.__game.set({ panel: 'room', panelData: { roomId: r, view: 'deployment', task: 'QA-1' } }), id);
+  check(await until(async () => (await pg.$$('.card-pr')).length === 2), 'QA-1\'s board: its 2 PRs only');
+  check(await pg.$$eval('.card-pr', l => l.every(e => /QA-1/.test(e.querySelector('.mark-task').title))), 'none from another task');
+  check(/api#3/.test(await pg.$eval('[data-pr="https://github.com/acme/api/pull/1"]', e => e.textContent)) && !(await pg.$('[data-pr="https://github.com/acme/api/pull/3"]')), 'api#1 says it waits for api#3, which has no card');
+  check(await pg.evaluate(() => /QA-1/.test(document.querySelector('.console-label')?.textContent)), 'its title names the task');
+  await pg.waitForTimeout(400); await pg.screenshot({ path: path.join(dir, 'deploy-task.png'), animations: 'disabled', timeout: 120000 });
+  await close(); await pg.waitForTimeout(300);
+  await pg.evaluate(r => window.__game.set({ panel: 'room', panelData: { roomId: r, view: 'deployment', task: 'QA-99' } }), id);
+  check(await until(async () => (await pg.$$('.card-pr')).length === 0 && await pg.evaluate(() => /no PRs yet|aún no tiene PR/.test(document.body.textContent))), 'a task with no PRs: its empty line');
   check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
 } catch (e) { console.log('FAIL ' + e.message); failures++; console.log(output.slice(-2000)); }
 finally { await b.close(); server.kill(); }

@@ -16,7 +16,7 @@ import { openPreflight, PRSize } from './Preflight';
 import { taskColor, pRTask } from '@shared/tasks';
 import { knowTasks, useColorsTasks, verificationMark } from './tasks';
 import { ledgerPending, type ReviewLedger } from '@shared/reviewCount';
-import { DEPLOYMENT_COLUMNS, blockersBetween, deploymentColumn, taskLinks, deployWaves, promptDeployment, refPR, outsized, sizeText, sizeTitle, type Blocker, type BlockerManual, type TaskOrder } from '@shared/deploy';
+import { DEPLOYMENT_COLUMNS, blockersBetween, deploymentColumn, taskLinks, deployWaves, promptDeployment, taskPRs, refPR, outsized, sizeText, sizeTitle, type Blocker, type BlockerManual, type TaskOrder } from '@shared/deploy';
 
 const REASON: Record<Blocker['reason'], string> = { stack: 'apilado', text: 'lo dice el PR', plan: 'el plan de la tarea', manual: 'marcado aquí' };
 type DataGH = { prs: PRBoard[]; demo?: boolean; error?: string };
@@ -53,7 +53,8 @@ const blocks = (list: PRBoard[]) => list.reduce<{ task: string; prs: PRBoard[] }
   return out;
 }, []);
 
-export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: () => void }) {
+// with `task`, that task's board: only its own PRs (a blocker from another task shows only as a line on its card)
+export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBack: () => void; task?: string }) {
   const room = live.use(e => e.state?.rooms?.find((s: any) => s.id === roomId));
   const dweller = live.use(e => (e.state?.dwellers ?? []).find((h: any) => h.roomId === roomId));
   live.use(e => e.verifications);   // the merged cards' 🔭 mark follows the verification
@@ -77,14 +78,21 @@ export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: ()
   };
   useEffect(() => { load(); }, []);
 
-  const prs = useMemo(() => gh?.prs ?? [], [gh]);
+  const all = useMemo(() => gh?.prs ?? [], [gh]);
+  const prs = useMemo(() => task ? taskPRs(all, task) : all, [all, task]);
   useColorsTasks();
   useEffect(() => knowTasks(prs.map(pRTask)), [prs]);
-  const blockers = useMemo(() => blockersBetween(prs, manual, orden), [prs, manual, orden]);
+  // blockers and waves over the whole board, so a task's PR still waits for another task's; then only its own
+  const allBlockers = useMemo(() => blockersBetween(all, manual, orden), [all, manual, orden]);
+  const blockers = useMemo(() => task ? allBlockers.filter(b => prs.some(p => p.url === b.from || p.url === b.by)) : allBlockers, [allBlockers, prs, task]);
   const links = useMemo(() => taskLinks(prs, blockers), [prs, blockers]);
-  const { waves, cycle } = useMemo(() => deployWaves(prs, blockers), [prs, blockers]);
+  const { waves, cycle } = useMemo(() => {
+    const w = deployWaves(all, allBlockers); if (!task) return w;
+    const mine = (l: PRBoard[]) => l.filter(p => prs.includes(p));
+    return { waves: w.waves.map(mine).filter(l => l.length), cycle: mine(w.cycle) };
+  }, [all, allBlockers, prs, task]);
   const wave = useMemo(() => new Map(waves.flatMap((o, k) => o.map(p => [p.url, k + 1] as const))), [waves]);
-  const byUrl = useMemo(() => new Map(prs.map(p => [p.url, p])), [prs]);
+  const byUrl = useMemo(() => new Map(all.map(p => [p.url, p])), [all]);
   const columns = DEPLOYMENT_COLUMNS.filter(c => showMerged || c.id !== 'merged')
     .map(c => ({ ...c, prs: byTask(prs.filter(p => deploymentColumn(p) === c.id).sort((a, b) => (wave.get(a.url) ?? 99) - (wave.get(b.url) ?? 99) || b.updated - a.updated)) }));
   const sel: PRBoard | undefined = columns[col]?.prs[Math.min(i, (columns[col]?.prs.length ?? 1) - 1)];
@@ -124,7 +132,7 @@ export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: ()
     else if (e.code === 'KeyC' && !e.metaKey && !e.ctrlKey) toggleCompact();
     else if (e.code === 'KeyH') { setShowMerged(x => !x); setCol(0); setI(0); SFX.toggle(); }
     else if (e.code === 'KeyR') { load(); SFX.click(); }
-    else if (e.code === 'KeyP') askPlan();
+    else if (e.code === 'KeyP' && !task) askPlan();
     else if (e.code === 'KeyF' && sel) preflight(pRTask(sel), selCard());
   }, [columns, col, i, sel, marking, manual, prs, blockers, dweller]);
 
@@ -155,11 +163,12 @@ export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: ()
   const relation = (u: string) => !sel || u === sel.url ? '' : blockers.some(b => b.from === sel.url && b.by === u) ? ' blocks-sel' : blockers.some(b => b.by === sel.url && b.from === u) ? ' wait-sel' : '';
   const inSel = (b: Blocker) => !!sel && (b.from === sel.url || b.by === sel.url);
   return (
-    <Device label={`${(room?.name ?? t('panels.logistics')).toUpperCase()} · ${t('world.deploymentPlan')}${gh?.demo ? ' · DEMO' : ''}`} width={110} height onClose={goBack}>
+    <Device label={`${task ? t('panels.taskBoardTitle', { task }) : `${(room?.name ?? t('panels.logistics')).toUpperCase()} · ${t('world.deploymentPlan')}`}${gh?.demo ? ' · DEMO' : ''}`} width={110} height onClose={goBack}>
       {notice && <p className="notice-console" onClick={() => setNotice('')}>{notice}</p>}
       {gh?.error && <p className="dim">{gh.error}</p>}
       {!gh && <p className="dim">{t('panels.readingYourGithubPullRequests')}</p>}
       {gh && reading && <p className="dim">{t('panels.syncingWithGithub')}</p>}
+      {task && gh && !reading && !prs.length && <p className="dim">{t('panels.taskHasNoPRs')}</p>}
       {marking && <p className="voice">{t('panels.whichPrDoes')} <b>{short(byUrl.get(marking)!)}</b>? {t('panels.waitForPickItAnd')}</p>}
       <div ref={canvas} className={'kanban kanban-expand' + (compact ? ' compact' : '')} style={{ gridTemplateColumns: `repeat(${Math.max(1, columns.length)}, 1fr)` }}>
         <svg className="arrows-expand" aria-hidden>
@@ -220,9 +229,9 @@ export function DeploymentBoard({ roomId, goBack }: { roomId: string; goBack: ()
       <div className="button-bar">
         <button className="button-workshop" onClick={toggleCompact}>{compact ? t('panels.normalView') : t('panels.compactView')}</button>
         {sel && <button className="button-workshop" onClick={e => preflight(pRTask(sel), e.currentTarget)} title={t('preflight.actionHint')}>{t('preflight.keyF', { key: pRTask(sel) })}</button>}
-        <button className="button-workshop" onClick={askPlan} title={t('panels.handsTheBoardToWho', { who: dweller?.name ?? t('panels.theRoomSDweller') })}>{dweller ? t('panels.pAskNameForThe', { name: dweller.name }) : t('panels.pAskForTheDeployment')}</button>
+        {!task && <button className="button-workshop" onClick={askPlan} title={t('panels.handsTheBoardToWho', { who: dweller?.name ?? t('panels.theRoomSDweller') })}>{dweller ? t('panels.pAskNameForThe', { name: dweller.name }) : t('panels.pAskForTheDeployment')}</button>}
       </div>
-      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.pr')} <kbd>Enter</kbd>{marking ? t('panels.waitsForThisOne') : t('panels.openThePr')} <kbd>B</kbd>{t('panels.markWhichOneItWaits')} <kbd>X</kbd>{t('panels.removeTheMarked')} <kbd>C</kbd>{compact ? t('panels.normalView') : t('panels.compactView')} <kbd>H</kbd>{showMerged ? t('panels.hideMerged') : t('panels.showMerged')} <kbd>P</kbd>{t('panels.deploymentPlan')} <kbd>F</kbd>{t('preflight.title')} <kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{marking ? t('panels.cancel') : t('menu.back')}</Keys>
+      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.pr')} <kbd>Enter</kbd>{marking ? t('panels.waitsForThisOne') : t('panels.openThePr')} <kbd>B</kbd>{t('panels.markWhichOneItWaits')} <kbd>X</kbd>{t('panels.removeTheMarked')} <kbd>C</kbd>{compact ? t('panels.normalView') : t('panels.compactView')} <kbd>H</kbd>{showMerged ? t('panels.hideMerged') : t('panels.showMerged')} {!task && <><kbd>P</kbd>{t('panels.deploymentPlan')} </>}<kbd>F</kbd>{t('preflight.title')} <kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{marking ? t('panels.cancel') : t('menu.back')}</Keys>
     </Device>
   );
 }

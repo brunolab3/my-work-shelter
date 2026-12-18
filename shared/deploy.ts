@@ -64,6 +64,8 @@ export const refPR = (p: Pick<PRBoard, 'repo' | 'number'>) => `${p.repo}#${p.num
 /** La clave de Jira de un PR (rama, luego título), sin el PR-<número> de reserva: ese no junta repos distintos */
 export const pRKey = (p: Pick<PRBoard, 'branch' | 'title'>) => branchTask(p.branch) ?? textKey(p.title);
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** A task's board: only its own PRs, in every repo (other tasks' PRs stay out, even the ones that block it) */
+export const taskPRs = (prs: PRBoard[], task: string) => prs.filter(p => pRTask(p) === task);
 
 /** Todos los bloqueos entre los PR del tablero (los que apuntan a PR que no están en él no cuentan), sin repetir */
 export function blockersBetween(prs: PRBoard[], manual: BlockerManual[] = [], orden: TaskOrder[] = []): Blocker[] {

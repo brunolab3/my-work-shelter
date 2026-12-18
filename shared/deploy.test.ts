@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockersBetween, outsized, sizeText, SIZE_LIMIT, deploymentColumn, dependenciesInText, taskLinks, deployWaves, promptDeployment } from './deploy';
+import { blockersBetween, outsized, sizeText, SIZE_LIMIT, deploymentColumn, dependenciesInText, taskLinks, deployWaves, promptDeployment, taskPRs } from './deploy';
 import type { PRBoard } from './board';
 
 const pr = (number: number, extra: Partial<PRBoard> = {}): PRBoard =>
@@ -113,5 +113,18 @@ describe('size of a PR', () => {
     expect(sizeText({ additions: 120, deletions: 30, changedFiles: 4 })).toBe('+120 −30');
     expect(sizeText({ additions: 4210, deletions: 18730, changedFiles: 96 }, true)).toMatch(/^\+4\.2k −19k · 96 /);
     expect(sizeText({})).toBe('');
+  });
+});
+
+describe('taskPRs', () => {
+  it('only the task\'s own PRs, in every repo: none from other tasks, not even the ones that block it', () => {
+    const a1 = pr(1, { branch: 'feature/ABC-1-api' });
+    const a2 = pr(2, { branch: 'feature/ABC-1-web', repo: 'o/web', url: 'https://github.com/o/web/pull/2' });
+    const b3 = pr(3, { branch: 'feature/ABC-2-base' });
+    const a4 = pr(4, { branch: 'feature/ABC-1-more', dependencies: ['o/r#3'] });
+    const all = [a1, a2, b3, a4];
+    expect(blockersBetween(all).some(b => b.from === a4.url && b.by === b3.url)).toBe(true);
+    expect(taskPRs(all, 'ABC-1')).toEqual([a1, a2, a4]);
+    expect(taskPRs(all, 'ABC-9')).toEqual([]);
   });
 });

@@ -285,6 +285,8 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.pullRequests': { es: 'Pull requests', en: 'Pull requests' },
   'windows.thePullRequests': { es: 'los pull requests', en: 'the pull requests' },
   'windows.prsOpenBeside': { es: 'Tus pull requests y los que esperan tu revisión, en una página al lado', en: 'Your pull requests and those awaiting your review, in a side page' },
+  'windows.taskPRsBoard': { es: 'Tablero de PR', en: 'PRs board' },
+  'windows.taskPRsBoardHint': { es: 'El tablero de despliegue con solo los PR de esta tarea: columnas, olas, bloqueos, CI, revisiones y pre-flight', en: 'The deployment board with only this task\'s PRs: columns, waves, blockers, CI, reviews and pre-flight' },
   'windows.taskPRsHint': { es: 'Los pull requests de la tarea de esta copia en el repo de la sala (abiertos/todos)', en: 'The pull requests of this copy\'s task in the room\'s repo (open/all)' },
   'windows.taskPRsOutsized': { es: '{n} con un diff desproporcionado (¿base o rama equivocada?): ábrelos para ver cuál', en: '{n} with an out-of-proportion diff (wrong base or head?): open the list to see which' },
   'windows.prState.open': { es: 'abierto', en: 'open' },

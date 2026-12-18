@@ -21,7 +21,7 @@ import { PanelBodyshop, MiniPortrait } from './FittingRoom';
 import { lookOf, lookSummary } from '@shared/appearance';
 import { goA } from './Panels';
 import { idCopy } from './copies';
-import { claimVisitors } from './Dialog';
+import { claimVisitors, restoreIntercom } from './Dialog';
 import { openGit } from './git/window';
 import type { InfoRepo } from '@shared/protocol';
 
@@ -325,6 +325,8 @@ function RoomPanel() {
   const [plans, setPlans] = useState(false);
   const [assignment, setAssignment] = useState(() => juego.get().panelData?.view === 'assignment');   // desde el buscador: directo al tablero
   const [deployment, setDeployment] = useState(() => juego.get().panelData?.view === 'deployment');
+  // a task's board, from the intercom's ⑂ list: Esc closes it and brings that intercom back
+  const [{ task, back }] = useState<{ task?: string; back?: string }>(() => juego.get().panelData ?? {});
   const [organize, setOrganize] = useState(() => juego.get().panelData?.view === 'organize');
   // abierto directamente en un tablero (la pantalla de la pared, ⌘K): al cerrarlo se vuelve al refugio, no al menú de la sala
   const [direct] = useState(() => !!juego.get().panelData?.view);
@@ -335,7 +337,7 @@ function RoomPanel() {
   // la sala de coordinación (la carpeta con todos los repos) revisa las tareas y planifica su reparto por salas
   if (assignment) return <JiraBoard coordination={roomId} goBack={exit(setAssignment)} />;
   // y el despliegue: tus PR por estado, sus bloqueos y el orden en que pueden ir
-  if (deployment) return <DeploymentBoard roomId={roomId} goBack={exit(setDeployment)} />;
+  if (deployment) return <DeploymentBoard roomId={roomId} task={task} goBack={back ? () => { restoreIntercom(back); closePanel(); } : exit(setDeployment)} />;
   // un worktree y una conversación por cada tarea con PR abiertos en el repo de la sala
   if (organize) return <OrganizeRooms roomId={roomId} goBack={exit(setOrganize)} />;
   return <RoomMenu roomId={roomId} room={room} onLink={() => setLink(true)} onPlans={() => setPlans(true)} onDistribute={() => setAssignment(true)} onDeploy={() => setDeployment(true)} onOrganize={() => setOrganize(true)} />;

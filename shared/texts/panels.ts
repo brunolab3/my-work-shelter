@@ -711,6 +711,8 @@ export const PANELS: Record<string, LocalizedText> = {
   'panels.whichPrDoes': { es: '¿A qué PR espera', en: 'Which PR does' },
   'panels.waitForPickItAnd': { es: 'Elígelo y pulsa Enter (otra vez sobre uno ya marcado, lo quita). Esc cancela.', en: 'wait for? Pick it and press Enter (again on one already marked, it removes it). Esc cancels.' },
   'panels.deploymentWaveGoesAfterThe': { es: 'Ola de despliegue: va después de las anteriores', en: 'Deployment wave: goes after the previous ones' },
+  'panels.taskBoardTitle': { es: 'PR DE {task}', en: '{task} PRS' },
+  'panels.taskHasNoPRs': { es: 'Esta tarea aún no tiene PR.', en: 'This task has no PRs yet.' },
   'panels.waveN': { es: 'ola {n}', en: 'wave {n}' },
   'panels.prSizeFiles': { es: '{n} fich.', en: '{n} files' },
   'panels.prSizeTitle': { es: 'Diff del PR contra su base: {lines} líneas cambiadas en {files} ficheros. Se marca ⚠ si pasa de {limit} líneas, o de {floor} y {ratio} veces la mediana de los otros PR de su tarea (una base o rama equivocada trae commits que no son suyos).', en: 'The PR\'s diff against its base: {lines} changed lines in {files} files. Flagged ⚠ above {limit} lines, or above {floor} and {ratio} times the median of its task\'s other PRs (a wrong base or head brings in commits that aren\'t its own).' },

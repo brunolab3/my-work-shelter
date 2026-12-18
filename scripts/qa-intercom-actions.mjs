@@ -4,7 +4,8 @@
 // conversation in a short window when there's no room below for a few rows; never outside the intercom, and with ten
 // scheduled ones (⏳, 📦, next window, to other rooms) every row's buttons reachable; the room's dweller's ⏰ list grouped
 // by hologram. Task pages: an unlinked plan in the worktree's tmp/plans is listed, compares and logs are not, and the
-// hologram with no conversation open lists it too, with the answers its conversations share. Screenshots of each.
+// hologram with no conversation open lists it too, with the answers its conversations share. The ⑂ list's board row opens
+// the task's deployment board, and Esc there comes back to the intercom. Screenshots of each.
 // Needs the built client (npx vite build). Usage: node scripts/qa-intercom-actions.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -162,5 +163,15 @@ try {
   await sleep(300);
   const answers = await pg.evaluate(() => JSON.parse(localStorage.getItem('shelter.pageAnswers') || '{}'));
   check(Object.keys(answers['task:QA-7'] ?? {}).some(k => k.endsWith('unlinked-plan.md')), 'validated from the hologram: kept as the task\'s answer');
+  // the ⑂ list's first row opens the task's board (only its PRs); Esc there brings this intercom back
+  await pg.click('.prs-copia > .console-x'); await sleep(400);
+  check(await pg.$eval('.pages-list li:first-child', li => li.classList.contains('prs-board')), 'the PRs list starts with its board row');
+  await pg.click('.pages-list .prs-board .page-name');
+  check(await pg.waitForFunction(() => document.querySelectorAll('.card-pr').length === 3, null, { timeout: 15000 }).then(() => true, () => false), 'the task\'s board, with its 3 PRs');
+  check(await pg.evaluate(() => { const d = window.__game.get().panelData; return d?.view === 'deployment' && d?.task === 'QA-7'; }), 'opened as QA-7\'s board');
+  await pg.screenshot({ path: `${dir}/13-tablero-tarea.png`, timeout: 120000 });
+  await pg.keyboard.press('Escape'); await sleep(800);
+  const after = await pg.evaluate(() => ({ panel: window.__game.get().panel, talking: window.__game.get().talkingWith }));
+  check(!after.panel && after.talking === holo.id, 'Esc: the board closes and the intercom comes back: ' + JSON.stringify(after));
 } finally { await b.close(); server.kill(); }
 process.exit(failures ? 1 : 0);
