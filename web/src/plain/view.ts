@@ -8,23 +8,26 @@ import { SECTIONS, type Section } from './model';
 /** A room's tab: a panel, or `room` (its board, sections.tsx) */
 export type RoomPanel = PanelId | 'room';
 export interface RoomView { task?: string; panel: RoomPanel }
-export interface PlainView { section: Section; sectionRoom: Partial<Record<Section, string>>; rooms: Record<string, Partial<RoomView>>; switcher: boolean }
+// rail: the conversation's right rail is folded (Conversation.tsx)
+export interface PlainView { section: Section; sectionRoom: Partial<Record<Section, string>>; rooms: Record<string, Partial<RoomView>>; switcher: boolean; railFolded?: boolean }
 
 const KEY = 'shelter.plain.view';
 function saved(): PlainView {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (v && v.rooms && typeof v.rooms === 'object') return { section: SECTIONS.includes(v.section) ? v.section : 'board', sectionRoom: v.sectionRoom ?? {}, rooms: v.rooms, switcher: false };
+    if (v && v.rooms && typeof v.rooms === 'object') return { section: SECTIONS.includes(v.section) ? v.section : 'board', sectionRoom: v.sectionRoom ?? {}, rooms: v.rooms, switcher: false, railFolded: !!v.railFolded };
   } catch {}
   return { section: 'board', sectionRoom: {}, rooms: {}, switcher: false };
 }
 export const view = new Store<PlainView>(saved());
-view.subscribe(() => { const { section, sectionRoom, rooms } = view.get(); try { localStorage.setItem(KEY, JSON.stringify({ section, sectionRoom, rooms })); } catch {} });
+view.subscribe(() => { const { section, sectionRoom, rooms, railFolded } = view.get(); try { localStorage.setItem(KEY, JSON.stringify({ section, sectionRoom, rooms, railFolded })); } catch {} });
 
-/** A room's own view; none yet, or a panel no longer known (an older saved view), opens on `first` */
-export const roomView = (v: PlainView, roomId: string, first: RoomPanel = 'intercom'): RoomView => {
+/** A room's own view; none yet, or a panel no longer known (an older saved view), opens on `first`. A task's PRs are
+ *  only a task's: in its main copy the room shows its conversation */
+export const roomView = (v: PlainView, roomId: string, first: RoomPanel = 'conversation'): RoomView => {
   const r = v.rooms[roomId], panel = r?.panel;
-  return { ...r, panel: panel && (panel === 'room' || PANELS.includes(panel)) ? panel : first };
+  const known = panel && (panel === 'room' || PANELS.includes(panel)) ? panel : first;
+  return { ...r, panel: known === 'taskprs' && !r?.task ? 'conversation' : known };
 };
 export const currentRoom = (v: PlainView) => v.sectionRoom[v.section];
 export const showSection = (section: Section) => view.set({ section, switcher: false });
@@ -37,3 +40,4 @@ export function showPanel(panel: RoomPanel) {
   view.set(v => { const id = currentRoom(v); return id ? { rooms: { ...v.rooms, [id]: { ...v.rooms[id], panel } } } : {}; });
 }
 export const openSwitcher = (open: boolean) => view.set({ switcher: open });
+export const foldRail = (folded: boolean) => view.set({ railFolded: folded });

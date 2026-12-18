@@ -99,6 +99,33 @@ export function minimizeIntercom() {
   if (!juego.get().talkingWith) return;
   SFX.close(); juego.set({ talkingWith: null, workIn: null }); window.dispatchEvent(new CustomEvent('shelter:dialog-end'));
 }
+/** Talking to a dweller: their intercom, with a tab for each of their jobs (the most urgent in front), brought to the
+ *  front; the game's window (Dialog.tsx) and the plain client's room open it alike */
+export function ensureIntercom(hid: string, maximized = false) {
+  let v = win(hid);
+  if (!v) {
+    const sess = liveSessions(hid).sort((a, b) => a.created - b.created);
+    const tabs: TabCom[] = sess.length ? sess.map(s => ({ id: newId(), view: { type: 'session', sessionId: s.id } })) : [{ id: newId(), view: { type: juego.get().workIn ? 'new' : 'menu' } }];
+    const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
+    v = { dwellerId: hid, tabs, active: tabs[first ? sess.indexOf(first) : 0].id, maximized: maximized, z: nextZ(), known: sess.map(s => s.id) };
+    intercoms.set(e => ({ list: [...e.list, v!] }));
+    // una copia holográfica sin conversación abierta retoma por defecto la última de su worktree (si sigue en el menú)
+    if (!sess.length && !juego.get().workIn) resumeLastOfCopy(hid, tabs[0].id);
+    if (!sess.length) return;
+  } else update(hid, { z: nextZ() });
+  // «trabajar dentro de la copia» (worktree) llega con el worktree elegido: pestaña de trabajo nuevo
+  if (juego.get().workIn) newTab(hid, { type: 'new' });
+}
+function resumeLastOfCopy(hid: string, pid: string) {
+  const c = interlocutor(hid);
+  if (!c?.copy) return;
+  client.ask<HistoryElement[]>({ t: 'history', roomId: c.room, cwd: c.copy.path }).then(list => {
+    const last = list.filter(x => !x.outside).sort((a, b) => b.modified - a.modified)[0];
+    if (!last) return;
+    const p = win(hid)?.tabs.find(x => x.id === pid);
+    if (p?.view.type === 'menu') setTab(hid, pid, { view: { type: 'new', resume: last } });
+  }).catch(() => {});
+}
 // Esc arriba del todo: con trabajos (o algo escrito), minimizar; sin ellos no queda nada que guardar y se cierra
 export function exit(hid: string) {
   const v = win(hid);

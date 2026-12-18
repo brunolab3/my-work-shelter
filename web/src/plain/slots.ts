@@ -4,7 +4,7 @@
 import type { ComponentType } from 'react';
 import { Store } from '../ui/store';
 
-export const PANELS = ['intercom', 'git', 'prs', 'review', 'terminals', 'browsers', 'files', 'worklog'] as const;
+export const PANELS = ['conversation', 'taskprs', 'git', 'prs', 'review', 'terminals', 'browsers', 'files', 'worklog'] as const;
 export type PanelId = typeof PANELS[number];
 /** What a panel receives: the room in front and, when one is picked, its task's worktree */
 export interface PanelProps { roomId: string; task?: { key: string; branch: string; path: string } }

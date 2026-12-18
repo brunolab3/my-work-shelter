@@ -17,18 +17,18 @@
 //   rama y sus cambios, y las conversaciones de dentro del worktree (copies.ts). Si un trabajo del habitante se muda a
 //   un worktree, su pestaña pasa a la ventana de la copia, y si se estaba viendo, se sigue con la copia.
 import { useEffect, useRef } from 'react';
-import type { SessionSummary, HistoryElement } from '@shared/protocol';
+import type { SessionSummary } from '@shared/protocol';
 import { flagOf } from '@shared/flagged';
 import { t, tIs } from '@shared/language';
 import { juego, type DwellerSummary } from './gameState';
-import { live, client } from '../net/client';
+import { live } from '../net/client';
 import { keyboard } from '../ui-core/keyboard';
-import { nextZ, windowShortcut, WindowButtons, Tabs, Confirmation, nthTab, nextTab } from './windows';
+import { windowShortcut, WindowButtons, Tabs, Confirmation, nthTab, nextTab } from './windows';
 import { interlocutor, copyCaption } from './copies';
 import { takeASurface, toClaudeApp } from './surface';
 import { makeRoomForIntercom } from './Browsers';
-import { withText, type TabCom, type WindowCom } from './intercomSync';
-import { intercoms, newId, liveSessions, inRunning, urgency, sessionOf, win, update, setTab, newTab, activate, minimizeIntercom, toggleMaximize, askClose, closeAlready, takeTab, tabItem, useFlags, toggleFlag, tabConversation } from './intercom/state';
+import { withText, type WindowCom } from './intercomSync';
+import { intercoms, inRunning, urgency, sessionOf, win, update, newTab, ensureIntercom, activate, minimizeIntercom, toggleMaximize, askClose, closeAlready, takeTab, tabItem, useFlags, toggleFlag, tabConversation } from './intercom/state';
 import { WhoSelector } from './intercom/talkers';
 import { comList } from './intercom/ComTabs';
 import { StateChip } from './intercom/actions';
@@ -53,33 +53,7 @@ function openIntercom(hid: string) {
   shownWith = hid;
   if (win(hid)) update(hid, { maximized: maximized });
   if (!maximized) makeRoomForIntercom();
-  openIntercomWindow(hid, maximized);
-}
-// al hablar con un habitante: su ventana, con una pestaña por cada trabajo suyo (la más urgente delante)
-function openIntercomWindow(hid: string, maximized: boolean) {
-  let v = win(hid);
-  if (!v) {
-    const sess = liveSessions(hid).sort((a, b) => a.created - b.created);
-    const tabs: TabCom[] = sess.length ? sess.map(s => ({ id: newId(), view: { type: 'session', sessionId: s.id } })) : [{ id: newId(), view: { type: juego.get().workIn ? 'new' : 'menu' } }];
-    const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
-    v = { dwellerId: hid, tabs, active: tabs[first ? sess.indexOf(first) : 0].id, maximized: maximized, z: nextZ(), known: sess.map(s => s.id) };
-    intercoms.set(e => ({ list: [...e.list, v!] }));
-    // una copia holográfica sin conversación abierta retoma por defecto la última de su worktree (si sigue en el menú)
-    if (!sess.length && !juego.get().workIn) resumeLastOfCopy(hid, tabs[0].id);
-    if (!sess.length) return;
-  } else update(hid, { z: nextZ() });
-  // «trabajar dentro de la copia» (worktree) llega con el worktree elegido: pestaña de trabajo nuevo
-  if (juego.get().workIn) newTab(hid, { type: 'new' });
-}
-function resumeLastOfCopy(hid: string, pid: string) {
-  const c = interlocutor(hid);
-  if (!c?.copy) return;
-  client.ask<HistoryElement[]>({ t: 'history', roomId: c.room, cwd: c.copy.path }).then(list => {
-    const last = list.filter(x => !x.outside).sort((a, b) => b.modified - a.modified)[0];
-    if (!last) return;
-    const p = win(hid)?.tabs.find(x => x.id === pid);
-    if (p?.view.type === 'menu') setTab(hid, pid, { view: { type: 'new', resume: last } });
-  }).catch(() => {});
+  ensureIntercom(hid, maximized);
 }
 function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
   const sessions = live.use(e => e.sessions);

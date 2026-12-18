@@ -33,7 +33,7 @@ const useRooms = (): PlainRoom[] => {
   }, []);
   return useMemo(() => sidebar(state, repos, sessions, { scheduled, visitors, prs, title: taskTitle }), [state, repos, sessions, scheduled, visitors, prs, tasks, minute]);
 };
-// ⌘K is the switcher's, also from inside a terminal or the intercom (the game's finder catches it first and hands it over)
+// ⌘K is the switcher's, also from inside a terminal or the conversation (the game's finder catches it first and hands it over)
 takeCmdK(() => openSwitcher(!view.get().switcher));
 
 function Light({ urgency }: { urgency: Urgency }) {
@@ -104,8 +104,9 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
   if (!room) return <main className="plain-main"><div className="plain-empty">{t('plain.pickRoom')}</div>{PANELS.map(p => <Slot key={p} name={p} shown={false} />)}</main>;
   const Board = boardOf(room.type), first = firstPanel(room.type);
   const rv = roomView(v, room.id, first), task = room.tasks.find(x => x.id === rv.task);
-  const shown = rv.panel === 'room' && !Board ? first : rv.panel;
-  const tabs: RoomPanel[] = Board ? ['room', ...PANELS] : [...PANELS];
+  // a task's PRs are only a task's (its worktree may be gone)
+  const shown = rv.panel === 'room' && !Board ? first : rv.panel === 'taskprs' && !task ? 'conversation' : rv.panel;
+  const tabs = (Board ? ['room', ...PANELS] : [...PANELS] as RoomPanel[]).filter(p => p !== 'taskprs' || task) as RoomPanel[];
   const props: PanelProps = { roomId: room.id, task: task && { key: task.key, branch: task.branch, path: task.path } };
   return (
     <main className="plain-main">
@@ -188,7 +189,7 @@ export function Shell() {
   const latest = useRef(all); latest.current = all;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // not while typing or inside a game window (the game's own rule), nor a key a device or the intercom already took
+      // not while typing or inside a game window (the game's own rule), nor a key a device or a conversation's menu already took
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || writing(e) || (e.target as HTMLElement | null)?.tagName === 'SELECT' || view.get().switcher) return;
       const v = view.get(), id = currentRoom(v), here = id && hasSidebar(v.section) ? { task: roomView(v, id).task } : undefined;
       let to;

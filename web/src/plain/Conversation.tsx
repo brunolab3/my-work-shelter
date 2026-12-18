@@ -1,0 +1,167 @@
+// A room's or task's conversation, the plain client's main area: the intercom of the place in front (a task's
+// holographic copy, or the room's dweller; world.ts: useTalkerOf) docked in the page, in plain's own look. On top its
+// tabs (the open ones, «+» another), then the tab's body (ui/intercom/parts.tsx: the log, what is queued, a pending
+// permission, question or plan inline, the composer) and, on the right, a rail that folds: state, model and usage, and
+// the actions (pages, review page and Compare, the task's PRs, pre-flight, ⚑, scheduled). With no conversation open,
+// its start: a new one, the latest to resume (or the whole history) and the visitors. The same stores as the game's
+// window (ui/intercom/state.ts), so tabs and drafts are the same in both views; the place's talker is the one talked to
+// (`talkingWith`) while it shows. No portrait (the busts are 3D renders) and no window chrome. On a task, its «PRs» tab is
+// the deployment board with only that task's PRs (TaskPRs).
+import { useEffect, useState } from 'react';
+import type { HistoryElement, SessionSummary } from '@shared/protocol';
+import { t } from '@shared/language';
+import { worktreeTask } from '@shared/tasks';
+import { live, loadHistory } from '../net/client';
+import { juego, type DwellerSummary } from '../ui/gameState';
+import { interlocutor } from '../ui/copies';
+import { intercoms, ensureIntercom, activate, newTab, askClose, closeAlready, update, goView, tabItem, useFlags, inRunning, sessionOf, ago, withText, type WindowCom } from '../ui/intercom/state';
+import { tabInView, ModelUsage, IntercomActions, IntercomTab, resumeInTab } from '../ui/intercom/parts';
+import { StateChip } from '../ui/intercom/actions';
+import { DeploymentBoard } from '../ui/Deploy';
+import type { View, TabCom } from '../ui/intercomSync';
+import { isJumpKey } from './model';
+import { view, showPanel, foldRail } from './view';
+import { useTalkerOf } from './world';
+import { Stage } from './panels';
+import type { PanelProps } from './slots';
+import '../ui/styles.css';
+import './conversation.css';   // after the game's styles: the docked parts' look is plain's
+
+// Esc at the top of a tab leaves the page as it is (the window's would minimise it): only the composer lets go of the keys
+const letGo = () => (document.activeElement as HTMLElement | null)?.blur();
+
+export function Conversation({ roomId, task }: PanelProps) {
+  const { id: hid, dwellers } = useTalkerOf(roomId, task?.path);
+  if (!hid) return <div className="plain-convo-none plain-dim">{task ? t('plain.convo.noCopy') : t('plain.noTalkers')}</div>;
+  // keyed: a store's hook keeps its first selector until the store changes (ui/store.ts)
+  return <Place key={hid} hid={hid} dwellers={dwellers} onTask={!!task} />;
+}
+
+function Place({ hid, dwellers, onTask }: { hid: string; dwellers: DwellerSummary[]; onTask: boolean }) {
+  const h = juego.use(e => interlocutor(hid, e));
+  const v = intercoms.use(e => e.list.find(x => x.dwellerId === hid));
+  const talking = juego.use(e => e.talkingWith);
+  // its intercom exists while it shows (closing its last tab makes a fresh one) and is the one talked to
+  useEffect(() => {
+    if (!v) ensureIntercom(hid);
+    if (talking !== hid) juego.set({ talkingWith: hid });
+  }, [!!v, talking]);
+  useEffect(() => () => { if (juego.get().talkingWith === hid) juego.set({ talkingWith: null }); }, []);
+  if (!h || !v) return null;
+  return <Docked h={h} v={v} dwellers={dwellers} onTask={onTask} />;
+}
+
+function Docked({ h, v, dwellers, onTask }: { h: DwellerSummary; v: WindowCom; dwellers: DwellerSummary[]; onTask: boolean }) {
+  const sessions = live.use(e => e.sessions);
+  const connected = live.use(e => e.connected && e.claudeOk);
+  const flags = useFlags();
+  const folded = view.use(x => !!x.railFolded);
+  const { p, s, view: shown } = tabInView(v, sessions);
+  if (!p || !shown) return null;
+  const hid = h.id;
+  return (
+    <div className="plain-convo" data-intercom-frame data-testid="plain-convo">
+      <div className="plain-convo-main">
+        {dwellers.length > 1 && <div className="plain-convo-who" role="tablist">
+          {dwellers.map(x => <button key={x.id} role="tab" aria-selected={x.id === hid} className={'plain-chip' + (x.id === hid ? ' selected' : '')} onClick={() => juego.set({ talkingWith: x.id })}>
+            <i className={`plain-light ${x.state}`} />{x.name}</button>)}
+        </div>}
+        <ConvTabs h={h} v={v} />
+        {v.confirm && <Confirm hid={hid} v={v} />}
+        <div className="plain-convo-body" key={p.id}>
+          {shown.type === 'menu' && !p.sessionWait && connected ? <Start h={h} v={v} p={p} />
+            : <IntercomTab h={h} v={v} p={p} s={s} view={shown} onExit={letGo} frameKeys={isJumpKey} />}
+        </div>
+      </div>
+      <aside className={'plain-rail' + (folded ? ' folded' : '')} data-testid="plain-rail">
+        <button className="plain-rail-fold" title={t('plain.convo.rail')} aria-expanded={!folded} onClick={() => foldRail(!folded)}>{folded ? '‹' : '›'}</button>
+        {!folded && <Rail h={h} s={s} shown={shown} flags={flags} onTask={onTask} />}
+      </aside>
+    </div>
+  );
+}
+
+// the intercom's tabs as a plain strip: each with its state, ✎ written, ⚑ pending and ×; «+» another (its start)
+function ConvTabs({ h, v }: { h: DwellerSummary; v: WindowCom }) {
+  const sessions = live.use(e => e.sessions);
+  const flags = useFlags();
+  const items = v.tabs.map(x => tabItem(x, h, sessions, flags));
+  return (
+    <div className="plain-convo-tabs" role="tablist">
+      {items.map(x => <div key={x.id} role="tab" aria-selected={x.id === v.active} data-testid="plain-convo-tab" className={'plain-convo-tab' + (x.id === v.active ? ' selected' : '')}>
+        <button className="plain-convo-tab-name" title={x.title ?? x.name} onClick={() => activate(h.id, x.id)}>
+          <i className={`plain-light ${x.state ?? 'idle'}`} />{x.draft && <span className="plain-dim">✎</span>}{x.flagged && <span className="plain-mark flagged">⚑</span>}<span className="plain-convo-tab-text">{x.name}</span>
+        </button>
+        <button className="plain-convo-tab-x" title={t('plain.convo.closeTab')} aria-label={t('plain.convo.closeTab')} onClick={() => askClose(h.id, [x.id])}>×</button>
+      </div>)}
+      <button className="plain-convo-plus" data-testid="plain-convo-new" title={t('plain.convo.newTab')} onClick={() => newTab(h.id)}>+</button>
+    </div>
+  );
+}
+
+// closing a tab that works, waits or has something written asks first (askClose leaves `confirm`)
+function Confirm({ hid, v }: { hid: string; v: WindowCom }) {
+  const tabs = v.tabs.filter(x => v.confirm!.includes(x.id));
+  const running = tabs.map(sessionOf).some(inRunning), written = tabs.some(withText);
+  return (
+    <div className="plain-convo-confirm" role="alertdialog" data-testid="plain-convo-confirm">
+      <b>{tabs.length > 1 ? t('windows.closeTheTabs') : running ? t('windows.closeThisConversation') : t('windows.closeThisTab')}</b>
+      <span className="plain-dim">{[running && t('plain.convo.closeRunning'), written && t('plain.convo.closeWritten')].filter(Boolean).join(' ')}</span>
+      <button className="plain-chip" onClick={() => closeAlready(hid, v.confirm!)}>{t('plain.convo.close')}</button>
+      <button className="plain-chip" autoFocus onClick={() => update(hid, { confirm: undefined })}>{t('plain.convo.cancel')}</button>
+    </div>
+  );
+}
+
+// A tab with nothing open yet: a new conversation, the latest of this place to resume (its whole history in the game's
+// archive view) and, in a room's main copy, the conversations open outside the shelter
+const RECENT = 8;
+function Start({ h, v, p }: { h: DwellerSummary; v: WindowCom; p: TabCom }) {
+  const go = (to: View) => goView(h.id, p.id, to);
+  const visitors = live.use(e => e.visitors.filter(x => x.roomId === h.room).length);
+  const flags = useFlags();
+  const [list, setList] = useState<HistoryElement[] | null>(null);
+  useEffect(() => { let alive = true; loadHistory(h.room, h.copy?.path).then(r => { if (alive) setList(r.list); }); return () => { alive = false; }; }, [h.room, h.copy?.path]);
+  const recent = (list ?? []).filter(x => !x.outside).sort((a, b) => b.modified - a.modified).slice(0, RECENT);
+  return (
+    <div className="plain-start" data-testid="plain-convo-start">
+      <div className="plain-start-actions">
+        <button className="plain-button primary" data-testid="plain-convo-newconv" onClick={() => go({ type: 'new' })}>{t('plain.convo.new')}</button>
+        <button className="plain-button" onClick={() => go({ type: 'history' })}>{t('plain.convo.history')}</button>
+        {visitors > 0 && !h.copy && <button className="plain-button" data-testid="plain-visitors" title={t('world.visitorOutside')} onClick={() => go({ type: 'visitors' })}>↙ {t('plain.visitors', { n: visitors })}</button>}
+      </div>
+      <h3>{t('plain.convo.recent')}</h3>
+      {list === null ? <p className="plain-dim">{t('plain.convo.loading')}</p> : !recent.length ? <p className="plain-dim">{t('plain.convo.noRecent')}</p> :
+        <ul className="plain-start-list">{recent.map(el => <li key={el.claudeId}>
+          <button data-testid="plain-convo-resume" onClick={() => resumeInTab(h.id, v, p.id, el)}>
+            {flags.has(el.claudeId) && <span className="plain-mark flagged">⚑</span>}<span className="plain-start-title">{el.title}</span>
+            <span className="plain-dim">{[ago(el.modified), el.branch, el.inProgress && t('plain.convo.inProgress')].filter(Boolean).join(' · ')}</span>
+          </button>
+        </li>)}</ul>}
+    </div>
+  );
+}
+
+// the right rail: who (a task's branch and changes, or the room's), the conversation's state, model and usage, and the
+// intercom's actions; the task's PRs list opens its board in the «PRs» tab
+function Rail({ h, s, shown, flags, onTask }: { h: DwellerSummary; s?: SessionSummary; shown: View; flags: Set<string>; onTask: boolean }) {
+  const repo = live.use(e => e.repos[h.room]);
+  const copy = h.copy;
+  return (
+    <div className="plain-rail-body">
+      <div className="plain-rail-who"><b>{copy ? `◇ ${copy.branch || t('windows.noBranch')}` : h.name}</b><span className="plain-dim">{h.nameRoom}</span></div>
+      <StateChip s={s} />
+      {copy ? <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>
+        : repo?.branch && <div className="console-data">{t('windows.branch')} <b>{repo.branch}</b>{repo.changes ? ` · ${t('windows.nChanges', { n: repo.changes })}` : ''}</div>}
+      <ModelUsage s={s} />
+      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={onTask ? () => showPanel('taskprs') : undefined} />
+    </div>
+  );
+}
+
+/** A task's «PRs» tab: the deployment board with only its PRs in every repo; its Esc comes back to the conversation */
+export function TaskPRs({ roomId, task }: PanelProps) {
+  const key = task && worktreeTask(task);
+  if (!key) return <div className="plain-convo-none plain-dim">{t('plain.convo.noTask')}</div>;
+  return <Stage><DeploymentBoard roomId={roomId} task={key} goBack={() => showPanel('conversation')} /></Stage>;
+}

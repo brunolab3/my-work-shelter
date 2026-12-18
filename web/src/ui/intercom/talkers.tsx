@@ -88,10 +88,11 @@ export function TalkerRow({ q, current, sel, option, onClick, onMouseEnter }: { 
 // Closed, a chip like the bar's, lit by the most urgent conversation of who you talk to; open, one row per talker as the
 // bar's hover list (TalkerRow). Picking one brings their intercom to the front on their most urgent conversation; their
 // tabs stay in their own strip and in the bar's ⋯ N list (ComTabs)
-/** The width the list has from the chip to the intercom's right edge (the intercom clips what goes past it) */
-export const room = (el: HTMLElement | null) => el ? (el.closest('.console') ?? document.body).getBoundingClientRect().right - el.getBoundingClientRect().left - 12 : 400;
+/** The width the list has from the chip to the intercom's right edge (the intercom, or the frame a plain view gives it with
+ *  [data-intercom-frame], clips what goes past it) */
+export const room = (el: HTMLElement | null) => el ? (el.closest('.console, [data-intercom-frame]') ?? document.body).getBoundingClientRect().right - el.getBoundingClientRect().left - 12 : 400;
 /** And the height from under the chip to the intercom's (or the window's) bottom edge: the rows past it scroll */
-export const below = (el: HTMLElement | null) => el ? Math.min(el.closest('.console')?.getBoundingClientRect().bottom ?? innerHeight, innerHeight) - el.getBoundingClientRect().bottom - 12 : 300;
+export const below = (el: HTMLElement | null) => el ? Math.min(el.closest('.console, [data-intercom-frame]')?.getBoundingClientRect().bottom ?? innerHeight, innerHeight) - el.getBoundingClientRect().bottom - 12 : 300;
 export function WhoSelector({ h }: { h: DwellerSummary }) {
   const dwellers = juego.use(e => e.dwellers), copies = juego.use(e => e.copies);
   const list = intercoms.use(e => e.list);

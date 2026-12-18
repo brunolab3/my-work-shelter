@@ -1,6 +1,7 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
 // opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
-// panel mounts, the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
+// panel mounts, a room's conversation is its main area (start, resume, send, a question inline, the task's PRs tab, «go
+// to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
 // Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
@@ -40,7 +41,7 @@ for (const cwd of new Set([path.join(REPOS, 'qa-alpha'), realpathSync(path.join(
 }
 // a scheduled message for the Command Bridge a day from now: its ⏰ goes on the bridge's row in the sidebar
 writeFileSync(path.join(DATA, 'scheduled-messages.json'), JSON.stringify({ items: [{ id: 'qa-mark', created: Date.now(), when: Date.now() + 86_400_000, requested: '', message: 'QA', origin: { roomId: 'gate' }, target: { type: 'room', room: 'bridge' } }] }));
-const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'intercom', 'worklog'];
+const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'conversation', 'worklog'];
 const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
 // a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
 for (let i = 0; i < 40 && (await up()); i++) await new Promise(r => setTimeout(r, 250));
@@ -121,8 +122,8 @@ try {
     window.shelterVentana = { notify: async id => { q.notices.push(id); return true; }, removeNotice: async () => {}, onNoticeClick: () => {}, setBadge: async b => { q.badges.push(b); },
       onMemory: f => { q.memory = f; }, reloadForMemory: async () => { q.reloads++; } };
   });
-  const answers = [];
-  pg.on('websocket', ws => ws.on('framesent', f => { if (String(f.payload).includes('notice.answer')) answers.push(String(f.payload)); }));
+  const answers = [], sent = [];
+  pg.on('websocket', ws => ws.on('framesent', f => { sent.push(String(f.payload)); if (String(f.payload).includes('notice.answer')) answers.push(String(f.payload)); }));
   const plainThree = await threeIn(pg);
   await pg.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' });
   check(await pg.waitForSelector(id('plain-board'), { timeout: 30000 }).then(() => true, () => false), 'it opens on the board');
@@ -135,8 +136,9 @@ try {
   check(rooms.length >= 2, 'the test shelter\'s rooms are listed: ' + rooms.join(', '));
   if (rooms.length) {
     await pg.click(id('plain-room-' + rooms[0])); await sleep(300);
-    // a repo room opens on the intercom, with its room panel (the game's RoomMenu) as its first tab
-    check(await pg.$eval(id('plain-paneltab-intercom'), x => x.getAttribute('aria-selected')).catch(() => null) === 'true', 'a repo room opens on its intercom');
+    // a repo room opens on its conversation, with its room panel (the game's RoomMenu) as its first tab
+    check(await pg.$eval(id('plain-paneltab-conversation'), x => x.getAttribute('aria-selected')).catch(() => null) === 'true', 'a repo room opens on its conversation');
+    check(!(await pg.$(id('plain-paneltab-intercom'))) && !(await pg.$(id('plain-paneltab-taskprs'))), 'no Intercom tab, and no PRs tab in a room\'s main copy');
     for (const p of ['room', ...PANELS]) {
       if (p === 'room') { await pg.click(id('plain-paneltab-room')).catch(() => {}); check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'its room panel (Room tab) shows the game\'s device'); continue; }
       const tab = await pg.$(id('plain-paneltab-' + p));
@@ -177,6 +179,73 @@ try {
     }
   }
   const current = () => pg.$$eval(`[data-testid^="plain-room-"][aria-current="page"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
+  // The conversation is the room's main area (Conversation.tsx): no floating intercom; with nothing open, its start (new,
+  // recent to resume); a made-up conversation (nothing reaches Claude Code) takes a message and answers a question; on
+  // the task, its hologram's conversation and a «PRs» tab with that task's board; «go to» a dweller lands on its room
+  if (await pg.$(id('plain-room-qa-alpha'))) {
+    // the panel walk's floating windows (a terminal, a page) to the bar
+    await pg.evaluate(() => { for (const w of [window.__windows.terminals, window.__windows.browsers]) w.set(e => ({ list: e.list.map(v => ({ ...v, minimized: true })) })); window.__intercoms.set({ list: [] }); });
+    await pg.click(id('plain-room-qa-alpha')); await pg.click(id('plain-paneltab-conversation')); await sleep(300);
+    const convo = `${id('plain-panel-conversation')} ${id('plain-convo')}`;
+    check(await pg.waitForSelector(`${convo} ${id('plain-convo-start')}`, { timeout: 10000 }).then(() => true, () => false), 'with nothing open, the conversation shows its start');
+    check(await pg.$$eval('.console', l => l.length) === 0 && !(await pg.$('[data-testid="plain-window-intercom"]')), 'and no floating intercom window');
+    check(await pg.waitForSelector(`${convo} ${id('plain-convo-resume')}`, { timeout: 10000 }).then(x => x.textContent(), () => '').then(x => x.includes('QA old conversation')), 'its recent conversations list the old one');
+    check(await pg.isVisible(`${convo} ${id('plain-rail')} .chip-state`), 'the right rail shows the state');
+    await pg.screenshot({ path: `${dir}/plain-convo-empty.png` });
+    await pg.click(`${convo} ${id('plain-convo-resume')}`); await sleep(300);
+    check(await pg.isVisible(`${convo} .formulario .transcript-preview`) && await pg.evaluate(old => window.__intercoms.get().list.some(c => c.tabs.some(x => x.view.resume?.claudeId === old)), OLD), 'clicking it opens it to resume in this tab');
+    await pg.click(`${convo} ${id('plain-convo-new')}`); await sleep(200);
+    check(await pg.isVisible(`${convo} ${id('plain-convo-start')}`) && await pg.$eval(`${convo} ${id('plain-convo-tab')}.selected`, x => x.textContent).catch(() => '') !== '', '«+» opens a tab on the start (the untouched one to resume goes, as in the game)');
+    // a made-up conversation of qa-alpha's dweller
+    const hid = await pg.evaluate(() => window.__game.get().dwellers.find(h => h.room === 'qa-alpha')?.id);
+    check(!!hid, 'qa-alpha has a dweller');
+    await pg.evaluate(([hid, cwd]) => {
+      const now = Date.now();
+      const sess = { id: 'qa_s', claudeId: 'qa_c', dwellerId: hid, roomId: 'qa-alpha', cwd, state: 'finished', activity: null, unread: false, title: 'QA chat', pendingCount: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
+      window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: sess }, entries: { ...e.entries, qa_s: [{ id: 'e1', ts: now, type: 'asistente', text: 'Hello from **QA**.' }] } }));
+    }, [hid, path.join(REPOS, 'qa-alpha')]);
+    const chat = pg.locator(`${convo} ${id('plain-convo-tab')}`, { hasText: 'QA chat' });
+    check(await chat.waitFor({ timeout: 5000 }).then(() => true, () => false), 'a live conversation gets its tab');
+    await chat.locator('.plain-convo-tab-name').click(); await sleep(300);
+    const area = `${convo} .session .line-entry textarea`;
+    check(await pg.isVisible(area), 'its tab shows the log and the composer');
+    await pg.fill(area, 'hello from plain QA'); await pg.press(area, 'Enter'); await sleep(400);
+    check(sent.some(x => x.includes('"t":"send"') && x.includes('hello from plain QA') && x.includes('qa_s')), 'Enter sends the message to it');
+    // a question waiting: answered inline, above where the composer was
+    await pg.evaluate(() => window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { ...e.sessions.qa_s, state: 'waiting', pendingCount: 1,
+      pending: { id: 'q1', type: 'question', tool: 'AskUserQuestion', title: '', canAlways: false, questions: [{ question: 'Which colour?', header: 'Colour', multiSelect: false, options: [{ label: 'Green' }, { label: 'Blue' }] }] } } } })));
+    const blue = pg.locator(`${convo} .request .options-console li`, { hasText: 'Blue' });
+    check(await blue.waitFor({ timeout: 5000 }).then(() => true, () => false), 'a pending question shows inline with its options');
+    await pg.screenshot({ path: `${dir}/plain-convo-question.png` });
+    await blue.click(); await sleep(300);
+    check(sent.some(x => x.includes('"t":"answer"') && x.includes('q1') && x.includes('Blue')), 'clicking an option answers it');
+    await pg.evaluate(() => window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { ...e.sessions.qa_s, state: 'finished', pendingCount: 0, pending: undefined } } })));
+    await sleep(200);
+    await pg.screenshot({ path: `${dir}/plain-convo-room.png` });
+    // the single keys stay the shell's: «1» from the log goes to task 1, not into the composer
+    await pg.click(`${convo} .session .canvas`); await pg.keyboard.press('1'); await sleep(300);
+    check(await pg.$eval(`${id('plain-sidebar')} .plain-task`, x => x.classList.contains('selected')).catch(() => false), '«1» outside the composer goes to task 1');
+    // the task: its hologram's conversation, and its PRs board in its own tab
+    const taskTabs = await pg.$$eval(`${id('plain-paneltab-conversation')}, ${id('plain-paneltab-taskprs')}`, l => l.length);
+    check(taskTabs === 2, 'on the task, «Conversation» and «PRs» tabs');
+    await pg.click(id('plain-paneltab-conversation')); await sleep(400);
+    check(await pg.waitForFunction(s => document.querySelector(s)?.textContent?.includes('QA-1-copy'), `${convo} ${id('plain-rail')}`, { timeout: 8000 }).then(() => true, () => false), 'the task shows its hologram\'s conversation (its branch in the rail)');
+    check(!(await pg.$$eval(`${convo} ${id('plain-convo-tab')}`, l => l.map(x => x.textContent).join('|'))).includes('QA chat'), 'with its own tabs, not the room\'s');
+    await pg.screenshot({ path: `${dir}/plain-convo-task.png` });
+    await pg.click(id('plain-paneltab-taskprs'));
+    check(await pg.waitForFunction(s => /QA-1/.test(document.querySelector(s)?.textContent ?? ''), `${id('plain-panel-taskprs')} .console-label`, { timeout: 10000 }).then(() => true, () => false), '«PRs» shows the deployment board of that task');
+    await pg.screenshot({ path: `${dir}/plain-task-prs.png` });
+    await pg.click(`${id('plain-panel-taskprs')} .console-label`); await pg.keyboard.press('Escape'); await sleep(300);
+    check(await pg.isVisible(`${id('plain-panel-conversation')} ${id('plain-convo')}`), 'its Esc comes back to the conversation');
+    // «go to» a dweller to talk (a COM chip, ⌘K, a notice): its room's conversation, from any section
+    await pg.click(id('plain-tab-board')); await sleep(200);
+    await pg.evaluate(hid => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { dwellerId: hid, talk: true } })), hid);
+    await sleep(400);
+    check(await pg.isVisible(convo) && (await current()).includes('qa-alpha') && await pg.$eval(`${convo} ${id('plain-convo-tab')}.selected`, x => x.textContent).catch(() => '') !== '', 'talking to a dweller from the Board opens its room\'s conversation');
+    // (and the server's notices that the made-up conversation doesn't exist)
+    await pg.evaluate(() => { window.__live.set(e => { const { qa_s, ...sessions } = e.sessions; return { sessions, notices: [] }; }); window.__game.set({ talkingWith: null }); window.__intercoms.set({ list: [] }); });
+    await sleep(200);
+  }
   if (rooms.length >= 2) {
     const to = rooms[rooms.length - 1];
     const name = (await pg.$eval(id('plain-room-' + to), x => x.textContent ?? '')).trim();
@@ -205,6 +274,7 @@ try {
   check(await pg.$eval(`${id('plain-switcher')} li.selected`, x => x.dataset.testid).catch(() => null) === 'plain-find-rec:' + OLD, 'typing its title puts it first');
   await pg.keyboard.press('Enter');
   check(await pg.waitForFunction(old => window.__intercoms.get().list.some(c => c.tabs.some(x => x.view.resume?.claudeId === old)), OLD, { timeout: 5000 }).then(() => true, () => false), 'Enter resumes it in its dweller\'s intercom');
+  check(await pg.waitForSelector(`${id('plain-convo')} .formulario .transcript-preview`, { timeout: 5000 }).then(() => true, () => false), 'shown in its room\'s conversation');
   await pg.screenshot({ path: `${dir}/plain-resume.png` });
   await pg.evaluate(() => { window.__game.set({ talkingWith: null }); window.__intercoms.set({ list: [] }); }); await sleep(200);
   // ⌘F: the find bar (web/src/ui/FindBar.tsx) on the «Página» window; with the focus in its <iframe>, Electron calls

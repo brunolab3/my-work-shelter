@@ -87,7 +87,9 @@ function Queued({ s, edit }: { s: SessionSummary; edit: (m: QueuedMessage) => vo
   );
 }
 
-export function Session({ h, s, p, exit, onClose }: { h: DwellerSummary; s: SessionSummary; p: TabCom; exit: () => void; onClose: () => void }) {
+/** frameKeys: the keys a frame given from outside keeps for itself (the plain client's jumps), so typing them away from the
+ *  composer doesn't go to it */
+export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSummary; s: SessionSummary; p: TabCom; exit: () => void; onClose: () => void; frameKeys?: (e: KeyboardEvent) => boolean }) {
   const entries = live.use(e => e.entries[s.id]) ?? [];
   const older = live.use(e => !!e.older[s.id]);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -162,7 +164,7 @@ export function Session({ h, s, p, exit, onClose }: { h: DwellerSummary; s: Sess
     if (e.code === 'Escape') { exit(); return true; }
     // escribir sin estar en el campo lleva a él; ⌘, Ctrl, ⌥ o una tecla sola (⌘ de ⌘C) no: el foco se llevaría la
     // selección de la conversación y no habría nada que copiar
-    if (!s.pending && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace')) { area.current?.focus(); return false; }
+    if (!s.pending && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') && !frameKeys?.(e)) { area.current?.focus(); return false; }
     return false;
   }), [s.pending?.id]);
   const [modeOpen, setModeOpen] = useState(false);

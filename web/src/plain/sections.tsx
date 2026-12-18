@@ -35,6 +35,6 @@ const BOARDS: Record<string, ComponentType<BoardProps>> = {
 };
 /** The board a room's type has, if any */
 export const boardOf = (roomType: string): ComponentType<BoardProps> | undefined => BOARDS[roomType];
-/** The tab a room opens on: its board, or the panel that is its board (Git, Review); a repo room, where one talks to its
- *  dweller and its tasks' copies, on the intercom (its room panel is the first tab) */
-export const firstPanel = (roomType: string): PanelId | 'room' => roomType !== 'repo' && BOARDS[roomType] ? 'room' : roomType === 'git' ? 'git' : roomType === 'review' ? 'review' : 'intercom';
+/** The tab a room opens on: its board, or the panel that is its board (Git, Review); a repo room and the Bridge, where
+ *  one talks to its dweller and its tasks' copies, on the conversation (their room panel is the first tab) */
+export const firstPanel = (roomType: string): PanelId | 'room' => roomType !== 'repo' && roomType !== 'bridge' && BOARDS[roomType] ? 'room' : roomType === 'git' ? 'git' : roomType === 'review' ? 'review' : 'conversation';

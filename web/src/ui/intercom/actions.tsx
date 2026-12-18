@@ -35,7 +35,7 @@ export function StateChip({ s }: { s?: SessionSummary }) {
 // (sus notas vuelven a esta conversación) y validar sin notas las que estén bien (shared/sessionPages.ts)
 const PR_STATE: Record<PRBoard['state'], string> = { open: '●', draft: '◌', merged: '✓', closed: '✕' };
 const prStateName = (e: PRBoard['state']) => e === 'open' ? t('windows.prState.open') : e === 'draft' ? t('windows.prState.draft') : e === 'merged' ? t('windows.prState.merged') : t('windows.prState.closed');
-export function WorktreePRs({ copy, roomId, hid }: { copy: { path: string; branch: string }; roomId: string; hid: string }) {
+export function WorktreePRs({ copy, roomId, hid, openBoard }: { copy: { path: string; branch: string }; roomId: string; hid: string; openBoard?: () => void }) {
   const fromBoard = jiraBoard.use(x => x.prs);
   const [read, setRead] = useState<PRBoard[] | null>(null);
   const { path, branch } = copy;
@@ -58,7 +58,7 @@ export function WorktreePRs({ copy, roomId, hid }: { copy: { path: string; branc
       ⑂ {t('windows.pullRequests')} ({openCount < prs.length ? `${openCount}/${prs.length}` : prs.length}){big ? <span className="pr-size outsized" title={t('windows.taskPRsOutsized', { n: big })}> ⚠</span> : null}
     </button>
     {open && <ul ref={list} className="pages-list">{task && <li className="prs-board">
-      <button className="page-name" title={t('windows.taskPRsBoardHint')} onClick={() => { setOpen(false); SFX.click(); minimizeIntercom(); juego.set({ panel: 'room', panelData: { roomId, view: 'deployment', task, back: hid } }); }}>▦ {t('windows.taskPRsBoard')}</button>
+      <button className="page-name" title={t('windows.taskPRsBoardHint')} onClick={() => { setOpen(false); SFX.click(); if (openBoard) { openBoard(); return; } minimizeIntercom(); juego.set({ panel: 'room', panelData: { roomId, view: 'deployment', task, back: hid } }); }}>▦ {t('windows.taskPRsBoard')}</button>
     </li>}{prs.map(p => <li key={p.url} className={'pr-' + p.state}>
       <span className="pr-brand" title={prStateName(p.state)}>{PR_STATE[p.state]}</span>
       <button className="page-name" title={`${p.repo}#${p.number} · ${p.branch}\n${p.title}`} onClick={() => { openLink(p.url); setOpen(false); }} onContextMenu={linkMenu(p.url)}>#{p.number} {p.title}</button>
@@ -274,12 +274,12 @@ export function TaskPages({ task }: { task: string }) {
 
 // The action lists (pages, scheduled, PRs) open at their own button: right below it whenever there's room for a few rows
 // there (or all of them), otherwise to its right over the conversation, moved up just enough to end inside the intercom;
-// never taller nor wider than what's left of it (rows shorten their texts, never their buttons), with scroll. Fitted
-// again when the intercom resizes or the rows change
+// never taller nor wider than what's left of it (or of the frame given with [data-intercom-frame]; rows shorten their
+// texts, never their buttons), with scroll. Fitted again when the intercom resizes or the rows change
 function useListAtButton(open: boolean) {
   const ref = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
-    const ul = ref.current, anchor = ul?.parentElement, zone = ul?.closest('.console-body');
+    const ul = ref.current, anchor = ul?.parentElement, zone = ul?.closest('.console-body, [data-intercom-frame]');
     if (!open || !ul || !anchor || !zone) return;
     const fit = () => {
       const z = zone.getBoundingClientRect(), b = anchor.getBoundingClientRect();

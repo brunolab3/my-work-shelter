@@ -1,14 +1,15 @@
 // The game's windows in the plain client: its Hud on the right of the top bar (the plain-hud slot) and, over the whole
-// page, the intercom, the terminals, the pages (the «Página» window and the browsers) and the git window's «Pull
-// requests» side page (on the left, as the review one; GitClient in the Git tab leaves it out) with the window bar (COM, TERM,
-// NAV) at the bottom left, the notices (teletypes), ⌘F's find bar, the pre-flight box and the game's panels (Esc menu,
-// options, F1, map, busy list, a holographic copy's panel…) with their keys. The same components and stores as the game,
-// in the same order, so tabs, minimise to the bar, maximise and their shortcuts work as there; plain-panels' intercom,
-// terminals and browsers slots only open these windows. main.tsx mounts this before the shell, so the panels' keys are
-// registered before a room's board (sections.tsx; keyboard.ts: the last one wins), which keeps its own (N, C, R…).
+// page, the terminals, the pages (the «Página» window and the browsers) and the git window's «Pull requests» side page
+// (on the left, as the review one; GitClient in the Git tab leaves it out) with the window bar (COM, TERM, NAV) at the
+// bottom left, the notices (teletypes), ⌘F's find bar, the pre-flight box and the game's panels (Esc menu, options, F1,
+// map, busy list, a holographic copy's panel…) with their keys. The same components and stores as the game, in the same
+// order, so tabs, minimise to the bar, maximise and their shortcuts work as there; plain-panels' terminals and browsers
+// slots only open these windows. The intercom is no window here: it is the room's conversation (Conversation.tsx), where
+// everything that opens one (COM chips, ⌘K, notices) goes (world.ts). main.tsx mounts this before the shell, so the
+// panels' keys are registered before a room's board (sections.tsx; keyboard.ts: the last one wins), which keeps its own
+// (N, C, R…).
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Hud } from '../ui/Hud';
-import { Dialog } from '../ui/Dialog';
 import { intercoms } from '../ui/intercom/state';
 import { Terminals, terminals, openTerminalIn } from '../ui/Terminals';
 import { Browsers, browsers, openPage } from '../ui/Browsers';
@@ -53,7 +54,6 @@ export function Windows() {
   useWindowsTop();
   return (
     <div id="ui">
-      <Win name="intercom"><Dialog /></Win>
       <Win name="panels"><Panels plain /></Win>
       <Win name="terminals"><Terminals /></Win>
       <Win name="pages"><Browsers /></Win>

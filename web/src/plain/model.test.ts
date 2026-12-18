@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId } from './model';
+import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId, talkerOf, isJumpKey } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -94,5 +94,25 @@ describe('plain sidebar marks', () => {
   it('without extras, no marks', () => {
     const plain = sidebar(st, reposA, {}).find(r => r.id === 'a')!;
     expect([plain.scheduled, plain.visitors, plain.tasks[0].pr, plain.tasks[0].queued]).toEqual([undefined, 0, undefined, '⏳']);
+  });
+});
+
+describe('which conversation a place shows', () => {
+  const dwellers = [{ id: 'h1', room: 'a', state: 'idle' }, { id: 'h2', room: 'a', state: 'waiting' }, { id: 'h3', room: 'b', state: 'idle' }];
+  const copies = [{ id: 'wt:/a/.claude/worktrees/ABC-12', room: 'a', state: 'idle', copy: { path: '/a/.claude/worktrees/ABC-12' } }];
+  it('a task shows its worktree\'s hologram, whoever is talked to', () => {
+    expect(talkerOf('a', '/a/.claude/worktrees/ABC-12/', dwellers, copies, 'h1')).toBe('wt:/a/.claude/worktrees/ABC-12');
+    expect(talkerOf('a', '/a/.claude/worktrees/gone', dwellers, copies, null)).toBeUndefined();
+  });
+  it('a room\'s main copy shows the dweller talked to if they are in it, else its most urgent one', () => {
+    expect(talkerOf('a', undefined, dwellers, copies, 'h1')).toBe('h1');
+    expect(talkerOf('a', undefined, dwellers, copies, 'h3')).toBe('h2');
+    expect(talkerOf('a', undefined, dwellers, copies, 'wt:/a/.claude/worktrees/ABC-12')).toBe('h2');
+    expect(talkerOf('b', undefined, dwellers, copies, null)).toBe('h3');
+    expect(talkerOf('z', undefined, dwellers, copies, null)).toBeUndefined();
+  });
+  it('the shell keeps its single keys from the composer, not their ⌘ or ⌥ shortcuts', () => {
+    expect(['1', '9', 'j', 'k', 't'].every(key => isJumpKey({ key }))).toBe(true);
+    expect([{ key: '0' }, { key: 'a' }, { key: 'J' }, { key: 't', metaKey: true }, { key: '1', altKey: true }].some(isJumpKey)).toBe(false);
   });
 });

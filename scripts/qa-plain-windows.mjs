@@ -1,8 +1,8 @@
 // QA of the game's Hud and windows in the plain client (web/src/plain/windows.tsx), with Playwright and no Claude
 // sessions: the Hud in the top bar (plain-hud) and its compaction, a terminal minimised to the bar, the «Página» window
-// minimised and restored from its NAV chip, an intercom (a stand-in dweller) maximised and back, its COM chip
-// (plain-com-<room>) and ⌘B into the bar; the windows open below the room's panel tabs, and ⌘K opens the plain
-// switcher from inside a terminal and the intercom. Then the app window's ties (Electron's window functions, presence),
+// minimised and restored from its NAV chip, a stand-in dweller's conversation in its room (no intercom window), its COM
+// chip (plain-com-<room>) going back to it and ⌘B into the bar; the windows open below the room's panel tabs, and ⌘K
+// opens the plain switcher from inside a terminal and the conversation. Then the app window's ties (Electron's window functions, presence),
 // a notice, the pre-flight box, the Esc menu (Game View, no frame-rate option) and a room board's Esc (the Bridge's).
 // Usage: node scripts/qa-plain-windows.mjs [url] [screenshots-folder]   (server running; SHELTER_DATOS for the token)
 import { chromium } from 'playwright';
@@ -66,18 +66,21 @@ check((await pg.evaluate(() => window.__windows.browsers.get().list.map(v => v.m
 await nav.click(); await wait(300);
 check((await pg.evaluate(() => window.__windows.browsers.get().list.map(v => v.minimized))).join() === 'false', 'and brings it back');
 
-// a stand-in dweller (plain-panels' world.ts publishes the real ones)
-await pg.evaluate(r => { window.__game.set({ dwellers: [{ id: 'qa-dweller', name: 'QA', nickname: 'QA', type: 'qa', bio: '', room: r.id, nameRoom: r.name, path: r.folder, state: 'idle' }] }); window.__game.set({ talkingWith: 'qa-dweller' }); }, room); await wait(1000);
-const intercom = pg.locator('[data-testid=plain-window-intercom] .console');
-check(await intercom.count() === 1, 'the intercom opens');
-check(await top('.console') >= tabsBottom, 'below the panel tabs');
-await switcherFrom('the intercom', () => intercom.locator('button, [tabindex]').first().focus());
-check(await pg.locator(`[data-testid=plain-com-${room.id}]`).count() === 1, `its COM chip plain-com-${room.id} is on the bar`);
+// a stand-in dweller (plain-panels' world.ts publishes the real ones): talking to them opens their room's conversation,
+// docked in the page, not a floating intercom
+await pg.evaluate(r => { window.__game.set({ dwellers: [{ id: 'qa-dweller', name: 'QA', nickname: 'QA', type: 'qa', bio: '', room: r.id, nameRoom: r.name, path: r.folder, state: 'idle' }] }); window.dispatchEvent(new CustomEvent('shelter:go', { detail: { dwellerId: 'qa-dweller', talk: true } })); }, room); await wait(1000);
+const convo = pg.locator('[data-testid=plain-panel-conversation] [data-testid=plain-convo]');
+check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'talking to a dweller shows their room\'s conversation, no intercom window');
+await switcherFrom('the conversation', () => convo.locator('button').first().focus());
+const com = pg.locator(`[data-testid=plain-com-${room.id}]`);
+check(await com.count() === 1, `its COM chip plain-com-${room.id} is on the bar`);
 await shot('windows');
-await intercom.locator('button.console-x', { hasText: '▢' }).click(); await wait(300);
-check(await pg.locator('.console.maximized').count() === 1, 'the intercom maximises');
-await intercom.locator('button.console-x', { hasText: '❐' }).click(); await wait(300);
-check(await pg.locator('.console.maximized').count() === 0, 'and restores its size');
+// (something written keeps its tab when left, as in the game, and so its chip)
+await pg.evaluate(() => window.__intercoms.set(e => ({ list: e.list.map(w => w.dwellerId === 'qa-dweller' ? { ...w, tabs: w.tabs.map(x => ({ ...x, draft: 'QA' })) } : w) })));
+await pg.click('[data-testid=plain-tab-board]'); await wait(300);
+await com.click(); await wait(500);
+check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'its COM chip goes back to the room\'s conversation');
+await pg.evaluate(() => { window.__intercoms.set({ list: [] }); window.__game.set({ talkingWith: null }); });
 await pg.keyboard.press('Meta+b'); await wait(300);
 check(await pg.locator('[data-testid=plain-bar].selecting').count() === 1, '⌘B enters the bar');
 await pg.keyboard.press('Escape'); await wait(200);

@@ -88,6 +88,21 @@ export function matches(rooms: PlainRoom[], query: string): Match[] {
   return all.filter(m => words.every(w => `${m.label} ${m.detail}`.toLowerCase().includes(w)));
 }
 
+/** Whom a place's conversation is with (its main area, Conversation.tsx): on a task, its worktree's holographic copy;
+ *  in a room's main copy, the dweller talked to if they are in it, else its most urgent dweller (then the first) */
+export interface Talking { id: string; room: string; state: string; copy?: { path: string } }
+const TALKER_RANK: Record<string, number> = { waiting: 0, error: 1, finished: 2, working: 3, thinking: 3 };
+export function talkerOf(roomId: string, taskPath: string | undefined, dwellers: Talking[], copies: Talking[], talking: string | null): string | undefined {
+  if (taskPath) return copies.find(c => c.room === roomId && trim(c.copy?.path ?? '') === trim(taskPath))?.id;
+  const here = dwellers.filter(h => h.room === roomId);
+  if (here.some(h => h.id === talking)) return talking!;
+  const rank = (h: Talking) => TALKER_RANK[h.state] ?? 4;
+  return [...here].sort((a, b) => rank(a) - rank(b))[0]?.id;
+}
+/** The shell's own single keys (1–9 a task, j/k the next or previous one, t its terminal): typing them away from the
+ *  composer jumps instead of writing */
+export const isJumpKey = (e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9jkt]$/.test(e.key);
+
 /** Finished tasks: a task worktree still in a room whose PRs (by task key, in that room's repo or any) are all merged
  *  or closed, at least one of them; what server/taskCleanup.ts removes once nothing is left in it */
 export function finishedTasks<P extends { state: string; branch: string; title: string; number: number }>(rooms: PlainRoom[], prs: P[]) {

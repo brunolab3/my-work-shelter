@@ -1,7 +1,7 @@
 // The intercom's parts as a frame given from outside composes them: the game's floating window (Dialog.tsx) and the
 // plain client's room. Each takes its dweller, tab and conversation and reads the shared stores (state.ts): no state of
 // its own. The live portrait is the window's alone (Dialog.tsx).
-import type { SessionSummary } from '@shared/protocol';
+import type { SessionSummary, HistoryElement } from '@shared/protocol';
 import type { Flaggable } from '@shared/flagged';
 import { t } from '@shared/language';
 import type { DwellerSummary } from '../gameState';
@@ -33,7 +33,8 @@ export function ModelUsage({ s }: { s?: SessionSummary }) {
 
 // right under the dweller, by importance: pages to review, the ⚑ pending mark, the task's PRs and pre-flight, then the scheduled
 // ones; each hidden with nothing, and the whole section with none (CSS `:has`)
-export function IntercomActions({ h, s, view, flags }: { h: DwellerSummary; s?: SessionSummary; view: View; flags: Set<string> }) {
+/** openBoard: where the task's PRs board opens instead of the game's panel (the plain client's «PRs» tab) */
+export function IntercomActions({ h, s, view, flags, openBoard }: { h: DwellerSummary; s?: SessionSummary; view: View; flags: Set<string>; openBoard?: () => void }) {
   const copy = h.copy;
   // the conversation in view, open or closed: its summary, or the one being resumed
   const conversation: Flaggable | undefined = s ?? (view.type === 'new' && view.resume ? { claudeId: view.resume.claudeId } : undefined);
@@ -45,7 +46,7 @@ export function IntercomActions({ h, s, view, flags }: { h: DwellerSummary; s?: 
       <FlagButton c={conversation} flags={flags} />
       <ReviewPR roomId={h.room} s={s} copy={copy} />
       {copy?.review?.page ? <ReviewerPage path={copy.review.page} /> : null}
-      {copy ? <WorktreePRs copy={copy} roomId={h.room} hid={h.id} /> : null}
+      {copy ? <WorktreePRs copy={copy} roomId={h.room} hid={h.id} openBoard={openBoard} /> : null}
       {copy ? <PreflightButton copy={copy} /> : null}
       {/* with `key`: each conversation with its own list (nothing from the previous tab while its own arrives) */}
       <ScheduledMenu key={'p' + (s?.id ?? (view.type === 'new' ? view.resume?.claudeId : '') ?? '')} h={h} s={s} resume={view.type === 'new' ? view.resume?.claudeId : undefined} />
@@ -53,24 +54,29 @@ export function IntercomActions({ h, s, view, flags }: { h: DwellerSummary; s?: 
   );
 }
 
-/** What a tab shows: the menu, a new job or one to resume, the archive, the visitors, the profile or the conversation */
-export function IntercomTab({ h, v, p, s, view }: { h: DwellerSummary; v: WindowCom; p: TabCom; s?: SessionSummary; view: View }) {
+/** A conversation of the history in this tab: still open, its own tab (or this one on it); else this tab to resume it */
+export function resumeInTab(hid: string, v: WindowCom, pid: string, el: HistoryElement) {
+  const already = Object.values(live.get().sessions).find(x => x.claudeId === el.claudeId && x.state !== 'closed');
+  if (already) { const t = v.tabs.find(x => x.view.type === 'session' && x.view.sessionId === already.id); if (t) activate(hid, t.id); else goView(hid, pid, { type: 'session', sessionId: already.id }); }
+  else if (el.inProgress) SFX.notAllowed();
+  else goView(hid, pid, { type: 'new', resume: el });
+}
+
+/** What a tab shows: the menu, a new job or one to resume, the archive, the visitors, the profile or the conversation.
+ *  A frame given from outside can replace Esc at the top (`onExit`, the window's minimise) and keep keys (Session) */
+export function IntercomTab({ h, v, p, s, view, onExit, frameKeys }: { h: DwellerSummary; v: WindowCom; p: TabCom; s?: SessionSummary; view: View; onExit?: () => void; frameKeys?: (e: KeyboardEvent) => boolean }) {
   const connected = live.use(e => e.connected);
   const claudeOk = live.use(e => e.claudeOk);
   const hid = h.id;
+  const exitHere = onExit ?? (() => exit(hid));
   const go = (view: View) => goView(hid, p.id, view);
   const onMenu = () => go({ type: 'menu' });
   return !connected ? <WithoutConnection /> : !claudeOk ? <WithoutClaude /> :
     p.sessionWait ? <div className="screen-console phosphor"><p className="voice">{t('windows.startingTheJob')}</p></div> :
-    view.type === 'menu' ? <Menu h={h} go={go} exit={() => exit(hid)} /> :
+    view.type === 'menu' ? <Menu h={h} go={go} exit={exitHere} /> :
     view.type === 'new' ? <New h={h} p={p} resume={view.resume} goBack={onMenu} /> :
     view.type === 'visitors' ? <Visitors h={h} goBack={onMenu} resume={el => resumeHere(h, p.id, el)} /> :
-    view.type === 'history' ? <HistoryView h={h} goBack={onMenu} pick={el => {
-      const already = Object.values(live.get().sessions).find(x => x.claudeId === el.claudeId && x.state !== 'closed');
-      if (already) { const t = v.tabs.find(x => x.view.type === 'session' && x.view.sessionId === already.id); if (t) activate(hid, t.id); else go({ type: 'session', sessionId: already.id }); }
-      else if (el.inProgress) SFX.notAllowed();
-      else go({ type: 'new', resume: el });
-    }} /> :
+    view.type === 'history' ? <HistoryView h={h} goBack={onMenu} pick={el => resumeInTab(hid, v, p.id, el)} /> :
     view.type === 'card' ? <Card h={h} goBack={onMenu} /> :
-    s ? <Session h={h} s={s} p={p} exit={() => exit(hid)} onClose={() => { closingSessions.add(s.id); client.send({ t: 'closeSession', sessionId: s.id }); onMenu(); }} /> : null;
+    s ? <Session h={h} s={s} p={p} exit={exitHere} frameKeys={frameKeys} onClose={() => { closingSessions.add(s.id); client.send({ t: 'closeSession', sessionId: s.id }); onMenu(); }} /> : null;
 }
