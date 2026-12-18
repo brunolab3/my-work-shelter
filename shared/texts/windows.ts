@@ -402,7 +402,7 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.queue.withdraw': { es: 'Retirar', en: 'Withdraw' },
   'windows.queue.edit': { es: 'Editar', en: 'Edit' },
   'windows.queue.sendNow': { es: 'Enviar ya', en: 'Send now' },
-  'windows.queue.sendNowTitle': { es: 'Interrumpe el turno (como Ctrl C) y lo envía ya; lo demás de la cola se anula', en: 'Interrupts the turn (like Ctrl C) and sends it now; the rest of the queue is cancelled' },
+  'windows.queue.sendNowTitle': { es: 'Interrumpe el turno (como Ctrl C) y envía ya todo lo que hay en cola, junto y en orden', en: 'Interrupts the turn (like Ctrl C) and sends everything queued now, together and in order' },
   'windows.queue.editTitle': { es: 'Retirarlo de la cola y volver a escribirlo', en: 'Take it out of the queue and rewrite it' },
   'windows.queue.tooLate': { es: 'Ya lo ha cogido: está en la conversación y no se puede retirar ni enviar aparte', en: 'It has already taken it: it is in the conversation now and can no longer be withdrawn or sent apart' },
   'windows.queue.gone': { es: 'Ya no está en la cola: lo ha cogido o se ha anulado', en: 'It is no longer in the queue: it was taken or cancelled' },

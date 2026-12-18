@@ -1047,7 +1047,7 @@ function Queued({ s, edit }: { s: SessionSummary; edit: (m: QueuedMessage) => vo
     SFX.click(); then?.();
   };
   const withdraw = (m: QueuedMessage, then?: () => void) => ask('withdraw', m, then);
-  // Enviar ya: interrupts the turn and sends it now (Ctrl C, then this message); the server takes it back from the queue
+  // Enviar ya: interrupts the turn and sends everything queued now as one message; the server takes them back from the queue
   const sendNow = (m: QueuedMessage) => ask('sendNow', m);
   return (
     <div className="queue-messages">

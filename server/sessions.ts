@@ -21,7 +21,7 @@ import { gitEnvironment } from './gitEnv.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import { query, listSessions, getSessionMessages, getSessionInfo, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type Options, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionSummary, LogInput, PendingRequest, Helper, WorkOptions, HistoryElement, Command, Question, Attachment, InputView, MessageOrigin, QueuedMessage } from '../shared/protocol.ts';
-import { applyLifecycle, takeConsumed, withdrawable, type QueueOutcome } from '../shared/messageQueue.ts';
+import { applyLifecycle, originLabel, takeConsumed, withdrawable, type QueueOutcome } from '../shared/messageQueue.ts';
 import { separateAttachments, type Attachments } from './attachments.ts';
 import type { ToolOutputs } from './toolOutputs.ts';
 import { logPage, prependOlder, type LogCursor, type LogPage } from '../shared/logPages.ts';
@@ -534,6 +534,11 @@ export class Sessions extends EventEmitter {
     // the Overseer's list is behind: send it again
     if (!m) { this.lastEmission.delete(x.r.id); this.play(x); return 'gone'; }
     if (!withdrawable(m)) return 'failed';
+    const outcome = await this.takeBack(x, messageId);
+    this.play(x);
+    return outcome;
+  }
+  private async takeBack(x: Session, messageId: string): Promise<'ok' | 'taken' | 'failed'> {
     // still being prepared, or still in the input the SDK has not read: never reaches Claude Code; else, from its queue
     if (x.unsent.has(messageId)) x.withdrawn.add(messageId);
     else if (!x.input?.remove(u => u.uuid === messageId)) {
@@ -543,21 +548,32 @@ export class Sessions extends EventEmitter {
       if (!cancelled) return 'failed';
     }
     x.queue = x.queue.filter(q => q.id !== messageId);
-    this.play(x);
     return 'ok';
   }
 
-  /** Enviar ya: takes a queued message back, interrupts the turn (as Ctrl C, which also cancels what else is queued) and
-   *  sends it as a new one once the turn has stopped; otherwise, why not (withdraw()) */
+  /** Enviar ya: takes back everything still queued (the Overseer's and the rest, which the interrupt, as Ctrl C, would
+   *  cancel anyway), interrupts the turn and, once it has stopped, sends them as one message of the Overseer's, in queue
+   *  order; one Claude Code already took moves into the log, one that can't be taken back stays. With nothing taken
+   *  back, why not for the one clicked (withdraw()) */
   async sendNow(id: string, messageId: string): Promise<QueueOutcome> {
     const x = this.must(id);
     const m = x.queue.find(q => q.id === messageId);
-    const outcome = await this.withdraw(id, messageId);
-    if (!m || outcome !== 'ok') return outcome;
+    if (!m) return this.withdraw(id, messageId);
+    if (!withdrawable(m)) return 'failed';
+    const back: QueuedMessage[] = [];
+    let mine: QueueOutcome = 'failed';
+    for (const q of [...x.queue]) {
+      const outcome = await this.takeBack(x, q.id);
+      if (outcome === 'ok') back.push(q);
+      if (q.id === messageId) mine = outcome;
+    }
+    this.play(x);
+    if (!back.length) return mine;
     await this.interrupt(id);
-    // the turn that was stopped may still be ending: wait for it, so the message starts a turn of its own
+    // the turn that was stopped may still be ending: wait for it, so the messages start a turn of their own
     for (let i = 0; i < 100 && x.alive && ['starting', 'working', 'waiting'].includes(x.r.state); i++) await new Promise(r => setTimeout(r, 100));
-    this.send(id, m.text, m.attachments, m.origin);
+    const text = back.map(q => (withdrawable(q) ? q.text : `${originLabel(q.origin)}>\n${q.text}`)).join('\n\n');
+    this.send(id, text, back.flatMap(q => q.attachments ?? []));
     return 'ok';
   }
 

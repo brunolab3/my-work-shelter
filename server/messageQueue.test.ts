@@ -70,11 +70,43 @@ describe('the queue of a busy conversation', () => {
     await s.x.shipments;
     const mine = s.r.queue[1].id;
     s.x.q.cancelAsyncMessage = async () => false;   // Claude Code took it in the meantime, with no frame yet
-    expect(await s.sess.sendNow('w1', mine)).toBe('taken');
+    expect(await s.sess.withdraw('w1', mine)).toBe('taken');
     expect(s.r.queue).toEqual([expect.objectContaining({ text: 'From the bridge' })]);
     expect(s.users()).toEqual([expect.objectContaining({ text: 'Mine' })]);
     s.lifecycle(mine, 'started');   // the frame arriving late adds nothing
     expect(s.users()).toHaveLength(1);
+  });
+
+  it('send now takes back everything queued and, once the turn stops, sends it as one message in queue order', async () => {
+    const s = session();
+    s.x.q.interrupt = async () => { s.r.state = 'finished'; return { cancelled: [] }; };
+    const att = (name: string) => ({ name, path: `/tmp/${name}`, image: true });
+    s.sess.send('w1', 'First', [att('a.png')]);
+    s.sess.send('w1', 'From the bridge', [], ROOM);
+    s.sess.send('w1', 'Third', [att('b.png')]);
+    await s.x.shipments;
+    const ids = s.r.queue.map((m: any) => m.id);
+    expect(await s.sess.sendNow('w1', ids[2])).toBe('ok');
+    expect(s.cancelled).toEqual(ids);
+    expect(s.r.queue).toBeUndefined();
+    expect(s.users()).toEqual([expect.objectContaining({ text: 'First\n\nCommand Bridge (Néstor)>\nFrom the bridge\n\nThird', attachments: [att('a.png'), att('b.png')] })]);
+    expect(s.users()[0].origin).toBeUndefined();
+  });
+
+  it('one Claude Code already took is not repeated, and one that fails to come back does not hold the rest', async () => {
+    const s = session();
+    s.x.q.interrupt = async () => { s.r.state = 'finished'; return { cancelled: [] }; };
+    s.sess.send('w1', 'Taken');
+    s.sess.send('w1', 'Stuck');
+    s.sess.send('w1', 'Last');
+    await s.x.shipments;
+    const [taken, stuck] = s.r.queue.map((m: any) => m.id);
+    s.x.q.cancelAsyncMessage = async (u: string) => { if (u === stuck) throw new Error('busy'); return u !== taken; };
+    expect(await s.sess.sendNow('w1', taken)).toBe('ok');
+    expect(s.users().map((e: any) => e.text)).toEqual(['Taken', 'Last']);
+    expect(s.r.queue).toEqual([expect.objectContaining({ id: stuck })]);
+    s.lifecycle(taken, 'started');
+    expect(s.users()).toHaveLength(2);
   });
 
   it('a stale row (already gone from the queue) is reported and the summary sent again; a cancel that fails keeps it queued', async () => {
