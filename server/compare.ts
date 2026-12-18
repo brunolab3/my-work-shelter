@@ -3,7 +3,7 @@
 // `compare_changes` (mcpReview) y la enlaza en su respuesta: el Supervisor la abre en la ventana «Página» del juego,
 // deja notas en las líneas que quiera y le llegan a esa misma conversación (server/localPages.ts y
 // server/page/notes.js). Solo lee el repo: git diff y poco más, con el entorno de git del juego.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,7 @@ import { followFindings, type CompareReview, type PRRef } from '../shared/compar
  *  the link also works outside the game; they used to live in Application Support, which has one */
 export const COMPARES_FOLDER = path.join(DATA, 'compares');
 const OLD_COMPARES_FOLDER = path.join(path.dirname(ROOMS_FOLDERS), 'comparaciones');
-const MAX_LINES_FILE = 4000, MAX_LINES = 30000;
+const MAX_LINES_FILE = 4000, MAX_LINES = 30000, MAX_LINE_CHARS = 10_000;
 
 const git = (cwd: string, args: string[]) => new Promise<string>((ok, fail) =>
   execFile('git', ['-c', 'core.quotepath=off', ...args], { cwd, env: gitEnvironment(), timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }, (err, out, errOut) => (err ? fail(new Error(String(errOut || err.message).trim())) : ok(out))));
@@ -38,18 +38,45 @@ export async function compareBase(cwd: string, requested?: string): Promise<stri
   throw new Error(t('tool.compare.noBase'));
 }
 
-interface Line { type: ' ' | '+' | '-' | '@'; text: string; old?: number; newer?: number }
-interface FileDiff { path: string; before?: string; state: 'new' | 'deleted' | 'renamed' | 'changed'; binary: boolean; more: number; deletions: number; lines: Line[]; truncated: boolean }
+/** The default base when the branch, after being pushed, merged in the default branch (master/main brought in): the
+ *  pushed head merged with that same commit (a commit made here with both parents, not a ref), so the page shows only
+ *  what the branch adds on top: conflict resolutions and new commits. If that merge has conflicts, the merge-base with
+ *  the default branch. Nothing (`{}`) when the branch merged none of it since its push */
+export async function mergedBase(cwd: string, base: string, ref: string): Promise<{ since?: string; note?: string }> {
+  const exists = async (c: string) => !!c && !!(await gitOr(cwd, ['rev-parse', '--verify', '--quiet', c + '^{commit}']));
+  const isAncestor = (a: string, b: string) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false);
+  const remote = await gitOr(cwd, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+  let main = '';
+  for (const c of [remote, 'origin/main', 'origin/master', 'main', 'master']) if (c && await exists(c)) { main = c; break; }
+  if (!main || main === base || !(await isAncestor(base, ref))) return {};
+  // the merges made on the branch itself since its push, newest first, and the newest commit of the default branch they brought
+  let merged = '';
+  for (const l of (await gitOr(cwd, ['rev-list', '--merges', '--first-parent', '--parents', `${base}..${ref}`])).split('\n').filter(Boolean)) {
+    for (const p of l.split(' ').slice(2)) if (await isAncestor(p, main) && !(await isAncestor(p, base))) { merged = p; break; }
+    if (merged) break;
+  }
+  if (!merged) return {};
+  const tree = (await git(cwd, ['merge-tree', '--write-tree', '--no-messages', base, merged]).catch(() => '')).split('\n')[0].trim();
+  const since = tree && await gitOr(cwd, ['-c', 'user.name=work-shelter', '-c', 'user.email=work-shelter@localhost', 'commit-tree', tree, '-p', base, '-p', merged, '-m', 'work-shelter: compare base']);
+  if (since) return { since, note: t('tool.compare.mergedBase', { base, main, commit: merged.slice(0, 12) }) };
+  const fallback = await gitOr(cwd, ['merge-base', ref, main]);
+  return fallback ? { since: fallback, note: t('tool.compare.mergedConflicts', { base, main }) } : {};
+}
 
-/** Un diff unificado de git, por archivos y líneas (con sus números a cada lado) */
-export function parseDiff(diff: string): FileDiff[] {
+interface Line { type: ' ' | '+' | '-' | '@'; text: string; old?: number; newer?: number }
+interface FileDiff { path: string; before?: string; state: 'new' | 'deleted' | 'renamed' | 'changed'; binary: boolean; more: number; deletions: number; lines: Line[]; truncated: boolean;
+  leftOut?: boolean }   // its diff left out of the page so the rest fits (fitDiff); its counts stay
+
+/** A unified git diff, by files and lines (with their numbers on each side), fed line by line: the diff of a large
+ *  merge does not fit in memory as one string, so only the lines each file keeps are held */
+export function diffParser() {
   const files: FileDiff[] = []; let f: FileDiff | null = null; let old = 0, newer = 0;
-  for (const l of diff.split('\n')) {
+  const line = (l: string) => {
     if (l.startsWith('diff --git ')) {
       const m = /^diff --git a\/(.*) b\/(.*)$/.exec(l);
-      f = { path: m?.[2] ?? l.slice(11), state: 'changed', binary: false, more: 0, deletions: 0, lines: [], truncated: false }; files.push(f); continue;
+      f = { path: m?.[2] ?? l.slice(11), state: 'changed', binary: false, more: 0, deletions: 0, lines: [], truncated: false }; files.push(f); return;
     }
-    if (!f) continue;
+    if (!f) return;
     if (l.startsWith('new file mode')) f.state = 'new';
     else if (l.startsWith('deleted file mode')) f.state = 'deleted';
     else if (l.startsWith('rename from ')) { f.state = 'renamed'; f.before = l.slice(12); }
@@ -58,16 +85,36 @@ export function parseDiff(diff: string): FileDiff[] {
     else if (l.startsWith('@@')) {
       const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(l);
       old = Number(m?.[1] ?? 0); newer = Number(m?.[2] ?? 0);
-      if (f.lines.length < MAX_LINES_FILE) f.lines.push({ type: '@', text: l });
+      if (f.lines.length < MAX_LINES_FILE) f.lines.push({ type: '@', text: l.slice(0, MAX_LINE_CHARS) });
     } else if (/^[ +-]/.test(l) && !l.startsWith('+++ ') && !l.startsWith('--- ')) {
       const type = l[0] as ' ' | '+' | '-';
       if (type === '+') f.more++; else if (type === '-') f.deletions++;
-      if (f.lines.length >= MAX_LINES_FILE) { f.truncated = true; if (type !== '-') newer++; if (type !== '+') old++; continue; }
-      f.lines.push({ type, text: l.slice(1), old: type === '+' ? undefined : old, newer: type === '-' ? undefined : newer });
+      if (f.lines.length >= MAX_LINES_FILE) { f.truncated = true; if (type !== '-') newer++; if (type !== '+') old++; return; }
+      if (l.length > MAX_LINE_CHARS + 1) f.truncated = true;   // a minified line: its start is enough
+      f.lines.push({ type, text: l.slice(1, MAX_LINE_CHARS + 1), old: type === '+' ? undefined : old, newer: type === '-' ? undefined : newer });
       if (type !== '-') newer++; if (type !== '+') old++;
     }
+  };
+  return { line, files };
+}
+export function parseDiff(diff: string): FileDiff[] {
+  const p = diffParser();
+  for (const l of diff.split('\n')) p.line(l);
+  return p.files;
+}
+
+// generated files and lockfiles: the first ones left out of a page that does not fit
+const GENERATED = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|[^/]+\.lock|[^/]+\.lockb)$|\.min\.(js|css)$|\.(map|snap)$|(^|\/)(dist|build|vendor|node_modules|generated|__generated__)\//;
+/** Leaves diffs out until the page's lines fit: generated files and lockfiles first, the largest first, then the
+ *  largest of the rest. Their counts stay in the list. Returns how many were left out */
+export function fitDiff(files: FileDiff[], max = MAX_LINES): number {
+  let total = files.reduce((n, f) => n + f.lines.length, 0), out = 0;
+  const order = files.filter(f => f.lines.length).sort((a, b) => Number(GENERATED.test(b.path)) - Number(GENERATED.test(a.path)) || b.lines.length - a.lines.length);
+  for (const f of order) {
+    if (total <= max) break;
+    total -= f.lines.length; f.lines = []; f.leftOut = true; out++;
   }
-  return files;
+  return out;
 }
 
 // syntax colors: highlight.js from the CDN (the page's CSP allows cdnjs), applied by page/highlight.js before the notes layer
@@ -79,12 +126,13 @@ const anchor = (path: string) => 'f-' + path.replace(/[^a-zA-Z0-9]+/g, '-');
 const STATE: Record<FileDiff['state'], string> = { new: 'nuevo', deleted: 'borrado', renamed: 'renombrado', changed: '' };
 
 /** La página: resumen, índice de archivos y cada archivo con sus líneas (data-section: la nota dice de qué archivo es) */
-export function compareHtml(title: string, subtitle: string, files: FileDiff[]): string {
+export function compareHtml(title: string, subtitle: string, files: FileDiff[], notes: string[] = []): string {
   const more = files.reduce((n, f) => n + f.more, 0), deletions = files.reduce((n, f) => n + f.deletions, 0);
   let total = 0;
   const body = files.map(f => {
     const header = `<h2 class="fh"><a href="#${anchor(f.path)}">${esc(f.before ? `${f.before} → ${f.path}` : f.path)}</a> <span class="cuenta"><b class="mas">+${f.more}</b> <b class="menos">−${f.deletions}</b>${STATE[f.state] ? ` · ${STATE[f.state]}` : ''}</span></h2>`;
     if (f.binary) return `<section id="${anchor(f.path)}" data-section="${esc(f.path)}">${header}<p class="nota">${t('tool.compare.binary')}</p></section>`;
+    if (f.leftOut) return `<section id="${anchor(f.path)}" data-section="${esc(f.path)}">${header}<p class="nota">${t('tool.compare.leftOutFile')}</p></section>`;
     const rows = (total > MAX_LINES ? [] : f.lines).map(l => {
       total++;
       if (l.type === '@') return `<tr class="hunk"><td colspan="3">${esc(l.text)}</td></tr>`;
@@ -95,7 +143,7 @@ export function compareHtml(title: string, subtitle: string, files: FileDiff[]):
     const truncation = f.truncated || total > MAX_LINES ? `<p class="nota">${t('tool.compare.truncated')}</p>` : '';
     return `<section id="${anchor(f.path)}" data-section="${esc(f.path)}">${header}<table>${rows}</table>${truncation}</section>`;
   }).join('\n');
-  const index = files.map(f => `<li><a href="#${anchor(f.path)}">${esc(f.path)}</a> <b class="mas">+${f.more}</b> <b class="menos">−${f.deletions}</b></li>`).join('');
+  const index = files.map(f => `<li><a href="#${anchor(f.path)}">${esc(f.path)}</a> <b class="mas">+${f.more}</b> <b class="menos">−${f.deletions}</b>${f.leftOut ? ` <span class="nota-i">· ${t('tool.compare.leftOutMark')}</span>` : ''}</li>`).join('');
   return `<!doctype html><html lang="${language()}"><head><meta charset="utf-8"><title>${esc(title)}</title><link rel="stylesheet" href="${HLJS}/styles/github-dark.min.css"><style>
 body{margin:0;background:#0d1117;color:#e6edf3;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 main{max-width:1200px;margin:0 auto;padding:24px}
@@ -112,18 +160,28 @@ td.n{width:1%;min-width:44px;padding:0 8px;text-align:right;color:#6e7681;user-s
 td.c{white-space:pre-wrap;word-break:break-word;padding:0 12px 0 4px}.s{display:inline-block;width:14px;color:#8b949e;user-select:none}
 tr.add{background:rgba(46,160,67,.15)}tr.del{background:rgba(248,81,73,.15)}
 tr.hunk td{background:rgba(56,139,253,.1);color:#8b949e;padding:2px 12px}
-.nota{color:#8b949e;padding:8px 12px;margin:0}
+.nota{color:#8b949e;padding:8px 12px;margin:0}.nota-i{color:#d29922}
+.aviso{border:1px solid #9e6a03;background:rgba(187,128,9,.15);border-radius:6px;padding:8px 12px;margin:0 0 12px}
 </style></head><body><main>
 <h1>${esc(title)}</h1><p class="sub">${esc(subtitle)}</p>
+${notes.map(n => `<p class="aviso">${esc(n)}</p>`).join('')}
 <p class="resumen">${t(files.length === 1 ? 'tool.compare.filesOne' : 'tool.compare.filesMany', { n: files.length })}, <b class="mas">+${more}</b> <b class="menos">−${deletions}</b>. ${t('tool.compare.howToNote')}</p>
 ${files.length ? `<ul class="indice">${index}</ul>` : `<p class="nota">${t('tool.compare.noChanges')}</p>`}
 ${body}
 </main>${HIGHLIGHT}</body></html>`;
 }
 
-// git diff --no-index sale con 1 cuando hay diferencias: no es un error
-const newFileDiff = (cwd: string, f: string) => new Promise<string>(ok =>
-  execFile('git', ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', f], { cwd, env: gitEnvironment(), timeout: 30_000, maxBuffer: 16 * 1024 * 1024 }, (_e, out) => ok(String(out ?? ''))));
+/** git's output, line by line as it comes and never whole: a diff has no size limit (a merge, a lockfile). `codes`: the
+ *  exit codes that are not an error (git diff --no-index exits with 1 when there are differences) */
+const gitLines = (cwd: string, args: string[], line: (l: string) => void, codes = [0]) => new Promise<void>((ok, fail) => {
+  const p = spawn('git', ['-c', 'core.quotepath=off', ...args], { cwd, env: gitEnvironment(), timeout: 120_000 });
+  let rest = '', errOut = '';
+  p.stdout.setEncoding('utf8');
+  p.stdout.on('data', (d: string) => { const ls = (rest + d).split('\n'); rest = ls.pop()!; for (const l of ls) line(l); });
+  p.stderr.on('data', d => { if (errOut.length < 4000) errOut += d; });
+  p.on('error', fail);
+  p.on('close', code => { if (rest) line(rest); codes.includes(code ?? -1) ? ok() : fail(new Error(errOut.trim() || `git ${args[0]}: ${code}`)); });
+});
 
 /** Compares go once their task is finished (every worktree they cover removed, by the game's task cleanup or by
  *  hand) and, the rest, after two weeks: nobody reviews them any more. At startup and every few minutes (main.ts) */
@@ -156,20 +214,26 @@ export async function compareFiles(cwd: string, o: { base?: string; uncommitted?
   const head = await gitOr(root, ['rev-parse', '--verify', '--quiet', ref + '^{commit}']);
   if (other && !head) throw new Error(t('tool.compare.noSuchHead', { head: ref }));
   const base = await compareBase(root, o.base);
-  const since = (await gitOr(root, ['merge-base', base, ref])) || base;
+  const merged = o.base ? {} : await mergedBase(root, base, ref);   // a base passed explicitly is used as is
+  const since = merged.since || (await gitOr(root, ['merge-base', base, ref])) || base;
   // its name: the branch's, or the commit itself (never the checkout's branch, so the pre-flight gate only takes it for that branch)
   const branch = (await gitOr(root, ['rev-parse', '--abbrev-ref', ref])) || (other ? head.slice(0, 12) : 'HEAD');
   const uncommitted = !other && o.uncommitted !== false;
-  const diff = await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', '--unified=3', since, ...(uncommitted ? [] : [head || 'HEAD']), '--']);
-  // los archivos nuevos que git aún no sigue también cuentan (si no, lo recién creado no saldría)
-  let extra = '';
-  if (uncommitted) for (const f of (await gitOr(root, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean).slice(0, 100)) extra += await newFileDiff(root, f);
-  return { root, base, branch, head, uncommitted, files: parseDiff(diff + extra) };
+  const p = diffParser();
+  await gitLines(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', '--unified=3', since, ...(uncommitted ? [] : [head || 'HEAD']), '--'], p.line);
+  // new files git does not track yet count too (otherwise what was just created would not show)
+  if (uncommitted) for (const f of (await gitOr(root, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean).slice(0, 100))
+    await gitLines(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', f], p.line, [0, 1]).catch(() => {});
+  const leftOut = fitDiff(p.files);
+  const notes = [merged.note, leftOut ? t('tool.compare.leftOut', { n: leftOut }) : ''].filter((n): n is string => !!n);
+  return { root, base, since: merged.since, branch, head, uncommitted, files: p.files, notes };
 }
 
 /** Lo que dice de sí una página de comparación (`<página>.json` al lado): de qué worktree, rama y commit es cada parte.
  *  Así una validación queda atada a un commit: uno nuevo la deja vieja (shared/preflight.ts) */
-export interface CompareSidecar { ts: number; parts: { worktree: string; branch: string; head: string; base: string; uncommitted?: boolean }[]; review?: CompareReview;
+export interface CompareSidecar { ts: number; parts: { worktree: string; branch: string; head: string; base: string; uncommitted?: boolean;
+  since?: string }[];   // the commit the diff starts from, when it is not the merge-base with `base` (mergedBase)
+  review?: CompareReview;
   pr?: PRRef }   // a page of someone else's PR, reviewed in the Review room (server/prAiReview.ts)
 export const sidecarOf = (file: string) => file.replace(/\.html$/, '.json');
 export const readSidecar = (file: string): Promise<CompareSidecar | undefined> =>
@@ -198,14 +262,14 @@ const pageName = (s: string) => s.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100
 
 /** Genera la página de un repo y devuelve dónde ha quedado */
 export async function buildCompare(cwd: string, o: { base?: string; uncommitted?: boolean; head?: string; title?: string; name?: string; pr?: PRRef } = {}, folder = COMPARES_FOLDER) {
-  const { root, base, branch, head, uncommitted, files } = await compareFiles(cwd, o);
+  const { root, base, since, branch, head, uncommitted, files, notes } = await compareFiles(cwd, o);
   const repo = path.basename(root);
   const title = o.title?.trim() || `${repo} · ${branch}`;
   const subtitle = t('tool.compare.subtitle', { branch: branch, base }) + (uncommitted ? t('tool.compare.withUncommitted') : '');
   const file = path.join(folder, pageName(o.name ?? `${repo}-${branch}`));
   const review = await keptReview(file, root, head);
-  await writePage(file, compareHtml(title, subtitle, files), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base, ...uncommitted ? { uncommitted } : {} }], ...review ? { review } : {}, ...o.pr ? { pr: o.pr } : {} });
-  return { file, root, base, branch, head, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
+  await writePage(file, compareHtml(title, subtitle, files, notes), { ts: Date.now(), parts: [{ worktree: path.resolve(root), branch, head, base, ...uncommitted ? { uncommitted } : {}, ...since ? { since } : {} }], ...review ? { review } : {}, ...o.pr ? { pr: o.pr } : {} });
+  return { file, root, base, branch, head, notes, files: files.length, more: files.reduce((n, f) => n + f.more, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) };
 }
 
 /** Which conversation made each compare (its Claude Code id): the intercom lists them under 📄 Pages. One line per
@@ -281,7 +345,7 @@ export function mcpReview(cwd: () => string, preflight?: { state(cwd: string): P
             const r = await buildCompare(where, { base, uncommitted, head, title });
             const id = claudeId?.();
             if (id && r.head) await recordCompare({ claudeId: id, ts: Date.now(), file: r.file, branch: r.branch, head: r.head, worktree: path.resolve(r.root) }).catch(() => {});
-            return { content: [{ type: 'text', text: t('tool.compare.ready', { link: pageLink(r.file), branch: r.branch, base: r.base, n: r.files, more: r.more, less: r.deletions }) }] };
+            return { content: [{ type: 'text', text: [t('tool.compare.ready', { link: pageLink(r.file), branch: r.branch, base: r.base, n: r.files, more: r.more, less: r.deletions }), ...r.notes].join('\n') }] };
           } catch (e) { return { content: [{ type: 'text', text: t('tool.compare.failed', { error: (e as Error).message }) }], isError: true }; }
         }),
     ],

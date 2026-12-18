@@ -127,7 +127,7 @@ export class CompareReviewer {
     await this.ctx.git(folder, ['checkout', '-q', '--detach', '--force', head]);
     // the base by its commit: the copy has none of the room's branches
     const baseAt = (await this.ctx.git(worktree, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).catch(() => '')).trim() || base;
-    const mergeBase = (await this.ctx.git(folder, ['merge-base', baseAt, head]).catch(() => baseAt)).trim() || baseAt;
+    const mergeBase = part.since || (await this.ctx.git(folder, ['merge-base', baseAt, head]).catch(() => baseAt)).trim() || baseAt;   // since: the page's own start (a merge of the default branch)
     const reviewed = s.review.reviewed;
     const after = !!reviewed && await this.ctx.git(folder, ['merge-base', '--is-ancestor', reviewed, head]).then(() => true, () => false);
     const { from, incremental } = reviewFrom(reviewed, mergeBase, head, after);

@@ -1,6 +1,6 @@
 // La página de comparación para revisar cambios con notas (compare.ts): con un repo de verdad
 import { describe, expect, it } from 'vitest';
-import { buildCompare, cleanCompares, compareFolder, comparesOf, parseDiff, recordCompare, readHistory, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
+import { buildCompare, cleanCompares, compareFolder, comparesOf, fitDiff, parseDiff, recordCompare, readHistory, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -78,6 +78,51 @@ describe('comparación de cambios', () => {
     await expect(buildCompare(d, { head: 'no-existe' })).rejects.toThrow(/no-existe/);
     await expect(buildCompare(d, { head: 'main', uncommitted: true })).rejects.toThrow(/main/);
     expect((await buildCompare(d, { head: 'HEAD', uncommitted: false })).more).toBe(2);
+  });
+
+  it('a branch that merged main after its push: only what it adds on top, not what main brought; a conflicting merge falls back to the merge-base', async () => {
+    const d = repo();
+    const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', ...a], { cwd: d }).toString();
+    const origin = mkdtempSync(path.join(os.tmpdir(), 'origin-'));
+    execFileSync('git', ['init', '-q', '--bare', origin]);
+    g('remote', 'add', 'origin', origin); g('add', '.'); g('commit', '-qm', 'more'); g('push', '-q', '-u', 'origin', 'main', 'tarea');
+    g('checkout', '-q', 'main');
+    writeFileSync(path.join(d, 'master1.ts'), 'export const m = 1;\n'); writeFileSync(path.join(d, 'master2.ts'), 'export const n = 2;\n');
+    g('add', '.'); g('commit', '-qm', 'main moves'); g('push', '-q', 'origin', 'main');
+    g('checkout', '-q', 'tarea'); g('merge', '-q', '--no-edit', 'origin/main');
+    writeFileSync(path.join(d, 'despues.ts'), 'export const z = 3;\n'); g('add', '.'); g('commit', '-qm', 'after the merge');
+    const r = await buildCompare(d, { uncommitted: false });
+    const html = readFileSync(r.file, 'utf8');
+    expect([r.base, r.files]).toEqual(['origin/tarea', 1]);
+    expect(html).toContain('despues.ts');
+    expect(html).not.toContain('master1.ts');
+    expect(r.notes.join()).toMatch(/origin\/main/);
+    expect(JSON.parse(readFileSync(sidecarOf(r.file), 'utf8')).parts[0].since).toMatch(/^[0-9a-f]{40}$/);
+    expect((await buildCompare(d, { base: 'origin/tarea', uncommitted: false })).files).toBe(3);   // a base passed explicitly, as is
+    // main changes a.ts against the pushed head: merging it onto origin/tarea conflicts
+    g('checkout', '-q', 'main'); writeFileSync(path.join(d, 'a.ts'), 'const a = 9;\nconst b = 0;\n'); g('commit', '-qam', 'conflict'); g('push', '-q', 'origin', 'main');
+    g('checkout', '-q', 'tarea');
+    try { g('merge', '-q', '--no-edit', 'origin/main'); } catch { /* conflict */ }
+    writeFileSync(path.join(d, 'a.ts'), 'const a = 9;\nconst b = "<script>3</script>";\n'); g('commit', '-qam', 'resolved');
+    const c = await buildCompare(d, { uncommitted: false });
+    expect(c.notes.join()).toMatch(/conflict/);
+    expect(readFileSync(c.file, 'utf8')).not.toContain('master1.ts');
+  });
+  it('a diff over the limit: a page with every file and its counts, the diffs that fit, lockfiles left out first, and a note', async () => {
+    const d = repo();
+    const big = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n';
+    writeFileSync(path.join(d, 'package-lock.json'), big(3500));
+    for (let i = 0; i < 9; i++) writeFileSync(path.join(d, `big${i}.ts`), big(3900));
+    const r = await buildCompare(d);
+    const html = readFileSync(r.file, 'utf8');
+    expect(r.files).toBe(13);
+    expect(r.notes.join()).toMatch(/^3 /);   // the lockfile, then the two largest
+    expect(html).toMatch(/package-lock\.json<\/a> <b class="mas">\+3500<\/b>/);
+    expect(html).toContain('data-section="suelto.ts:1"');   // the small ones keep their diff
+    expect(html).not.toContain('data-section="package-lock.json:1"');
+    const files = parseDiff('diff --git a/yarn.lock b/yarn.lock\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/x.ts b/x.ts\n@@ -1,2 +1,2 @@\n-a\n+b\n c\n');
+    expect(fitDiff(files, 4)).toBe(1);
+    expect(files.map(f => [f.path, !!f.leftOut, f.more])).toEqual([['yarn.lock', true, 1], ['x.ts', false, 1]]);
   });
 
   it('los números de línea de cada lado', () => {
