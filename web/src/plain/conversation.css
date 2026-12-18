@@ -46,6 +46,10 @@
 .plain-rail-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
 .plain-rail-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plain-rail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plain-rail-actions .plain-chip.danger { color: #f0883e; }
+.plain-rail-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; width: 100%; padding: 8px; background: #2a2414; border: 1px solid #5c4a1a; border-radius: 6px; }
+.plain-rail-confirm b { width: 100%; }
+.plain-rail-notice { width: 100%; margin: 0; color: #f0883e; font-size: 12px; }
 .plain-convo .console-data { font: 12px var(--t-mono); color: var(--dim); text-align: left; }
 .plain-convo .console-data b { color: var(--text); }
 .plain-convo .chip-state { font: 600 11px var(--t-mono); border-radius: 8px; padding: 1px 8px; animation: none; }

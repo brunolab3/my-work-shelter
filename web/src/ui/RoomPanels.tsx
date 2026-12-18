@@ -23,7 +23,7 @@ import { goA } from './Panels';
 import { idCopy } from './copies';
 import { claimVisitors, restoreIntercom } from './intercom/state';
 import { openGit } from './git/window';
-import type { InfoRepo } from '@shared/protocol';
+import { inspectWorktree, mergerOf, mergeAndClean, discardWorktree, type WorktreeInfo } from './worktreeActions';
 
 // el resumen del aspecto (shared/appearance.ts) sale en español: se traduce por partes
 const trSummary = (s: string) => { const k = s.indexOf(': '); return tIs(s.slice(0, k)) + ': ' + s.slice(k + 2).split(', ').map(x => tIs(x)).join(', '); };
@@ -447,15 +447,15 @@ function PanelWorktree() {
   const roomId: string = d?.roomId;
   const dwellers = juego.use(e => e.dwellers.filter(h => h.room === roomId));
   const room = live.use(e => e.state?.rooms?.find((s: any) => s.id === roomId));
-  const [info, setInfo] = useState<any>(null);
+  const [info, setInfo] = useState<WorktreeInfo | null>(null);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
-  const load = () => client.action<any>('worktree.inspect', { path }).then(setInfo).catch(e => setError(e.message));
+  const load = () => inspectWorktree(path).then(setInfo).catch(e => setError(e.message));
   useEffect(() => { load(); }, [path]);
   // el worktree es una copia de su autor: él trabaja dentro e integra; si no es de esta sala, quien esté libre
   const authorId = live.use(e => e.repos?.[roomId]?.worktrees?.find((w: any) => w.path === path)?.author);
   const inside = live.use(e => Object.values(e.sessions).find((s: any) => s.state !== 'closed' && (s.cwd === path || s.cwd?.startsWith(path + '/'))) as any);
-  const free = dwellers.find(h => h.id === authorId) ?? dwellers.find(h => h.state === 'idle' || h.state === 'sleeping' || h.state === 'finished') ?? dwellers[0];
+  const free = mergerOf(dwellers, authorId);
   const insideWho = inside && dwellers.find(h => h.id === inside.dwellerId);
   // la copia holográfica habla por su propio intercomunicador (también de lo que hace dentro)
   const copy = juego.use(e => e.copies.find(c => c.id === idCopy(path)));
@@ -465,17 +465,14 @@ function PanelWorktree() {
     { text: t('windows.openATerminalInside'), f: async () => { const { openTerminalIn } = await import('./Terminals'); closePanel(); openTerminalIn('wt:' + path, roomId, `${room?.name ?? ''} · ${info.branch}`, path); } },
     ...(copy || free ? [{ text: copy ? <>{t('panels.workInsideWithTheCopy')}</> : <>{t('panels.workInsideWith')} <b>{free!.name}</b></>, hint: t('panels.newSessionInThisWorktree'), f: () => { juego.set({ workIn: { cwd: path, branch: info.branch } }); closePanel(); goA(roomId, copy?.id ?? free!.id, true); } }] : []),
     ...(free ? [{ text: <>{t('panels.mergeHave')} <b>{free.name}</b> {t('panels.mergeTheBranchAndClean')}</>, hint: t('panels.intoBaseWithTheirPermissions', { base: info.base }), f: async () => {
-      const prompt = await client.action<string>('worktree.integratePrompt', { path });
-      client.send({ t: 'start', dwellerId: free.id, roomId, prompt, options: {} });
+      await mergeAndClean(roomId, path, free.id);
       closePanel(); goA(roomId, free.id, true);
     } }] : []),
     { text: info.busy ? t('panels.discardNoSomeoneIsWorking') : confirm ? t('panels.againEnterOrClickDelete') : t('panels.discardTheCopyTurnsOff'), danger: true, powerOff: info.busy, f: async () => {
       if (info.busy) { SFX.notAllowed(); return; }
       if (!confirm) { setConfirm(true); return; }
       try {
-        await client.action('worktree.discard', { path, force: info.state.length > 0 || info.commits.length > 0 }); SFX.powerOff(); closePanel();
-        // el holograma se apaga ya, sin esperar al próximo repaso de los repos
-        client.action<InfoRepo>('repo', { roomId }).then(r => live.set(e => ({ repos: { ...e.repos, [roomId]: r } }))).catch(() => {});
+        await discardWorktree(roomId, info); closePanel();
       } catch (e) { setError((e as Error).message); setConfirm(false); }
     } },
   ] : [];

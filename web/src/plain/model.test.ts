@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId, talkerOf, isJumpKey, roomTabs } from './model';
+import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId, talkerOf, isJumpKey, roomTabs, railActions } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -128,5 +128,12 @@ describe('which tabs a room gets', () => {
     expect(roomTabs('review', false)).toEqual(['review', 'git']);
     expect(roomTabs('git', false)).toEqual(['git']);
     for (const type of ['logistics', 'comms', 'calendar', 'vault', 'gate']) expect(roomTabs(type, false)).toEqual(['room']);
+  });
+});
+
+describe('the conversation rail\'s actions', () => {
+  it('a task can be merged and cleaned or discarded; a room\'s main copy can\'t', () => {
+    expect(railActions(true)).toEqual(['changes', 'terminal', 'merge', 'discard']);
+    expect(railActions(false)).toEqual(['changes', 'terminal']);
   });
 });

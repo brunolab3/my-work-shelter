@@ -28,6 +28,11 @@ export function roomTabs(roomType: string, onTask: boolean): (PanelId | 'room')[
   return roomType === 'review' ? ['review', 'git'] : roomType === 'git' ? ['git'] : ['room'];
 }
 
+/** The conversation rail's own actions: its changes and terminal and, on a task, merging and cleaning up or discarding
+ *  its worktree (the copy's panel's, ui/worktreeActions.ts) */
+export type RailAction = 'changes' | 'terminal' | 'merge' | 'discard';
+export const railActions = (onTask: boolean): RailAction[] => ['changes', 'terminal', ...(onTask ? ['merge', 'discard'] as const : [])];
+
 export type Urgency = 'waiting' | 'error' | 'unread' | 'working' | 'idle';
 // hologram: a dweller works in its worktree (an open conversation there), shown in the task's color
 // marks: ⏰ when, ✉ n, ⚑ (as the shelter's tags), on a task's hologram or a room's dweller (its main copy)

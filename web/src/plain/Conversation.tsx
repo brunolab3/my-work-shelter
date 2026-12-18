@@ -21,9 +21,11 @@ import { StateChip, openLocalPage } from '../ui/intercom/actions';
 import { openGit } from '../ui/git/window';
 import { MAC } from '../ui/windows';
 import { DeploymentBoard } from '../ui/Deploy';
+import { inspectWorktree, mergerOf, mergeAndClean, discardWorktree, type WorktreeInfo } from '../ui/worktreeActions';
+import { SFX } from '../ui-core/audio';
 import type { View, TabCom } from '../ui/intercomSync';
-import { isJumpKey } from './model';
-import { view, showPanel, foldRail } from './view';
+import { isJumpKey, railActions, sectionOf } from './model';
+import { view, go, showPanel, foldRail } from './view';
 import { useTalkerOf } from './world';
 import { Stage, repoPath, openTerminalOf } from './panels';
 import type { PanelProps } from './slots';
@@ -177,17 +179,48 @@ function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSum
 }
 
 // «Changes»: the newest compare page made of this worktree or repo (compare_changes), or else the git client on it
-// (Version Control's tab); «Terminal»: its terminal, as t
+// (Version Control's tab); «Terminal»: its terminal, as t. On a task, its copy's panel's «Merge and clean» and «Discard»
+// (ui/worktreeActions.ts): merging starts the merger's conversation in the main copy and goes there; discarding asks inline
+// with what would be lost, and once gone the room shows its main copy
 function PlaceActions({ roomId, task }: PanelProps) {
   const path = repoPath(roomId, task);
   const changes = () => client.action<{ file: string } | null>('compares.ofWorktree', { path })
     .then(r => { if (r?.file) openLocalPage(Promise.resolve(r.file)); else openGit({ path, view: 'changes' }); }, () => openGit({ path, view: 'changes' }));
+  const actions = railActions(!!task);
   return (
     <div className="plain-rail-actions">
       {path && <button className="plain-chip" data-testid="plain-rail-changes" title={t('plain.convo.changesHint')} onClick={changes}>{t('plain.convo.changes')}</button>}
       <button className="plain-chip" data-testid="plain-rail-terminal" title={t('plain.convo.terminalHint')} onClick={() => openTerminalOf(roomId, task)}>{t('plain.convo.terminal')}</button>
+      {task && actions.includes('merge') && <TaskCleanup roomId={roomId} path={task.path} />}
     </div>
   );
+}
+
+function TaskCleanup({ roomId, path }: { roomId: string; path: string }) {
+  const dwellers = juego.use(e => e.dwellers.filter(h => h.room === roomId));
+  const authorId = live.use(e => e.repos[roomId]?.worktrees?.find(w => w.path === path)?.author);
+  const merger = mergerOf(dwellers, authorId);
+  const [asking, setAsking] = useState<WorktreeInfo | null>(null);
+  const [notice, setNotice] = useState('');
+  const mainCopy = () => go(roomId, sectionOf(live.get().state?.rooms?.find((r: any) => r.id === roomId)?.type) ?? 'rooms', null);
+  const merge = () => merger && mergeAndClean(roomId, path, merger.id)
+    .then(() => dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId, dwellerId: merger.id, talk: true } })), e => setNotice((e as Error).message));
+  const discard = () => { setNotice(''); inspectWorktree(path).then(info => {
+    if (info.busy) { SFX.notAllowed(); setNotice(t('panels.discardNoSomeoneIsWorking')); } else setAsking(info);
+  }, e => setNotice((e as Error).message)); };
+  const confirm = () => asking && discardWorktree(roomId, asking).then(mainCopy, e => { setAsking(null); setNotice((e as Error).message); });
+  return <>
+    {merger && <button className="plain-chip" data-testid="plain-rail-merge" title={t('plain.convo.mergeHint', { name: merger.name })} onClick={merge}>{t('plain.convo.merge')}</button>}
+    <button className="plain-chip danger" data-testid="plain-rail-discard" title={t('plain.convo.discardHint')} onClick={discard}>{t('plain.convo.discard')}</button>
+    {asking && <div className="plain-rail-confirm" role="alertdialog" data-testid="plain-rail-discard-confirm">
+      <b>{t('plain.convo.discardAsk')}</b>
+      {(asking.state.length > 0 || asking.commits.length > 0 || asking.ignored.length > 0) && <span className="plain-dim">
+        {t('panels.youWillLoseChangesUncommitted', { changes: asking.state.length, commits: asking.commits.length, base: asking.base })}{asking.ignored.length ? t('panels.andNIgnoredFilesE', { n: asking.ignored.length, eg: asking.ignored.slice(0, 3).join(', ') }) : ''}.</span>}
+      <button className="plain-chip danger" data-testid="plain-rail-discard-yes" onClick={confirm}>{t('plain.convo.discardYes')}</button>
+      <button className="plain-chip" autoFocus data-testid="plain-rail-discard-no" onClick={() => setAsking(null)}>{t('plain.convo.cancel')}</button>
+    </div>}
+    {notice && <p className="plain-rail-notice" role="status">{notice}</p>}
+  </>;
 }
 
 /** A task's «PRs» tab: the deployment board with only its PRs in every repo; its Esc comes back to the conversation */

@@ -2,7 +2,7 @@
 // opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar, a repo room
 // has only its conversation and room panel (no generic tabs) and Version Control its Git client, a room's conversation is
 // its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
-// Terminal, the task's PRs tab, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
+// Terminal, the task's PRs tab, the task's Merge and clean and Discard, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
 // Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
@@ -14,7 +14,7 @@
 // client (npx vite build). Usage: node scripts/qa-plain.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withToken } from './token.mjs';
@@ -195,6 +195,7 @@ try {
     // (the server reads the history and what is open outside the shelter: slow under load)
     check(await pg.waitForSelector(`${convo} ${id('plain-convo-resume')}`, { timeout: 30000 }).then(x => x.textContent(), () => '').then(x => x.includes('QA old conversation')), 'its recent conversations list the old one');
     check(await pg.isVisible(`${convo} ${id('plain-rail')} .chip-state`), 'the right rail shows the state');
+    check(!(await pg.$(`${convo} ${id('plain-rail-merge')}`)) && !(await pg.$(`${convo} ${id('plain-rail-discard')}`)), 'the room\'s main copy has no «Merge and clean» or «Discard»');
     await pg.screenshot({ path: `${dir}/plain-convo-empty.png` });
     await pg.click(`${convo} ${id('plain-convo-resume')}`); await sleep(300);
     check(await pg.isVisible(`${convo} .formulario .transcript-preview`) && await pg.evaluate(old => window.__intercoms.get().list.some(c => c.tabs.some(x => x.view.resume?.claudeId === old)), OLD), 'clicking it opens it to resume in this tab');
@@ -274,6 +275,24 @@ try {
     await pg.screenshot({ path: `${dir}/plain-task-prs.png` });
     await pg.click(`${id('plain-panel-taskprs')} .console-label`); await pg.keyboard.press('Escape'); await sleep(300);
     check(await pg.isVisible(`${id('plain-panel-conversation')} ${id('plain-convo')}`), 'its Esc comes back to the conversation');
+    // the task's cleanup in the rail, as its copy's panel: «Merge and clean» (with qa-alpha's dweller) and «Discard», which
+    // asks first; cancelling keeps the worktree, confirming removes it and the room shows its main copy
+    check(await pg.isVisible(`${convo} ${id('plain-rail-merge')}`) && await pg.isVisible(`${convo} ${id('plain-rail-discard')}`), 'on the task, the rail has «Merge and clean» and «Discard»');
+    await pg.click(`${convo} ${id('plain-rail-discard')}`);
+    check(await pg.waitForSelector(`${convo} ${id('plain-rail-discard-confirm')}`, { timeout: 8000 }).then(() => true, () => false), '«Discard» asks first');
+    await pg.screenshot({ path: `${dir}/plain-task-discard.png` });
+    await pg.click(`${convo} ${id('plain-rail-discard-no')}`); await sleep(300);
+    check(!(await pg.$(`${convo} ${id('plain-rail-discard-confirm')}`)) && existsSync(COPY), 'cancelling keeps the worktree');
+    // the server's rules hold: the task's terminal (opened above) keeps it, with the server's reason in the rail
+    await pg.click(`${convo} ${id('plain-rail-discard')}`);
+    await pg.click(`${convo} ${id('plain-rail-discard-yes')}`, { timeout: 8000 });
+    check(await pg.waitForSelector(`${convo} .plain-rail-notice`, { timeout: 8000 }).then(() => true, () => false) && existsSync(COPY), 'with a terminal open in it, discarding is refused with the reason');
+    await pg.evaluate(() => { for (const v of window.__windows.terminals.get().list) if (/^task:/.test(v.id)) window.__client.send({ t: 'terminalClose', id: v.id }); }); await sleep(500);
+    await pg.click(`${convo} ${id('plain-rail-discard')}`);
+    await pg.click(`${convo} ${id('plain-rail-discard-yes')}`, { timeout: 8000 });
+    check(await pg.waitForFunction(() => !document.querySelector('[data-testid="plain-sidebar"] .plain-task'), null, { timeout: 10000 }).then(() => true, () => false) && !existsSync(COPY), 'confirming removes the worktree');
+    const landed = await pg.waitForFunction(s => !JSON.parse(localStorage.getItem('shelter.plain.view') ?? '{}').rooms?.['qa-alpha']?.task && !!document.querySelector(s), convo, { timeout: 8000 }).then(() => true, () => false);
+    check(landed && (await current()).includes('qa-alpha'), 'and the room shows its main copy\'s conversation');
     // «go to» a dweller to talk (a COM chip, ⌘K, a notice): its room's conversation, from any section
     await pg.click(id('plain-tab-board')); await sleep(200);
     await pg.evaluate(hid => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { dwellerId: hid, talk: true } })), hid);
