@@ -112,7 +112,7 @@ describe('savedIntercoms / restoredIntercoms: conversations lost in a restart', 
     { dwellerId: 'eva', maximized: false, z: 4, known: ['s4'], active: 'e1', tabs: [{ id: 'e1', view: { type: 'session', sessionId: 's4' }, memory: memory('c4') }] },
   ];
   const reload = (l: WindowCom[]) => { let n = 0; return restoredIntercoms(JSON.parse(JSON.stringify(savedIntercoms(l))), () => 'n' + (++n), () => 10); };
-  const sync = (l: WindowCom[]) => { let n = 100; return syncIntercoms({ list: l, sessions: {}, owner: s => s.dwellerId, closing: new Set(), talking: 'ana', newId: () => 'm' + (++n), nextZ: () => 20 }).next; };
+  const sync = (l: WindowCom[]) => { let n = 100; return syncIntercoms({ list: l, sessions: {}, owner: s => s.dwellerId ?? '', closing: new Set(), talking: 'ana', newId: () => 'm' + (++n), nextZ: () => 20 }).next; };
   const resumes = (l: WindowCom[]) => l.map(v => [v.dwellerId, v.tabs.map(p => p.view.type === 'new' ? p.view.resume?.claudeId : p.view.type)]);
 
   it('with no sessions left, every noted one comes back as a tab to resume, in view or not', () => {

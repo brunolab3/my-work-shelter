@@ -7,7 +7,7 @@ import type { SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import { t } from '../shared/language.ts';
 
 export interface HandoffDeps {
-  start(m: { dwellerId: string; roomId: string; prompt: string; options: WorkOptions }): Promise<string>;
+  start(m: { dwellerId?: string; roomId: string; prompt: string; options: WorkOptions }): Promise<string>;
   close(id: string): void;
   moved?(old: SessionSummary, newId: string): void;
 }

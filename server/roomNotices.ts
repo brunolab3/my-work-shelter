@@ -40,10 +40,10 @@ export interface CtxRooms {
   // to a busy conversation it waits for its turn to end (the scheduled list, server/scheduled.ts: hold); `fromSession`:
   // the conversation that wrote it, whose ⏰ list shows it while it waits; `now`: into its queue at once, never held
   notify(sessionId: string, text: string, origin?: MessageOrigin, fromSession?: string, now?: boolean): boolean;
-  // una conversación nueva con el habitante, en automático: en `cwd`, en un worktree nuevo llamado `worktree` o, sin
+  // a new conversation in that room, in auto mode: en `cwd`, en un worktree nuevo llamado `worktree` o, sin
   // ninguno, en la carpeta de la sala; `inWorktree` dice si el worktree pedido sigue en pie (falso si la carpeta de la
   // sala no es un repo git y la conversación arrancó en ella)
-  start(roomId: string, dwellerId: string, prompt: string, where?: { cwd?: string; worktree?: string }): Promise<{ id: string; inWorktree: boolean }>;
+  start(roomId: string, prompt: string, where?: { cwd?: string; worktree?: string }): Promise<{ id: string; inWorktree: boolean }>;
   // dentro de la misma sala no hay robot: el habitante se lo da en mano al holograma de la conversación que lo recibe
   delivery?(roomId: string, a: { worktree?: string; sessionId?: string }): void;
   notice(text: string): void;
@@ -111,7 +111,6 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
   const origin = rooms.find(s => s.id === since), target = findRoom(rooms, room);
   if (!target) return { ok: false, text: tr('tool.rooms.noRoom', { room: room, rooms: rooms.map(s => `${s.id} (${s.name})`).join(', ') }) };
   const same = target.id === since;
-  if (!target.dweller) return { ok: false, text: tr('tool.rooms.noDweller', { room: target.name }) };
   if (!message.trim()) return { ok: false, text: tr('tool.rooms.empty') };
   let k = taskKeyOf?.trim() ? taskKey(taskKeyOf) : undefined;
   if (taskKeyOf?.trim() && !k) return { ok: false, text: tr('tool.rooms.badKey', { key: taskKeyOf ?? '' }) };
@@ -182,7 +181,7 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
       ? worktreeName(`${k} ${message.trim().split('\n')[0].replace(new RegExp(k, 'ig'), '')}`, now)
       : slugWorktreeName(k, worktreeSuffix(now));
     let inWorktree: boolean;
-    try { ({ id: receiver, inWorktree } = await ctx.start(target.id, target.dweller.id, text, cwd ? { cwd } : worktree ? { worktree } : undefined)); }
+    try { ({ id: receiver, inWorktree } = await ctx.start(target.id, text, cwd ? { cwd } : worktree ? { worktree } : undefined)); }
     catch (e) { return { ok: false, text: tr('tool.rooms.couldNotStart', { room: target.name, error: (e as Error).message }) }; }
     if (thread) threads.set(`${target.id}/${thread}`, receiver);
     // dónde ha caído de verdad: si no se pudo hacer el worktree, se dice (nunca a la copia principal en silencio)
@@ -222,7 +221,7 @@ export function cleanupThread(ctx: CtxRooms, since: string, wt: { path: string; 
 const text = (s: string) => ({ content: [{ type: 'text' as const, text: s }] });
 
 export function mcpRooms(ctx: CtxRooms, since: string, fromSession?: string, inWorktree = false) {
-  const rooms = ctx.rooms().filter(s => s.dweller);
+  const rooms = ctx.rooms();
   return createSdkMcpServer({
     name: MCP.rooms, version: '1.0.0',
     tools: [

@@ -58,7 +58,7 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
   let changed = false, handoff: string | null = null;
   const liveByDweller = new Map<string, SessionSummary[]>(), owner = new Map<string, string>();
   const moved = new Map<string, TabCom>();   // tabs of conversations that move to another window (a copy)
-  for (const s of Object.values(sessions)) if (s.state !== 'closed' && !closing.has(s.id)) { const d = ownerOf(s); owner.set(s.id, d); liveByDweller.set(d, [...(liveByDweller.get(d) ?? []), s]); }
+  for (const s of Object.values(sessions)) if (s.state !== 'closed' && !closing.has(s.id)) { const d = ownerOf(s); if (!d) continue; owner.set(s.id, d); liveByDweller.set(d, [...(liveByDweller.get(d) ?? []), s]); }
   const successor = new Map<string, SessionSummary>();
   for (const s of Object.values(sessions)) if (s.handoffFrom && owner.has(s.id)) successor.set(s.handoffFrom, s);
   for (const v of list) for (const p of v.tabs) if (p.view.type === 'session' && owner.has(p.view.sessionId) && owner.get(p.view.sessionId) !== v.dwellerId) moved.set(p.view.sessionId, p);

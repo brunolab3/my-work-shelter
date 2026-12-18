@@ -61,7 +61,7 @@ export interface QueuedMessage { id: string; ts: number; text: string; origin: M
 
 export interface SessionSummary {
   id: string;                    // id del refugio (no el de Claude Code)
-  dwellerId: string;
+  dwellerId?: string;            // the room's dweller (or the hologram's author) drawn for it: a look for the client, never needed to start
   roomId: string;
   claudeId?: string;             // session_id real de Claude Code
   cwd: string;
@@ -146,7 +146,7 @@ export const LEGACY_WIRE = { hello: 'hola', reload: 'recargar' } as const;
 
 export type ClientMessage =
   | { t: 'hello'; version: string }
-  | { t: 'start'; dwellerId: string; roomId: string; prompt: string; options: WorkOptions; attachments?: string[]; request?: string }
+  | { t: 'start'; dwellerId?: string; roomId: string; prompt: string; options: WorkOptions; attachments?: string[]; request?: string }
   | { t: 'send'; sessionId: string; text: string; attachments?: string[] }   // adjuntos: rutas que ha devuelto la acción «subir»
   | { t: 'withdraw'; sessionId: string; messageId: string; request: string }   // take back a queued message of the Overseer's (data: a QueueOutcome, shared/messageQueue.ts)
   | { t: 'sendNow'; sessionId: string; messageId: string; request: string }   // interrupt the turn and send a queued message of the Overseer's now (data: a QueueOutcome)

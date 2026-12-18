@@ -83,7 +83,6 @@ export class Scheduled {
       const q = a.room.trim().toLowerCase(), rooms = this.ctx.rooms();
       const room = rooms.find(x => x.id.toLowerCase() === q) ?? rooms.find(x => x.name.toLowerCase() === q);
       if (!room) return { ok: false, text: t('tool.rooms.noRoom', { room: a.room, rooms: rooms.map(x => `${x.id} (${x.name})`).join(', ') }) };
-      if (!room.dweller) return { ok: false, text: t('tool.rooms.noDweller', { room: room.name }) };
       const key = a.key?.trim() ? taskKey(a.key) : undefined;
       if (a.key?.trim() && !key) return { ok: false, text: t('tool.rooms.badKey', { key: a.key ?? '' }) };
       target = { type: 'room', room: room.id, ...(key ? { key } : {}) };

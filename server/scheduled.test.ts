@@ -119,11 +119,12 @@ describe('mensajes programados: almacén y entrega', () => {
     expect(x.conversations).toEqual([]);
   });
 
-  it('rechaza fechas malas, salas sin habitante, claves raras y pasar del límite por conversación', () => {
+  it('rechaza fechas malas, salas que no existen, claves raras y pasar del límite por conversación', () => {
     const p = new Scheduled(dir, ctx({ t: NOW }).c);
     expect(p.schedule('express', 's1', { when: 'Monday', message: 'x' }).ok).toBe(false);
     expect(p.schedule('express', 's1', { when: '2026-11-16', message: '  ' }).ok).toBe(false);
-    expect(p.schedule('express', 's1', { when: '2026-11-16', message: 'x', room: 'empty' }).ok).toBe(false);
+    expect(p.schedule('express', 's1', { when: '2026-11-16', message: 'x', room: 'none' }).ok).toBe(false);
+    expect(new Scheduled(dir, ctx({ t: NOW }).c).schedule('express', undefined, { when: '2026-11-16', message: 'x', room: 'empty' }).ok).toBe(true);   // no dweller: still a room
     expect(p.schedule('express', 's1', { when: '2026-11-16', message: 'x', room: 'pagos', key: 'not a key!' }).ok).toBe(false);
     expect(p.schedule('express', 'other', { when: '2026-11-16', message: 'x' }).ok).toBe(false);   // sin conversación conocida
     for (let i = 0; i < 10; i++) expect(p.schedule('express', 's1', { when: '2026-11-16', message: 'x' + i }).ok).toBe(true);

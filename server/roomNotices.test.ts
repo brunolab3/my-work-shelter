@@ -16,14 +16,14 @@ const ROOMS = [
 
 // un contexto que apunta lo que se hace: avisos a conversaciones abiertas y conversaciones nuevas
 function ctx(o: { openSessions?: Record<string, string>; closed?: Set<string>; worktrees?: Record<string, string>; fails?: string; timer?: { t: number }; noGit?: boolean; worktreeOfTask?: CtxRooms['worktreeOfTask']; busy?: Set<string>; previous?: Record<string, string> } = {}) {
-  const notified: { sessionId: string; text: string }[] = [], fresh: { roomId: string; dwellerId: string; prompt: string; cwd?: string; worktree?: string }[] = [], notices: string[] = [];
+  const notified: { sessionId: string; text: string }[] = [], fresh: { roomId: string; prompt: string; cwd?: string; worktree?: string }[] = [], notices: string[] = [];
   const resumed: { roomId: string; cwd: string; prompt: string; id: string }[] = [], origins: unknown[] = [], senders: (string | undefined)[] = [], nows: (boolean | undefined)[] = [];
   const c: CtxRooms = {
     rooms: () => ROOMS,
     sessionOfTask: (roomId, key) => o.openSessions?.[`${roomId}/${key}`],
     worktreeOfTask: o.worktreeOfTask ?? (async (roomId, key) => o.worktrees?.[`${roomId}/${key}`]),
     notify: (sessionId, text, origin, from, now) => { if (o.closed?.has(sessionId)) return false; notified.push({ sessionId, text }); origins.push(origin); senders.push(from); nows.push(now); return true; },
-    start: async (roomId, dwellerId, prompt, where) => { if (o.fails) throw new Error(o.fails); fresh.push({ roomId, dwellerId, prompt, cwd: where?.cwd, worktree: where?.worktree }); return { id: fresh.length > 1 ? `nueva-${fresh.length}` : 'nueva', inWorktree: !!(where?.cwd || (where?.worktree && !o.noGit)) }; },
+    start: async (roomId, prompt, where) => { if (o.fails) throw new Error(o.fails); fresh.push({ roomId, prompt, cwd: where?.cwd, worktree: where?.worktree }); return { id: fresh.length > 1 ? `nueva-${fresh.length}` : 'nueva', inWorktree: !!(where?.cwd || (where?.worktree && !o.noGit)) }; },
     notice: t => notices.push(t),
     now: o.timer && (() => o.timer!.t),
     busy: id => !!o.busy?.has(id),
@@ -42,7 +42,7 @@ describe('mensajes entre salas', () => {
     expect(r.ok).toBe(true);
     expect(x.notified).toEqual([]);
     expect(x.fresh).toHaveLength(1);
-    expect(x.fresh[0]).toMatchObject({ roomId: 'express', dwellerId: 'remi', cwd: undefined });
+    expect(x.fresh[0]).toMatchObject({ roomId: 'express', cwd: undefined });
     // de quién viene, el mensaje y cómo contestar
     expect(x.fresh[0].prompt).toContain('Logística');
     // the prompt and the answer name rooms and tasks, never a dweller (a character the game draws, not the session)
@@ -95,7 +95,7 @@ describe('mensajes entre salas', () => {
     const x = ctx({ worktrees: { 'express/ABC-9': '/repos/app-web/.claude/worktrees/abc-9' } });
     const r = await sendToRoom(x.c, 'express', { room: 'express', key: 'ABC-9', message: 'Añade los avisos de CI' }, 'ses-supervisor');
     expect(r.ok).toBe(true);
-    expect(x.fresh).toEqual([expect.objectContaining({ roomId: 'express', dwellerId: 'remi', cwd: '/repos/app-web/.claude/worktrees/abc-9' })]);
+    expect(x.fresh).toEqual([expect.objectContaining({ roomId: 'express', cwd: '/repos/app-web/.claude/worktrees/abc-9' })]);
     expect(x.notices[0]).toContain('app-web → app-web: Añade los avisos de CI');
     // sin clave, otra conversación en la copia principal de la sala
     const y = ctx();
@@ -371,11 +371,16 @@ describe('mensajes entre salas', () => {
     expect(taskWorktree(wts, 'holo')).toBeUndefined();
   });
 
-  it('rechaza una sala que no existe (con la lista), una sin habitante y una clave que no lo es', async () => {
+  it('a room with no dweller is written to like any other: a new conversation in it', async () => {
+    const x = ctx();
+    expect((await sendToRoom(x.c, 'express', { room: 'empty', message: 'a' })).ok).toBe(true);
+    expect(x.fresh).toEqual([expect.objectContaining({ roomId: 'empty' })]);
+  });
+
+  it('rechaza una sala que no existe (con la lista) y una clave que no lo es', async () => {
     const x = ctx();
     const r = await sendToRoom(x.c, 'express', { room: 'none', message: 'a' });
     expect(r.ok).toBe(false); expect(r.text).toContain('pagos (pagos)');
-    expect((await sendToRoom(x.c, 'express', { room: 'empty', message: 'a' })).ok).toBe(false);
     expect((await sendToRoom(x.c, 'express', { room: 'pagos', key: 'lo de ayer', message: 'a' })).ok).toBe(false);
     expect(x.fresh).toEqual([]);
   });

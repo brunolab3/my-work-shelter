@@ -8,8 +8,8 @@ import { worktreeName } from './sessions.ts';
 import { jiraKeys } from '../shared/board.ts';
 
 const ROOMS: AssignmentRoom[] = [
-  { id: 'api', name: 'api', path: '/raiz/api', dweller: 'Remi', inIsWing: true },
-  { id: 'web', name: 'Web', path: '/raiz/web', dweller: 'Lola', inIsWing: true },
+  { id: 'api', name: 'api', path: '/raiz/api', inIsWing: true },
+  { id: 'web', name: 'Web', path: '/raiz/web', inIsWing: true },
   { id: 'empty', name: 'empty', path: '/raiz/vacia', inIsWing: true },
 ];
 const pathRoom = (r: string) => ROOMS.find(s => r === s.path || r.startsWith(s.path + '/'))?.id;
@@ -72,10 +72,9 @@ describe('repartir', () => {
     expect(r.ok).toBe(false);
     expect(started).toEqual([]);
   });
-  it('una sala que no existe, sin habitante o repetida: no pregunta ni empieza nada', async () => {
+  it('una sala que no existe o repetida: no pregunta ni empieza nada', async () => {
     for (const jobs of [
       [{ room: 'api', title: 'a', instructions: 'a' }, { room: 'none', title: 'b', instructions: 'b' }],
-      [{ room: 'empty', title: 'a', instructions: 'a' }],
       [{ room: 'api', title: 'a', instructions: 'a' }, { room: '/raiz/api', title: 'b', instructions: 'b' }],
     ]) {
       const { ctx, started } = ctxFake(); const p = ask(true);
@@ -84,6 +83,12 @@ describe('repartir', () => {
       expect(p.seen).toEqual([]);
       expect(started).toEqual([]);
     }
+  });
+  it('a repo room is assigned work whether or not a dweller is drawn for it', async () => {
+    const { ctx, started } = ctxFake();
+    const r = await dispatch(ctx, { ...OPTION, ask: ask(true).ask }, undefined, [{ room: 'empty', title: 'a', instructions: 'a' }]);
+    expect(r.ok).toBe(true);
+    expect(started.map(e => e.roomId)).toEqual(['empty']);
   });
   it('si una sala no puede empezar, las demás sí y se dice cuál falló', async () => {
     const { ctx, started } = ctxFake(['api']);

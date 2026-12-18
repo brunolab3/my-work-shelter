@@ -298,7 +298,7 @@ export class Sessions extends EventEmitter {
     return null;
   }
 
-  async start(dwellerId: string, roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = []): Promise<SessionSummary> {
+  async start(dwellerId: string | undefined, roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = []): Promise<SessionSummary> {
     // el worktree de un trabajo nuevo lo crea el juego y la conversación arranca en él; si no puede (no es un repo, git
     // falla), lo intenta Claude Code al arrancar (--worktree)
     if (o.worktree && !o.resume && !o.cwd) {

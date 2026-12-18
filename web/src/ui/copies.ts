@@ -21,10 +21,11 @@ export function pathWorktree(cwd: string | undefined, known: InfoWorktree[]): st
 
 export const worktreesKnown = (): InfoWorktree[] => Object.values(live.get().repos ?? {}).flatMap(r => r?.worktrees ?? []).filter(w => !w.main);
 
-/** De quién es una sesión: de la copia del worktree donde trabaja (si su holograma está en el refugio) o de su habitante. */
+/** Whose a session is: the copy of the worktree it works in (if its hologram is in the shelter) or its dweller; '' for a
+ *  room with no dweller (no intercom window until they are keyed by place) */
 export function sessionOwner(s: SessionSummary, copies = juego.get().copies): string {
   const path = pathWorktree(s.cwd, worktreesKnown());
-  return path && copies.some(c => c.id === idCopy(path)) ? idCopy(path) : s.dwellerId;
+  return path && copies.some(c => c.id === idCopy(path)) ? idCopy(path) : s.dwellerId ?? '';
 }
 
 /** Habitante o copia holográfica con ese id. */

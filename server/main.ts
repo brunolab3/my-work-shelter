@@ -62,6 +62,7 @@ import { Terminals, SOCKET_TERMINALS } from './terminals.ts';
 import { raisedSessionLimit } from './sessionLimit.ts';
 import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { tonesForRepeated } from '../shared/recruits.ts';
+import { startPlace } from './startPlace.ts';
 import { placeLabel, pRTask, remoteName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
@@ -151,14 +152,11 @@ function placeOf(s: { roomId: string; cwd: string; worktree?: string }) {
 const ctxAssignment = (wing: string): CtxAssignment => ({
   rooms: () => store.state.rooms.filter(s => s.type === 'repo' && s.path).map(s => ({
     id: s.id, name: s.name, path: s.path!, branch: repos[s.id]?.branch,
-    dweller: store.state.dwellers.find(h => h.roomId === s.id)?.name,
     inIsWing: s.path!.startsWith(wing + path.sep),
   })),
   pathRoom,
   start: async (roomId, prompt) => {
-    const h = store.state.dwellers.find(x => x.roomId === roomId);
-    if (!h) throw new Error(t('server.theRoomHasNoDweller'));
-    const sid = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId, prompt, options: { worktree: true } });
+    const sid = await startWork(undefined, { t: 'start', roomId, prompt, options: { worktree: true } });
     const s = sessions.list().find(x => x.id === sid);
     return { sessionId: sid, place: s ? placeOf(s) : placeOf({ roomId, cwd: '' }) };
   },
@@ -234,8 +232,8 @@ const ctxRooms: CtxRooms = {
   },
   busy: id => busyState(sessions.list().find(s => s.id === id)?.state),
   resume: (roomId, cwd, prompt) => resumeInFolder(roomId, cwd, prompt, 'auto'),
-  start: async (roomId, dwellerId, prompt, where) => {
-    const m: Extract<ClientMessage, { t: 'start' }> = { t: 'start', dwellerId, roomId, prompt, options: { cwd: where?.cwd, worktree: where?.worktree, permissions: 'auto' } };
+  start: async (roomId, prompt, where) => {
+    const m: Extract<ClientMessage, { t: 'start' }> = { t: 'start', roomId, prompt, options: { cwd: where?.cwd, worktree: where?.worktree, permissions: 'auto' } };
     const id = await startWork(undefined, m);
     // startWork quita el worktree si la carpeta no es un repo git; el nuevo se ve en los hologramas cuanto antes
     if (m.options.worktree) refreshReposSoon();
@@ -346,7 +344,7 @@ sessions.on('session', s => {
   if (s.claudeId && !ownIds.has(s.claudeId)) { ownIds.add(s.claudeId); (store.state.settings as any).ownSessions = [...ownIds].slice(-300); store.save(); }
   // quien trabaja primero dentro de un worktree es su autor: el holograma de la sala es una copia suya
   const wt = s.state !== 'closed' ? pathWorktree(s.cwd) : undefined;
-  if (wt && !authorsWorktree()[wt]) { authorsWorktree()[wt] = s.dwellerId; store.save(); refreshReposSoon(); }
+  if (wt && s.dwellerId && !authorsWorktree()[wt]) { authorsWorktree()[wt] = s.dwellerId; store.save(); refreshReposSoon(); }
 });
 function authorsWorktree(): Record<string, string> { const a = store.state.settings as any; return (a.authorsWorktree ??= {}); }
 function pathWorktree(cwd: string) {
@@ -650,20 +648,18 @@ function ask(text: string, buttons: { si: string; no: string }, answer: (si: boo
 // un mensaje a la conversación de una sala en una carpeta (su copia principal o un worktree): la abierta ahí; si no, se
 // retoma la última de ahí (si no sigue abierta fuera) o se empieza una
 async function sendToFolder(roomId: string, cwd: string, text: string, permissions: 'plan') {
-  const h = store.state.dwellers.find(x => x.roomId === roomId); if (!h) return false;
   const open = openInFolder(roomId, cwd);
   if (open) return ctxPlan.notify(open.id, text);
   if (await resumeInFolder(roomId, cwd, text, permissions)) return true;
-  await startWork(undefined, { t: 'start', dwellerId: h.id, roomId, prompt: text, options: { cwd: path.resolve(cwd), permissions } });
+  await startWork(undefined, { t: 'start', roomId, prompt: text, options: { cwd: path.resolve(cwd), permissions } });
   return true;
 }
 const openInFolder = (roomId: string, cwd: string) => sessions.list().find(x => x.state !== 'closed' && x.roomId === roomId && path.resolve(x.worktree ?? x.cwd) === path.resolve(cwd));
 // the last conversation in a folder resumed with `texto` (none still open outside the game, and never an old fork): its id,
 // or none if there is no such conversation
 async function resumeInFolder(roomId: string, cwd: string, text: string, permissions: 'plan' | 'auto'): Promise<string | undefined> {
-  const h = store.state.dwellers.find(x => x.roomId === roomId); if (!h) return undefined;
   const previous = await lastInFolder(cwd);
-  return previous && startWork(undefined, { t: 'start', dwellerId: h.id, roomId, prompt: text, options: { cwd: path.resolve(cwd), permissions, resume: previous.claudeId } });
+  return previous && startWork(undefined, { t: 'start', roomId, prompt: text, options: { cwd: path.resolve(cwd), permissions, resume: previous.claudeId } });
 }
 async function lastInFolder(cwd: string) {
   const dir = path.resolve(cwd), outside = outsideOpen();
@@ -731,18 +727,18 @@ const scheduled: Scheduled = new Scheduled(DATA, {
   busy: d => busyState(sessions.list().find(s => s.state !== 'closed' && ((d.sessionId && s.id === d.sessionId) || (d.claudeId && s.claudeId === d.claudeId)))?.state),
   rooms: () => ctxRooms.rooms(),
   toConversation: async (x, text) => {
-    const d = x.target, room = store.state.rooms.find(s => s.id === d.roomId), h = store.state.dwellers.find(y => y.roomId === d.roomId);
+    const d = x.target, room = store.state.rooms.find(s => s.id === d.roomId);
     // the open one, else that conversation resumed (with its worktree gone, from the room's folder); a new one only without its transcript
     const to = deliveryTo(d, { open: sessions.list().filter(s => s.state !== 'closed'), exists: existsSync, roomFolder: room ? folderOf(room) : d.cwd, transcript: c => !!transcriptFile(c, d.cwd) });
     let id: string;
     // straight in (not ctxPlan.notify, which would hold it again): scheduled.ts only delivers when it may
     if ('open' in to) { sessions.deliver(to.open, text, x.from ?? { kind: 'scheduled' }); id = to.open; }
     else {
-      if (!room || !h) throw new Error(t('server.scheduledNoDweller'));
+      if (!room) throw new Error(t('server.scheduledNoRoom'));
       // background work the Overseer left is their own job (the intercom's default mode); a dweller's own reminder, in plan mode
       // a turn cut by closing the game, in the mode it had (never one that skips permissions)
       const permissions = x.cut ? (SAFE_MODES.includes(x.cut.permissions ?? '') ? x.cut.permissions : 'auto') : x.overseer || x.from?.kind === 'room' ? 'auto' : 'plan';
-      id = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room.id, prompt: text, options: { cwd: to.cwd, permissions, resume: 'resume' in to ? to.resume : undefined } });
+      id = await startWork(undefined, { t: 'start', roomId: room.id, prompt: text, options: { cwd: to.cwd, permissions, resume: 'resume' in to ? to.resume : undefined } });
     }
     const where = room ? roomNameIs(room) : d.roomId, fresh = 'fresh' in to && (d.sessionId || d.claudeId);
     // one that waited for a turn to end was already announced when sent: it just goes in (unless it had to start anew)
@@ -778,9 +774,8 @@ const limitResumes: LimitResumes = new LimitResumes(DATA, {
     if (!existsSync(x.cwd)) return 'gone';
     const roomId = x.roomId && store.state.rooms.some(r => r.id === x.roomId) ? x.roomId : pathRoom(x.cwd);
     const room = store.state.rooms.find(r => r.id === roomId);
-    const h = store.state.dwellers.find(y => y.id === x.dwellerId && y.roomId === roomId) ?? store.state.dwellers.find(y => y.roomId === roomId);
-    if (!room || !h) return 'gone';
-    const id = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room.id, prompt: text, options: { cwd: x.cwd, resume: x.claudeId, permissions: SAFE_MODES.includes(x.permissions ?? '') ? x.permissions : 'auto', model: x.model, effort: x.effort } });
+    if (!room) return 'gone';
+    const id = await startWork(undefined, { t: 'start', dwellerId: x.dwellerId, roomId: room.id, prompt: text, options: { cwd: x.cwd, resume: x.claudeId, permissions: SAFE_MODES.includes(x.permissions ?? '') ? x.permissions : 'auto', model: x.model, effort: x.effort } });
     broadcast({ t: 'delivery', room: room.id, sessionId: id, ...(path.resolve(x.cwd) !== path.resolve(folderOf(room)) ? { worktree: x.cwd } : {}) });
     return 'ok';
   },
@@ -1014,9 +1009,8 @@ const compareReviewer = new CompareReviewer(DATA, {
   start: async (r, file, prompt, previous) => {
     if (previous && sessions.get(previous)) await sessions.closeAndStop(previous).catch(() => {});
     reviewCopies(); broadcast({ t: 'repos', repos });
-    const dwellerId = r.author ?? store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
-    if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
-    return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt, options: { cwd: r.folder, permissions: 'dontAsk', model: REVIEWER_MODEL, effort: REVIEWER_EFFORT, reviewer: file } });
+    // the hologram's author as the look hint (its intercom); none: the Review room's own
+    return startWork(undefined, { t: 'start', dwellerId: r.author, roomId: REVIEW_ROOM, prompt, options: { cwd: r.folder, permissions: 'dontAsk', model: REVIEWER_MODEL, effort: REVIEWER_EFFORT, reviewer: file } });
   },
   changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); },
   done: (file, branch, n) => broadcast({ t: 'notice', level: 'info', text: t('reviewer.doneNotice', { branch, n, link: path.basename(file) }) }),
@@ -1054,9 +1048,7 @@ const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   start: async o => {
     for (const id of o.close) await closed(id);
     reviewCopies(); broadcast({ t: 'repos', repos });
-    const dwellerId = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;   // Lupe's intercom; the look is the hologram's
-    if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
-    return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt: o.prompt, options: { cwd: o.folder, model: PR_REVIEWER_MODEL, effort: PR_REVIEWER_EFFORT, resume: o.resume,
+    return startWork(undefined, { t: 'start', roomId: REVIEW_ROOM, prompt: o.prompt, options: { cwd: o.folder, model: PR_REVIEWER_MODEL, effort: PR_REVIEWER_EFFORT, resume: o.resume,
       ...o.mode === 'review' ? { permissions: 'dontAsk', reviewer: o.file } : { permissions: 'auto' } } });
   },
   session: id => sessions.list().find(x => x.id === id),
@@ -1093,12 +1085,9 @@ const reviewRoom = new ReviewRoom(DATA, {
     if (o) { if (tell) ctxPlan.notify(o.id, text); return o.id; }
     const resumed = await resumeInFolder(REVIEW_ROOM, folder, text, 'auto');
     if (resumed) return resumed;
-    // the Review room dweller's conversation (in Lupe's intercom), through its hologram, which keeps the repo room
-    // dweller's look (reviewAuthor)
-    const dwellerId = store.state.dwellers.find(h => h.roomId === REVIEW_ROOM)?.id;
-    if (!dwellerId) throw new Error(t('panels.theRoomHasNo', { room: t('world.review') }));
+    // a Review room conversation, through its hologram, which keeps the repo room dweller's look (reviewAuthor)
     reviewCopies();   // its hologram first, so the conversation is the hologram's
-    return startWork(undefined, { t: 'start', dwellerId, roomId: REVIEW_ROOM, prompt: text, options: { cwd: folder, permissions: 'auto' } });
+    return startWork(undefined, { t: 'start', roomId: REVIEW_ROOM, prompt: text, options: { cwd: folder, permissions: 'auto' } });
   },
   tell: async (folder, text) => {
     const o = openInFolder(REVIEW_ROOM, folder);
@@ -1142,10 +1131,9 @@ const workLogSources: WorkLogSources = {
 let workLogRound = 0;
 const sweepWorkLog = () => {
   workLog.sweep(workLogSources, workLogRound++ % 5 === 0).then(() => {
-    // the Friday digest: one conversation a week with the dweller of the ladder's digestRoom (Planning by default), which proposes medals with award_propose
-    const room = workLog.digestRoom(), h = store.state.dwellers.find(x => x.roomId === room);
-    const prompt = h ? workLog.digest() : undefined;
-    if (prompt && h) startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room, prompt, options: { permissions: 'auto' } }).catch(err => console.error('Medallas:', String((err as Error).message).split('\n')[0]));
+    // the Friday digest: one conversation a week in the ladder's digestRoom (Planning by default), which proposes medals with award_propose
+    const room = workLog.digestRoom(), prompt = workLog.digest();
+    if (prompt) startWork(undefined, { t: 'start', roomId: room, prompt, options: { permissions: 'auto' } }).catch(err => console.error('Medallas:', String((err as Error).message).split('\n')[0]));
   }).catch(err => console.error('Bitácora:', String((err as Error).message).split('\n')[0]));
 };
 setTimeout(() => { sweepWorkLog(); setInterval(sweepWorkLog, 60_000).unref(); }, 45_000).unref();
@@ -1167,12 +1155,11 @@ async function organizeRooms(roomId: string | undefined, apply: boolean) {
     const steps = roomPlan({ path: s.path!, branch: info.branch, worktrees: info.worktrees }, groups, sessions.list());
     const row = { roomId: s.id, room: s.name, repo, steps: steps.map(p => ({ task: p.group.key ?? `PR #${p.group.prs[0].number}`, prs: p.group.prs.map(x => `#${x.number} ${x.title}`), where: path.basename(p.path), create: p.create, main: p.main, conversation: !!p.session })) } as (typeof out)[number];
     if (apply) {
-      const h = store.state.dwellers.find(x => x.roomId === s.id);
       const live = () => sessions.list().filter(x => ['starting', 'working', 'waiting'].includes(x.state)).length;
-      row.done = h ? await applyPlan({
+      row.done = await applyPlan({
         git: (cwd, args) => new Promise((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 60_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o)))),
-        start: (id, cwd, prompt) => startWork(undefined, { t: 'start', dwellerId: h.id, roomId: id, prompt, options: { cwd, permissions: 'plan' } }),
-      }, { id: s.id, path: s.path! }, steps, repo ?? s.name, () => store.state.sessionLimit - live()) : [t('server.theRoomHasNoDweller')];
+        start: (id, cwd, prompt) => startWork(undefined, { t: 'start', roomId: id, prompt, options: { cwd, permissions: 'plan' } }),
+      }, { id: s.id, path: s.path! }, steps, repo ?? s.name, () => store.state.sessionLimit - live());
     }
     out.push(row);
   }
@@ -1471,17 +1458,15 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'workLog.ladder': return workLog.ensureLadder();
     // the Overseer asks for the ladder's verification: one conversation with the dweller of the ladder's room
     case 'ladder.verify': {
-      const room = workLog.digestRoom(), h = store.state.dwellers.find(x => x.roomId === room);
-      if (!h) throw new Error(t('panels.theRoomHasNo', { room: room }));
-      const id = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room, prompt: workLog.verifyPrompt(), options: { permissions: 'auto' } });
-      return { id, roomId: room, dwellerId: h.id };
+      const room = workLog.digestRoom();
+      const id = await startWork(undefined, { t: 'start', roomId: room, prompt: workLog.verifyPrompt(), options: { permissions: 'auto' } });
+      return { id, roomId: room, dwellerId: sessions.get(id)?.r.dwellerId };
     }
     // «Draft my career ladder»: the same dweller, in plan mode (nothing is written until the Overseer approves the plan)
     case 'ladder.draft': {
-      const room = workLog.digestRoom(), h = store.state.dwellers.find(x => x.roomId === room);
-      if (!h) throw new Error(t('panels.theRoomHasNo', { room: room }));
-      const id = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room, prompt: workLog.draftPrompt(), options: { permissions: 'plan' } });
-      return { id, roomId: room, dwellerId: h.id };
+      const room = workLog.digestRoom();
+      const id = await startWork(undefined, { t: 'start', roomId: room, prompt: workLog.draftPrompt(), options: { permissions: 'plan' } });
+      return { id, roomId: room, dwellerId: sessions.get(id)?.r.dwellerId };
     }
     case 'medal.decide': return workLog.decideMedal(String(d.id ?? ''), d.accept === true) ?? null;
     case 'medal.add': { const r = workLog.enterMedal({ award: String(d.award ?? ''), text: String(d.text ?? ''), evidence: [String(d.evidence ?? '')] }); if (!r.ok) throw new Error(r.error); return r.medal; }
@@ -1730,18 +1715,11 @@ const pathsList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string 
 // ws: quien lo pide (sin él, lo lanza el propio refugio: el reparto desde una sala de coordinación)
 async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { t: 'start' }>): Promise<string> {
   const e = store.state;
-  if (typeof m.roomId !== 'string' || typeof m.dwellerId !== 'string' || typeof m.prompt !== 'string') throw new Error(t('server.malformedMessage'));
+  if (typeof m.roomId !== 'string' || (m.dwellerId !== undefined && typeof m.dwellerId !== 'string') || typeof m.prompt !== 'string') throw new Error(t('server.malformedMessage'));
   m.options = m.options && typeof m.options === 'object' ? m.options : {};
-  const room = e.rooms.find(s => s.id === m.roomId);
-  if (!room) throw new Error(t('server.thatRoomDoesNotExist'));
   // solo en la carpeta de trabajo de la sala o en uno de sus worktrees (las especiales tienen una propia)
-  const folder = folderOf(room);
+  const { room, folder, cwd, dwellerId } = startPlace({ rooms: e.rooms, dwellers: e.dwellers, folderOf, pathRoom, worktrees: id => repos[id]?.worktrees ?? [] }, m.roomId, m.options.cwd, m.dwellerId);
   if (!room.path) mkdirSync(folder, { recursive: true });
-  const cwd = m.options.cwd ? path.resolve(m.options.cwd) : folder;
-  if (cwd !== folder && pathRoom(cwd) !== room.id) throw new Error(t('server.thatFolderDoesNotBelong3'));
-  // (a hologram of another room's dweller: the Review room's compare reviewers, compareReview.ts)
-  if (!e.dwellers.some(h => h.id === m.dwellerId && (h.roomId === room.id || (repos[room.id]?.worktrees ?? []).some(w => w.author === h.id && (cwd === w.path || cwd.startsWith(w.path + path.sep))))))
-    throw new Error(t('server.thatDwellerDoesNotLive'));
   // retomar una conversación que ya está abierta no la duplica: se vuelve a ella
   const open = m.options.resume ? sessions.list().find(p => p.claudeId === m.options.resume && p.state !== 'closed') : undefined;
   if (open) return open.id;
@@ -1766,7 +1744,7 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   if (room.type !== 'repo' && typeof m.options.worktree !== 'string') m.options.worktree = false;
   // en un ala (carpeta con varios repos) no hay un único repo donde crear el worktree: se trabaja en la carpeta
   if (m.options.worktree && !existsSync(path.join(cwd, '.git'))) { m.options.worktree = false; const notice: ServerMessage = { t: 'notice', level: 'warning', text: t('server.isNotAGitRepo', { name: roomNameIs(room) }) }; if (ws) send(ws, notice); else broadcast(notice); }
-  const r = await sessions.start(m.dwellerId, m.roomId, cwd, m.prompt, m.options, attachments.describe(pathsList(m.attachments)));
+  const r = await sessions.start(dwellerId, m.roomId, cwd, m.prompt, m.options, attachments.describe(pathsList(m.attachments)));
   if (m.options.resume && ws) send(ws, { t: 'entries', sessionId: r.id, entries: sessions.logbook(r.id) });
   if (m.options.resume && !m.options.reviewer) prAiReviews.resumed(m.options.resume, r.id).catch(() => {});
   return r.id;

@@ -12,7 +12,7 @@ import { textPlan, type Plans, type Plan, type PartOfPlan } from './plans.ts';
 import { t as tr } from '../shared/language.ts';
 import { MCP } from './mcpServers.ts';
 
-export interface AssignmentRoom { id: string; name: string; path: string; branch?: string; dweller?: string; inIsWing: boolean }
+export interface AssignmentRoom { id: string; name: string; path: string; branch?: string; inIsWing: boolean }
 export interface CtxAssignment {
   rooms(): AssignmentRoom[];                                          // las salas de repo del refugio
   pathRoom(path: string): string | undefined;
@@ -186,12 +186,12 @@ export function mcpPlan(ctx: Pick<CtxAssignment, 'plans' | 'notify' | 'messenger
   });
 }
 
-/** assign_work: todo o nada hasta la confirmación (salas que existen, con habitante y sin repetir); después, cada
+/** assign_work: todo o nada hasta la confirmación (salas que existen y sin repetir); después, cada
  *  trabajo empieza por su cuenta y se dice cuál no ha podido */
 export async function dispatch(ctx: CtxAssignment, o: AssignmentOptions, key: string | undefined, jobs: Job[], textOfPlan = ''): Promise<{ ok: boolean; text: string }> {
   const resolved = jobs.map(t => ({ t, room: findRoom(ctx.rooms(), t.room, ctx.pathRoom) }));
-  const withoutRoom = resolved.filter(r => !r.room?.dweller);
-  if (withoutRoom.length) return { ok: false, text: tr('tool.assign.nothingAssigned', { errors: withoutRoom.map(r => r.room ? tr('tool.assign.roomWithoutDweller', { room: r.room.name }) : tr('tool.assign.noSuchRoom', { room: r.t.room })).join('; ') }) };
+  const withoutRoom = resolved.filter(r => !r.room);
+  if (withoutRoom.length) return { ok: false, text: tr('tool.assign.nothingAssigned', { errors: withoutRoom.map(r => tr('tool.assign.noSuchRoom', { room: r.t.room })).join('; ') }) };
   const repeated = resolved.filter((r, k) => resolved.findIndex(x => x.room!.id === r.room!.id) !== k);
   if (repeated.length) return { ok: false, text: tr('tool.assign.repeatedRoom', { rooms: repeated.map(r => r.room!.name).join(', ') }) };
   // a quién espera cada parte para fusionarse: a las de este reparto o a las que ya estén en el plan de la tarea
