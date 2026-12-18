@@ -18,7 +18,7 @@ import { openAttachment, isPackage, revealLocal } from './open.ts';
 import { openLink, linkKind, imageThumbnail, servePage, existingPages, pagesUpdated, exportMarkdown } from './localPages.ts';
 import { taskAnnex } from './annex.ts';
 import { taskPagesCached, taskFolders, archiveTaskPages, cleanArchive, excludeTmp } from './taskPages.ts';
-import { cleanCompares, buildCompare, comparesOf, COMPARES_FOLDER } from './compare.ts';
+import { cleanCompares, buildCompare, comparesOf, latestCompareOf, COMPARES_FOLDER } from './compare.ts';
 import { isCloneOfExample } from './examples.ts';
 import { mcpDecor, adaptPrompt, type CtxDecor } from './roomDecor.ts';
 import { mcpAssignment, mcpPlan, type CtxAssignment } from './dispatch.ts';
@@ -1521,6 +1521,8 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       return all.filter(linksPages).map(({ id, ts, type, text, question }) => ({ id, ts, type, text, ...(question ? { question } : {}) }));
     }
     // the compares a conversation made (server/compare.ts), for the intercom's list under 📄 Pages
+    // the newest compare of a worktree or repo, for the plain client's «Changes»
+    case 'compares.ofWorktree': return typeof d.path === 'string' && d.path ? latestCompareOf(d.path) : null;
     case 'compares.ofConversation': return comparesOf((Array.isArray(d.claudeIds) ? d.claudeIds : []).filter((x: unknown): x is string => typeof x === 'string' && !!x));
     case 'pages.updated': return pagesUpdated(d.paths, os.homedir());
     case 'link.local': return openLink(String(d.path ?? ''), os.homedir(), d.outside === true, [COMPARES_FOLDER, prAiReviews.pages]);

@@ -10,6 +10,7 @@ import { copyQueuedMark, flaggedMark, queuedMark, scheduledMarks, placeKey } fro
 import { boardRows, type PRRollup } from '@shared/roomBoard';
 import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
 import { pRTask, taskColor, worktreeTask } from '@shared/tasks';
+import type { PanelId } from './slots';
 
 /** The plain client's top tabs. Board and Deploy are pages; the rest list their rooms in the sidebar. The game-only
  *  rooms (hydroponics, gallery, disco, bodyshop) have none */
@@ -18,6 +19,14 @@ export type Section = typeof SECTIONS[number];
 const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'planning', coordination: 'planning', review: 'review', git: 'work', comms: 'work', calendar: 'work', vault: 'vault', bridge: 'settings', gate: 'settings' };
 export const sectionOf = (roomType: string): Section | undefined => SECTION_OF[roomType];
 export const hasSidebar = (s: Section) => s !== 'board' && s !== 'deploy';
+
+/** A room's tabs, by its type, the first one where it opens: where one talks to a dweller (repo rooms, Logistics, the
+ *  Bridge) the conversation and the room panel, or on a task the conversation and its PRs; the Review room its board
+ *  and Git; Version Control its Git client; the rest (Planning, Comms, Calendar, Vault, Gate) only their board */
+export function roomTabs(roomType: string, onTask: boolean): (PanelId | 'room')[] {
+  if (roomType === 'repo' || roomType === 'coordination' || roomType === 'bridge') return onTask ? ['conversation', 'taskprs'] : ['conversation', 'room'];
+  return roomType === 'review' ? ['review', 'git'] : roomType === 'git' ? ['git'] : ['room'];
+}
 
 export type Urgency = 'waiting' | 'error' | 'unread' | 'working' | 'idle';
 // hologram: a dweller works in its worktree (an open conversation there), shown in the task's color

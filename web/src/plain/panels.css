@@ -15,6 +15,3 @@ html body { color: var(--text); font: 13px -apple-system, BlinkMacSystemFont, "S
 .plain-stage .console, .plain-stage .device, .plain-stage .window-git, .plain-stage .window-terminal, .plain-stage .window-browser {
   inset: 0 !important; left: 0 !important; top: 0 !important; width: auto !important; height: auto !important; max-height: none !important; transform: none !important; border-radius: 0; animation: none; }
 .plain-stage .window-browser .vn-body { flex: 1; aspect-ratio: auto; min-height: 0; }
-.plain-sheet { position: absolute; inset: 0; overflow: auto; padding: 12px 16px; pointer-events: auto; }
-.plain-launcher { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; padding: 4px 0; }
-.plain-launcher .plain-chip .plain-dim { max-width: 28em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

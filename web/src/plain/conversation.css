@@ -45,6 +45,7 @@
 .plain-rail-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px 14px 26px; }
 .plain-rail-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
 .plain-rail-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain-rail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .plain-convo .console-data { font: 12px var(--t-mono); color: var(--dim); text-align: left; }
 .plain-convo .console-data b { color: var(--text); }
 .plain-convo .chip-state { font: 600 11px var(--t-mono); border-radius: 8px; padding: 1px 8px; animation: none; }

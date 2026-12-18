@@ -13,14 +13,14 @@ describe('plain view', () => {
 
   it('going to a room sets its section, closes the switcher and keeps the room\'s own view', () => {
     go('a', 'rooms', 'a:/w');
-    showPanel('files');
+    showPanel('git');
     showSection('work'); go('g', 'work');
     expect(currentRoom(view.get())).toBe('g');
     go('a', 'rooms');
     expect(view.get()).toMatchObject({ section: 'rooms', switcher: false });
-    expect(roomView(view.get(), 'a')).toEqual({ task: 'a:/w', panel: 'files' });
+    expect(roomView(view.get(), 'a')).toEqual({ task: 'a:/w', panel: 'git' });
     go('a', 'rooms', null);
-    expect(roomView(view.get(), 'a')).toEqual({ task: undefined, panel: 'files' });
+    expect(roomView(view.get(), 'a')).toEqual({ task: undefined, panel: 'git' });
   });
 
   it('going to a room stores no panel, so a board room still opens on its board', () => {

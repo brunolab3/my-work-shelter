@@ -1,6 +1,6 @@
 // La página de comparación para revisar cambios con notas (compare.ts): con un repo de verdad
 import { describe, expect, it } from 'vitest';
-import { buildCompare, cleanCompares, compareFolder, comparesOf, fitDiff, parseDiff, recordCompare, readHistory, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
+import { buildCompare, cleanCompares, compareFolder, comparesOf, latestCompareOf, fitDiff, parseDiff, recordCompare, readHistory, COMPARES_FOLDER, sameRepoWorktree, sidecarOf } from './compare.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -159,6 +159,9 @@ describe('the compares of a conversation', () => {
     await rec('a', first, now - 3000); await rec('old', second, now - 2000); await rec('a', second, now - 1000); await rec('other', second, now);
     await rec('a', second, now - 15 * 86_400_000);
     expect((await comparesOf(['a', 'old'], history)).map(r => r.head)).toEqual([second.head, second.head]);
+    // a worktree's newest compare, by any conversation, pushed or not; none for another folder
+    expect((await latestCompareOf(d + '/', history))?.head).toBe(second.head);
+    expect(await latestCompareOf(os.tmpdir(), history)).toBeNull();
     expect(existsSync(first.file)).toBe(true);
     await cleanCompares(14, [folder]);
     expect((await readHistory(history)).length).toBe(4);

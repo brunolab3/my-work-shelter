@@ -296,6 +296,14 @@ export async function comparesOf(claudeIds: string[], file = COMPARE_HISTORY): P
   return compareRows(mine, r => pushed.has(r.file + '\n' + r.head)).map(({ file, branch, head, ts, worktree }) => ({ file, branch, head, ts, worktree }));
 }
 
+/** The newest compare page of a worktree or repo, made by any conversation, from the last COMPARE_DAYS and still there:
+ *  the plain client's «Changes» */
+export async function latestCompareOf(worktree: string, file = COMPARE_HISTORY): Promise<CompareRow | null> {
+  const here = new Set([path.resolve(worktree), await fs.realpath(worktree).catch(() => path.resolve(worktree))]);
+  const r = compareRows((await readHistory(file)).filter(x => here.has(x.worktree) && existsSync(x.file)), () => false)[0];
+  return r ? { file: r.file, branch: r.branch, head: r.head, ts: r.ts, worktree: r.worktree } : null;
+}
+
 /** Another copy (worktree) of the same repo as the conversation: only those, never just any folder. A conversation
  *  outside any repo (a review's folder in the Review room, with one copy per PR below it) may name a copy below it */
 export async function sameRepoWorktree(cwd: string, folder: string): Promise<string> {

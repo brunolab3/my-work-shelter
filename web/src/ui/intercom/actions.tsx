@@ -104,7 +104,7 @@ export function ReviewerPage({ path }: { path: string }) {
     <button className="console-x" title={t('reviewer.comparePageHint')} onClick={() => { SFX.click(); openLocalPage(Promise.resolve(path)); }}>🔍 {t('reviewer.comparePage')}</button>
   </span>;
 }
-const openLocalPage = (path: Promise<string>) => path
+export const openLocalPage = (path: Promise<string>) => path
   .then(p => client.action<any>('link.local', { path: p }))
   .then(r => { if (r?.page) openPage(r.page.url, r.page.title, undefined, r.page.path, r.page.review); else SFX.notAllowed(); })
   .catch(e => { addNotice('error', String(e?.message ?? e)); SFX.notAllowed(); });

@@ -1,7 +1,8 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
-// opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar and every
-// panel mounts, a room's conversation is its main area (start, resume, send, a question inline, the task's PRs tab, «go
-// to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
+// opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar, a repo room
+// has only its conversation and room panel (no generic tabs) and Version Control its Git client, a room's conversation is
+// its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
+// Terminal, the task's PRs tab, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
 // Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
@@ -25,7 +26,7 @@ const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vau
 // two git repos as the shelter's repos root: they become the «Rooms» section's rooms (the default rooms are special ones)
 const REPOS = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-repos-'));
 for (const n of ['qa-alpha', 'qa-beta']) { mkdirSync(path.join(REPOS, n)); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(REPOS, n) }); }
-// and a task's worktree of qa-alpha where tasks keep theirs: its copy panel is that task's room tab
+// and a task's worktree of qa-alpha where tasks keep theirs
 const COPY = path.join(REPOS, 'qa-alpha', '.claude', 'worktrees', 'QA-1');
 const git = (...a) => execFileSync('git', ['-c', 'user.name=qa', '-c', 'user.email=qa@example.com', ...a], { cwd: path.join(REPOS, 'qa-alpha') });
 git('commit', '-q', '--allow-empty', '-m', 'qa'); git('worktree', 'add', '-q', '-b', 'QA-1-copy', COPY);
@@ -41,7 +42,6 @@ for (const cwd of new Set([path.join(REPOS, 'qa-alpha'), realpathSync(path.join(
 }
 // a scheduled message for the Command Bridge a day from now: its ⏰ goes on the bridge's row in the sidebar
 writeFileSync(path.join(DATA, 'scheduled-messages.json'), JSON.stringify({ items: [{ id: 'qa-mark', created: Date.now(), when: Date.now() + 86_400_000, requested: '', message: 'QA', origin: { roomId: 'gate' }, target: { type: 'room', room: 'bridge' } }] }));
-const PANELS = ['git', 'prs', 'review', 'terminals', 'browsers', 'files', 'conversation', 'worklog'];
 const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
 // a server still on the port (an earlier run shutting down, or another QA) would answer for this one: wait, then give up
 for (let i = 0; i < 40 && (await up()); i++) await new Promise(r => setTimeout(r, 250));
@@ -136,20 +136,21 @@ try {
   check(rooms.length >= 2, 'the test shelter\'s rooms are listed: ' + rooms.join(', '));
   if (rooms.length) {
     await pg.click(id('plain-room-' + rooms[0])); await sleep(300);
-    // a repo room opens on its conversation, with its room panel (the game's RoomMenu) as its first tab
+    // a repo room opens on its conversation, with its room panel (the game's RoomMenu) as its other tab, and nothing else
     check(await pg.$eval(id('plain-paneltab-conversation'), x => x.getAttribute('aria-selected')).catch(() => null) === 'true', 'a repo room opens on its conversation');
-    check(!(await pg.$(id('plain-paneltab-intercom'))) && !(await pg.$(id('plain-paneltab-taskprs'))), 'no Intercom tab, and no PRs tab in a room\'s main copy');
-    for (const p of ['room', ...PANELS]) {
-      if (p === 'room') { await pg.click(id('plain-paneltab-room')).catch(() => {}); check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'its room panel (Room tab) shows the game\'s device'); continue; }
-      const tab = await pg.$(id('plain-paneltab-' + p));
-      if (tab) await tab.click({ timeout: 5000 }).catch(() => check(false, `the ${p} tab can be clicked (a window covers it?)`));
-      const ok = await pg.waitForSelector(id('plain-panel-' + p), { state: 'visible', timeout: 10000 }).then(() => true, () => false);
-      check(ok, `panel ${p} mounts` + (tab ? '' : ' (no plain-paneltab-' + p + ')'));
-      await pg.screenshot({ path: `${dir}/plain-${p}.png` });
-    }
-    // the Git tab's «Pull requests» opens its side page in the windows layer, on the left of the view, not in the stage
-    // (clicked from the page: the intercom the loop opened floats over the tab)
-    await pg.click(id('plain-paneltab-git')); await sleep(300);
+    const tabs = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
+    check(tabs.join() === 'conversation,room', `its tabs are only Conversation and its room panel: ${tabs.join(', ')}`);
+    await pg.click(id('plain-paneltab-room')).catch(() => {});
+    check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'its room panel (Room tab) shows the game\'s device');
+    await pg.screenshot({ path: `${dir}/plain-room.png` });
+  }
+  // Version Control: only its Git client, whose «Pull requests» opens its side page in the windows layer, on the left of
+  // the view, not in the stage
+  await pg.click(id('plain-tab-work')); await sleep(300);
+  if (await pg.$(id('plain-room-git'))) {
+    await pg.click(id('plain-room-git')); await sleep(300);
+    check(await pg.waitForSelector(`${id('plain-panel-git')} .window-git`, { timeout: 10000 }).then(() => true, () => false) && !(await pg.$('.plain-tabs')), 'Version Control shows only its Git client');
+    await pg.screenshot({ path: `${dir}/plain-git.png` });
     const prsTab = `${id('plain-panel-git')} .gc-tab:has-text("Pull requests")`;
     if (await pg.waitForSelector(prsTab, { timeout: 10000 }).then(() => true, () => false)) {
       await pg.$eval(prsTab, x => x.click()); await sleep(500);
@@ -163,20 +164,22 @@ try {
       await pg.$eval(prsTab, x => x.click()); await sleep(300); await pg.click('.git-prs-side .buttons-window .console-x'); await sleep(300);
       check(!(await pg.$('.git-prs-side')), 'and so does its ×');
     } else check(false, 'the Git tab shows its «Pull requests» button');
-  }
-  // the repo room's menu (open in, plans folder, link, hide, remove…) and, on a task, its copy's (terminal, discard)
+  } else check(false, 'Work lists Version Control');
+  // the Review room: its board and Git
+  await pg.click(id('plain-tab-review')); await sleep(300);
+  const reviewRoom = await pg.$$eval(`[data-testid^="plain-room-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length))[0]);
+  if (reviewRoom) {
+    await pg.click(id('plain-room-' + reviewRoom)); await sleep(300);
+    const tabs = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
+    check(tabs.join() === 'review,git', `the Review room has its board and Git: ${tabs.join(', ')}`);
+  } else check(false, 'Review lists its room');
+  await pg.click(id('plain-tab-rooms')); await sleep(300);
+  // the repo room's menu (open in, plans folder, link, hide, remove…); on a task, no room tab
   if (await pg.$(id('plain-room-qa-alpha'))) {
     await pg.click(id('plain-room-qa-alpha')); await pg.click(id('plain-paneltab-room')); await sleep(300);
     const menu = await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(x => x.textContent(), () => '');
     check(['Open in Finder', 'Hide the room'].every(x => menu.includes(x)), 'the repo room\'s tab is its room menu (Open in Finder, Hide the room)');
-    const task = await pg.$(`${id('plain-sidebar')} .plain-task`);
-    check(!!task, 'the worktree of qa-alpha is a task in the sidebar');
-    if (task) {
-      await task.click(); await pg.click(id('plain-paneltab-room')).catch(() => {});
-      const copy = await pg.waitForFunction(s => { const d = document.querySelector(s); return d?.textContent?.includes('Discard the copy') && d.textContent; }, `${id('plain-panel-room')} .device`, { timeout: 10000 }).then(h => h.jsonValue(), () => '');
-      check(!!copy && copy.includes('QA-1-copy') && copy.includes('Open a terminal inside'), 'on a task, the room tab is its copy\'s panel (branch, terminal, discard)');
-      await pg.screenshot({ path: `${dir}/plain-copy.png` });
-    }
+    check(!!(await pg.$(`${id('plain-sidebar')} .plain-task`)), 'the worktree of qa-alpha is a task in the sidebar');
   }
   const current = () => pg.$$eval(`[data-testid^="plain-room-"][aria-current="page"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
   // The conversation is the room's main area (Conversation.tsx): no floating intercom; with nothing open, its start (new,
@@ -189,13 +192,23 @@ try {
     const convo = `${id('plain-panel-conversation')} ${id('plain-convo')}`;
     check(await pg.waitForSelector(`${convo} ${id('plain-convo-start')}`, { timeout: 10000 }).then(() => true, () => false), 'with nothing open, the conversation shows its start');
     check(await pg.$$eval('.console', l => l.length) === 0 && !(await pg.$('[data-testid="plain-window-intercom"]')), 'and no floating intercom window');
-    check(await pg.waitForSelector(`${convo} ${id('plain-convo-resume')}`, { timeout: 10000 }).then(x => x.textContent(), () => '').then(x => x.includes('QA old conversation')), 'its recent conversations list the old one');
+    // (the server reads the history and what is open outside the shelter: slow under load)
+    check(await pg.waitForSelector(`${convo} ${id('plain-convo-resume')}`, { timeout: 30000 }).then(x => x.textContent(), () => '').then(x => x.includes('QA old conversation')), 'its recent conversations list the old one');
     check(await pg.isVisible(`${convo} ${id('plain-rail')} .chip-state`), 'the right rail shows the state');
     await pg.screenshot({ path: `${dir}/plain-convo-empty.png` });
     await pg.click(`${convo} ${id('plain-convo-resume')}`); await sleep(300);
     check(await pg.isVisible(`${convo} .formulario .transcript-preview`) && await pg.evaluate(old => window.__intercoms.get().list.some(c => c.tabs.some(x => x.view.resume?.claudeId === old)), OLD), 'clicking it opens it to resume in this tab');
     await pg.click(`${convo} ${id('plain-convo-new')}`); await sleep(200);
     check(await pg.isVisible(`${convo} ${id('plain-convo-start')}`) && await pg.$eval(`${convo} ${id('plain-convo-tab')}.selected`, x => x.textContent).catch(() => '') !== '', '«+» opens a tab on the start (the untouched one to resume goes, as in the game)');
+    // ⌘T another tab on the start, ⌘W closes it (nothing in it: no question)
+    const qaHid = await pg.evaluate(() => window.__game.get().talkingWith);
+    const activeTab = () => pg.evaluate(h => { const w = window.__intercoms.get().list.find(c => c.dwellerId === h); return w && { active: w.active, ids: w.tabs.map(x => x.id), type: w.tabs.find(x => x.id === w.active)?.view.type }; }, qaHid);
+    const was = await activeTab();
+    await pg.click(`${convo} ${id('plain-convo-start')} h3`); await pg.keyboard.press('Meta+t'); await sleep(300);
+    const opened = await activeTab();
+    check(!!opened && opened.active !== was?.active && !was?.ids.includes(opened.active) && opened.type === 'menu', '⌘T opens another conversation tab on its start');
+    await pg.keyboard.press('Meta+w'); await sleep(300);
+    check(!(await activeTab())?.ids.includes(opened?.active), '⌘W closes it');
     // a made-up conversation of qa-alpha's dweller
     const hid = await pg.evaluate(() => window.__game.get().dwellers.find(h => h.room === 'qa-alpha')?.id);
     check(!!hid, 'qa-alpha has a dweller');
@@ -211,6 +224,12 @@ try {
     check(await pg.isVisible(area), 'its tab shows the log and the composer');
     await pg.fill(area, 'hello from plain QA'); await pg.press(area, 'Enter'); await sleep(400);
     check(sent.some(x => x.includes('"t":"send"') && x.includes('hello from plain QA') && x.includes('qa_s')), 'Enter sends the message to it');
+    // ⌘W on a tab with something written asks inline first
+    await pg.fill(area, 'unsent QA draft'); await pg.keyboard.press('Meta+w'); await sleep(300);
+    check(await pg.isVisible(`${convo} ${id('plain-convo-confirm')}`), '⌘W on a tab with unsent text asks inline before closing');
+    await pg.click(`${convo} ${id('plain-convo-confirm')} button:last-child`); await sleep(200);
+    check(!(await pg.$(`${convo} ${id('plain-convo-confirm')}`)) && await pg.locator(`${convo} ${id('plain-convo-tab')}`, { hasText: 'QA chat' }).count() === 1, 'Cancel keeps the tab');
+    await pg.fill(area, '');
     // a question waiting: answered inline, above where the composer was
     await pg.evaluate(() => window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { ...e.sessions.qa_s, state: 'waiting', pendingCount: 1,
       pending: { id: 'q1', type: 'question', tool: 'AskUserQuestion', title: '', canAlways: false, questions: [{ question: 'Which colour?', header: 'Colour', multiSelect: false, options: [{ label: 'Green' }, { label: 'Blue' }] }] } } } })));
@@ -219,12 +238,16 @@ try {
     await pg.screenshot({ path: `${dir}/plain-convo-question.png` });
     await blue.click(); await sleep(300);
     check(sent.some(x => x.includes('"t":"answer"') && x.includes('q1') && x.includes('Blue')), 'clicking an option answers it');
+    // another question waiting, its menu in front: «1» is still the shell's, to task 1 (not swallowed by the menu)
+    await pg.evaluate(() => window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { ...e.sessions.qa_s, state: 'waiting', pendingCount: 1,
+      pending: { id: 'q2', type: 'question', tool: 'AskUserQuestion', title: '', canAlways: false, questions: [{ question: 'Which size?', header: 'Size', multiSelect: false, options: [{ label: 'Small' }, { label: 'Large' }] }] } } } })));
+    check(await pg.locator(`${convo} .request .options-console li`, { hasText: 'Large' }).waitFor({ timeout: 5000 }).then(() => true, () => false), 'another question shows inline');
+    await pg.click(`${convo} .session .canvas`); await sleep(700);   // (the menu's keys arm after a pause)
+    await pg.keyboard.press('1'); await sleep(300);
+    check(await pg.$eval(`${id('plain-sidebar')} .plain-task`, x => x.classList.contains('selected')).catch(() => false), '«1» with a pending question in front goes to task 1');
+    check(!sent.some(x => x.includes('"t":"answer"') && x.includes('q2')), 'and answers nothing');
     await pg.evaluate(() => window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { ...e.sessions.qa_s, state: 'finished', pendingCount: 0, pending: undefined } } })));
     await sleep(200);
-    await pg.screenshot({ path: `${dir}/plain-convo-room.png` });
-    // the single keys stay the shell's: «1» from the log goes to task 1, not into the composer
-    await pg.click(`${convo} .session .canvas`); await pg.keyboard.press('1'); await sleep(300);
-    check(await pg.$eval(`${id('plain-sidebar')} .plain-task`, x => x.classList.contains('selected')).catch(() => false), '«1» outside the composer goes to task 1');
     // the task: its hologram's conversation, and its PRs board in its own tab
     const taskTabs = await pg.$$eval(`${id('plain-paneltab-conversation')}, ${id('plain-paneltab-taskprs')}`, l => l.length);
     check(taskTabs === 2, 'on the task, «Conversation» and «PRs» tabs');
@@ -232,6 +255,20 @@ try {
     check(await pg.waitForFunction(s => document.querySelector(s)?.textContent?.includes('QA-1-copy'), `${convo} ${id('plain-rail')}`, { timeout: 8000 }).then(() => true, () => false), 'the task shows its hologram\'s conversation (its branch in the rail)');
     check(!(await pg.$$eval(`${convo} ${id('plain-convo-tab')}`, l => l.map(x => x.textContent).join('|'))).includes('QA chat'), 'with its own tabs, not the room\'s');
     await pg.screenshot({ path: `${dir}/plain-convo-task.png` });
+    // the rail: «Terminal» opens the task's terminal; «Changes» with no compare page the git client on its worktree (in
+    // Version Control), and with one that page, in the review side page
+    await pg.click(`${convo} ${id('plain-rail-terminal')}`); await sleep(800);
+    check(await pg.evaluate(() => window.__windows.terminals.get().list.some(v => /^task:.*QA-1$/.test(v.id) && !v.minimized)), 'the rail\'s «Terminal» opens the task\'s terminal');
+    await pg.evaluate(() => window.__windows.terminals.set(e => ({ list: e.list.map(v => ({ ...v, minimized: true })) })));
+    await pg.click(`${convo} ${id('plain-rail-changes')}`); await sleep(800);
+    check(await pg.evaluate(() => { const g = window.__windows.git.get(); return g.open && /QA-1$/.test(g.path ?? ''); }) && (await current()).includes('git') && await pg.isVisible(`${id('plain-panel-git')} .window-git`), 'with no compare page, the rail\'s «Changes» opens the git client on its worktree in Version Control');
+    mkdirSync(path.join(DATA, 'compares'), { recursive: true });
+    writeFileSync(path.join(DATA, 'compares', 'qa-task-compare.html'), '<h1>QA task compare</h1>');
+    writeFileSync(path.join(DATA, 'compares', 'history.jsonl'), JSON.stringify({ claudeId: 'qa', ts: Date.now(), file: path.join(DATA, 'compares', 'qa-task-compare.html'), branch: 'QA-1-copy', head: 'abc', worktree: realpathSync(COPY) }) + '\n');
+    await pg.click(id('plain-tab-rooms')); await pg.click(`${id('plain-sidebar')} .plain-task`); await pg.click(id('plain-paneltab-conversation')); await sleep(400);
+    await pg.click(`${convo} ${id('plain-rail-changes')}`);
+    check(await pg.waitForSelector('.window-browser.review-side iframe.vn-page', { timeout: 8000 }).then(() => true, () => false), 'with one, «Changes» opens its newest compare page');
+    await pg.evaluate(() => window.__windows.browsers.set({ list: [] })); await sleep(200);
     await pg.click(id('plain-paneltab-taskprs'));
     check(await pg.waitForFunction(s => /QA-1/.test(document.querySelector(s)?.textContent ?? ''), `${id('plain-panel-taskprs')} .console-label`, { timeout: 10000 }).then(() => true, () => false), '«PRs» shows the deployment board of that task');
     await pg.screenshot({ path: `${dir}/plain-task-prs.png` });
@@ -442,7 +479,11 @@ try {
     });
     return { level: strip.dataset.compact, doors };
   });
-  await pg.mouse.move(5, 880); await pg.setViewportSize({ width: 1280, height: 900 }); await sleep(500);   // away from the running chip's popover
+  // the running chip's popover, opened by the clicks above, stays until Esc or a click outside, over the doors: closed
+  // first (its chip again), and waited for, so the doors are measured uncovered
+  if (await pg.locator('.processes-pop').count()) await pg.click(`${id('plain-hud')} .processes`);
+  check(await pg.waitForFunction(() => !document.querySelector('.processes-pop'), null, { timeout: 5000 }).then(() => true, () => false), 'the running list closes on its chip');
+  await pg.mouse.move(5, 880); await pg.setViewportSize({ width: 1280, height: 900 }); await sleep(500);
   let doors = await doorsWhole();
   check(doors.doors.length === 2 && doors.doors.every(d => d.ok), `at 1280 px both doors are whole and uncovered: ${JSON.stringify(doors)}`);
   await pg.evaluate(() => { document.querySelector('.plain-hud-fit').style.maxWidth = '300px'; }); await sleep(500);

@@ -2,27 +2,30 @@
 // holographic copy, or the room's dweller; world.ts: useTalkerOf) docked in the page, in plain's own look. On top its
 // tabs (the open ones, «+» another), then the tab's body (ui/intercom/parts.tsx: the log, what is queued, a pending
 // permission, question or plan inline, the composer) and, on the right, a rail that folds: state, model and usage, and
-// the actions (pages, review page and Compare, the task's PRs, pre-flight, ⚑, scheduled). With no conversation open,
+// the actions (its changes and its terminal, pages, review page and Compare, the task's PRs, pre-flight, ⚑, scheduled);
+// ⌘T opens a tab and ⌘W closes the one in front, as the game's window. With no conversation open,
 // its start: a new one, the latest to resume (or the whole history) and the visitors. The same stores as the game's
 // window (ui/intercom/state.ts), so tabs and drafts are the same in both views; the place's talker is the one talked to
 // (`talkingWith`) while it shows. No portrait (the busts are 3D renders) and no window chrome. On a task, its «PRs» tab is
 // the deployment board with only that task's PRs (TaskPRs).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HistoryElement, SessionSummary } from '@shared/protocol';
 import { t } from '@shared/language';
 import { worktreeTask } from '@shared/tasks';
-import { live, loadHistory } from '../net/client';
+import { client, live, loadHistory } from '../net/client';
 import { juego, type DwellerSummary } from '../ui/gameState';
 import { interlocutor } from '../ui/copies';
 import { intercoms, ensureIntercom, activate, newTab, askClose, closeAlready, update, goView, tabItem, useFlags, inRunning, sessionOf, ago, withText, type WindowCom } from '../ui/intercom/state';
 import { tabInView, ModelUsage, IntercomActions, IntercomTab, resumeInTab } from '../ui/intercom/parts';
-import { StateChip } from '../ui/intercom/actions';
+import { StateChip, openLocalPage } from '../ui/intercom/actions';
+import { openGit } from '../ui/git/window';
+import { MAC } from '../ui/windows';
 import { DeploymentBoard } from '../ui/Deploy';
 import type { View, TabCom } from '../ui/intercomSync';
 import { isJumpKey } from './model';
 import { view, showPanel, foldRail } from './view';
 import { useTalkerOf } from './world';
-import { Stage } from './panels';
+import { Stage, repoPath, openTerminalOf } from './panels';
 import type { PanelProps } from './slots';
 import '../ui/styles.css';
 import './conversation.css';   // after the game's styles: the docked parts' look is plain's
@@ -34,10 +37,10 @@ export function Conversation({ roomId, task }: PanelProps) {
   const { id: hid, dwellers } = useTalkerOf(roomId, task?.path);
   if (!hid) return <div className="plain-convo-none plain-dim">{task ? t('plain.convo.noCopy') : t('plain.noTalkers')}</div>;
   // keyed: a store's hook keeps its first selector until the store changes (ui/store.ts)
-  return <Place key={hid} hid={hid} dwellers={dwellers} onTask={!!task} />;
+  return <Place key={hid} hid={hid} dwellers={dwellers} place={{ roomId, task }} />;
 }
 
-function Place({ hid, dwellers, onTask }: { hid: string; dwellers: DwellerSummary[]; onTask: boolean }) {
+function Place({ hid, dwellers, place }: { hid: string; dwellers: DwellerSummary[]; place: PanelProps }) {
   const h = juego.use(e => interlocutor(hid, e));
   const v = intercoms.use(e => e.list.find(x => x.dwellerId === hid));
   const talking = juego.use(e => e.talkingWith);
@@ -48,17 +51,30 @@ function Place({ hid, dwellers, onTask }: { hid: string; dwellers: DwellerSummar
   }, [!!v, talking]);
   useEffect(() => () => { if (juego.get().talkingWith === hid) juego.set({ talkingWith: null }); }, []);
   if (!h || !v) return null;
-  return <Docked h={h} v={v} dwellers={dwellers} onTask={onTask} />;
+  return <Docked h={h} v={v} dwellers={dwellers} place={place} />;
 }
 
-function Docked({ h, v, dwellers, onTask }: { h: DwellerSummary; v: WindowCom; dwellers: DwellerSummary[]; onTask: boolean }) {
+function Docked({ h, v, dwellers, place }: { h: DwellerSummary; v: WindowCom; dwellers: DwellerSummary[]; place: PanelProps }) {
   const sessions = live.use(e => e.sessions);
   const connected = live.use(e => e.connected && e.claudeOk);
   const flags = useFlags();
   const folded = view.use(x => !!x.railFolded);
   const { p, s, view: shown } = tabInView(v, sessions);
-  if (!p || !shown) return null;
   const hid = h.id;
+  // ⌘T and ⌘W, also while writing (before anyone: the floating terminals, git, pages and Files keep theirs), unless a
+  // game panel or the switcher is over it
+  const active = useRef(v.active); active.current = v.active;
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const cmd = MAC ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey;
+      if (!cmd || e.altKey || (e.code !== 'KeyT' && e.code !== 'KeyW') || juego.get().panel || view.get().switcher
+        || (e.target as HTMLElement | null)?.closest?.('.window-terminal, .window-git, .window-browser, .ventana-archivos')) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.code === 'KeyT') newTab(hid); else askClose(hid, [active.current]);
+    };
+    addEventListener('keydown', f, true); return () => removeEventListener('keydown', f, true);
+  }, [hid]);
+  if (!p || !shown) return null;
   return (
     <div className="plain-convo" data-intercom-frame data-testid="plain-convo">
       <div className="plain-convo-main">
@@ -75,7 +91,7 @@ function Docked({ h, v, dwellers, onTask }: { h: DwellerSummary; v: WindowCom; d
       </div>
       <aside className={'plain-rail' + (folded ? ' folded' : '')} data-testid="plain-rail">
         <button className="plain-rail-fold" title={t('plain.convo.rail')} aria-expanded={!folded} onClick={() => foldRail(!folded)}>{folded ? '‹' : '›'}</button>
-        {!folded && <Rail h={h} s={s} shown={shown} flags={flags} onTask={onTask} />}
+        {!folded && <Rail h={h} s={s} shown={shown} flags={flags} place={place} />}
       </aside>
     </div>
   );
@@ -142,19 +158,34 @@ function Start({ h, v, p }: { h: DwellerSummary; v: WindowCom; p: TabCom }) {
   );
 }
 
-// the right rail: who (a task's branch and changes, or the room's), the conversation's state, model and usage, and the
-// intercom's actions; the task's PRs list opens its board in the «PRs» tab
-function Rail({ h, s, shown, flags, onTask }: { h: DwellerSummary; s?: SessionSummary; shown: View; flags: Set<string>; onTask: boolean }) {
+// the right rail: who (a task's branch and changes, or the room's), its changes and terminal, the conversation's state,
+// model and usage, and the intercom's actions; the task's PRs list opens its board in the «PRs» tab
+function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSummary; shown: View; flags: Set<string>; place: PanelProps }) {
   const repo = live.use(e => e.repos[h.room]);
   const copy = h.copy;
   return (
     <div className="plain-rail-body">
       <div className="plain-rail-who"><b>{copy ? `◇ ${copy.branch || t('windows.noBranch')}` : h.name}</b><span className="plain-dim">{h.nameRoom}</span></div>
+      <PlaceActions {...place} />
       <StateChip s={s} />
       {copy ? <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>
         : repo?.branch && <div className="console-data">{t('windows.branch')} <b>{repo.branch}</b>{repo.changes ? ` · ${t('windows.nChanges', { n: repo.changes })}` : ''}</div>}
       <ModelUsage s={s} />
-      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={onTask ? () => showPanel('taskprs') : undefined} />
+      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={place.task ? () => showPanel('taskprs') : undefined} />
+    </div>
+  );
+}
+
+// «Changes»: the newest compare page made of this worktree or repo (compare_changes), or else the git client on it
+// (Version Control's tab); «Terminal»: its terminal, as t
+function PlaceActions({ roomId, task }: PanelProps) {
+  const path = repoPath(roomId, task);
+  const changes = () => client.action<{ file: string } | null>('compares.ofWorktree', { path })
+    .then(r => { if (r?.file) openLocalPage(Promise.resolve(r.file)); else openGit({ path, view: 'changes' }); }, () => openGit({ path, view: 'changes' }));
+  return (
+    <div className="plain-rail-actions">
+      {path && <button className="plain-chip" data-testid="plain-rail-changes" title={t('plain.convo.changesHint')} onClick={changes}>{t('plain.convo.changes')}</button>}
+      <button className="plain-chip" data-testid="plain-rail-terminal" title={t('plain.convo.terminalHint')} onClick={() => openTerminalOf(roomId, task)}>{t('plain.convo.terminal')}</button>
     </div>
   );
 }

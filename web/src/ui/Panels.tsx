@@ -382,7 +382,7 @@ const CONTROLS_GIT: [string, string][] = [
 ];
 // the plain view's own keys (web/src/plain/Shell.tsx, and the game's single keys it keeps), instead of the 3D ones
 const PLAIN_CONTROLS: [string, string][] = [
-  ['⌘K', 'plain.help.switcher'], ['1…9', 'plain.help.number'], ['j / k', 'plain.help.step'], ['t', 'plain.help.terminal'],
+  ['⌘K', 'plain.help.switcher'], ['1…9', 'plain.help.number'], ['j / k', 'plain.help.step'], ['t', 'plain.help.terminal'], ['⌘T / ⌘W', 'plain.help.tabs'],
   ['G', 'plain.help.git'], ['R', 'plain.help.log'], ['Q', 'plain.help.waiting'], ['N / C / L', 'plain.help.rooms'],
   ['M', 'plain.help.map'], ['Tab', 'plain.help.busy'], ['F1', 'plain.help.manual'], ['Esc', 'plain.help.esc'],
 ];

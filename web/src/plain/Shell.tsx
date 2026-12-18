@@ -1,18 +1,20 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
 // Planning, Deploy, Review, Work, Vault, Settings), the sidebar with the section's rooms and their tasks (holograms in
-// their task's color), the room in front with its tabs (its board, sections.tsx, then the panels, panels.tsx), the ⌘K
-// switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the next or previous one, t the
-// terminal in front's room or task, as the game's T). The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
+// their task's color), the room in front with its type's tabs (model.ts: roomTabs; its board, sections.tsx, and the
+// panels, panels.tsx), the ⌘K switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the
+// next or previous one, t the terminal in front's room or task, as the game's T), also over the conversation's menus.
+// The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
-import { sidebar, matches, stepTask, taskPlaces, hasSidebar, SECTIONS, type PlainRoom, type PlainTask, type Urgency, type Match, type Marks } from './model';
+import { sidebar, matches, stepTask, taskPlaces, hasSidebar, roomTabs, isJumpKey, SECTIONS, type PlainRoom, type PlainTask, type Urgency, type Match, type Marks } from './model';
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
 import { PANELS, slots, hud, type PanelProps } from './slots';
-import { boardOf, firstPanel } from './sections';
+import { boardOf } from './sections';
 import { Board } from './Board';
 import { Stage, openTerminalOf } from './panels';
-import { writing } from '../ui-core/keyboard';
+import { writing, keyboard } from '../ui-core/keyboard';
+import { juego } from '../ui/gameState';
 import { takeCmdK, useFinderRows, runRow, type Row } from '../ui/Search';
 import { switchView } from '../ui/Panels';
 import { DeploymentBoard } from '../ui/Deploy';
@@ -102,11 +104,9 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
   const v = view.use(x => x), panels = slots.use(x => x);
   const room = rooms.find(r => r.id === currentRoom(v));
   if (!room) return <main className="plain-main"><div className="plain-empty">{t('plain.pickRoom')}</div>{PANELS.map(p => <Slot key={p} name={p} shown={false} />)}</main>;
-  const Board = boardOf(room.type), first = firstPanel(room.type);
-  const rv = roomView(v, room.id, first), task = room.tasks.find(x => x.id === rv.task);
-  // a task's PRs are only a task's (its worktree may be gone)
-  const shown = rv.panel === 'room' && !Board ? first : rv.panel === 'taskprs' && !task ? 'conversation' : rv.panel;
-  const tabs = (Board ? ['room', ...PANELS] : [...PANELS] as RoomPanel[]).filter(p => p !== 'taskprs' || task) as RoomPanel[];
+  const Board = boardOf(room.type), rv = roomView(v, room.id), task = room.tasks.find(x => x.id === rv.task);
+  // its type's tabs (model.ts); a tab it has not (an older saved view, a task's PRs in the main copy) opens the first
+  const tabs = roomTabs(room.type, !!task), shown = tabs.includes(rv.panel) ? rv.panel : tabs[0];
   const props: PanelProps = { roomId: room.id, task: task && { key: task.key, branch: task.branch, path: task.path } };
   return (
     <main className="plain-main">
@@ -114,9 +114,9 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
         <b>{room.name}</b>
         <span className="plain-dim">{task ? `${task.key} · ${task.branch}` : t('plain.mainCopy')}</span>
       </header>
-      <div className="plain-tabs" role="tablist">
-        {tabs.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? (task ? `◇ ${task.key}` : room.name) : t(`plain.panel.${p}`)}</button>)}
-      </div>
+      {tabs.length > 1 && <div className="plain-tabs" role="tablist">
+        {tabs.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? room.name : t(`plain.panel.${p}`)}</button>)}
+      </div>}
       {tabs.map(p => <Slot key={p} name={p} Panel={p === 'room' ? Board : panels[p]} shown={shown === p} props={props} />)}
     </main>
   );
@@ -188,22 +188,30 @@ export function Shell() {
   const Hud = hud.use(x => x.component);
   const latest = useRef(all); latest.current = all;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // not while typing or inside a game window (the game's own rule), nor a key a device or a conversation's menu already took
-      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || writing(e) || (e.target as HTMLElement | null)?.tagName === 'SELECT' || view.get().switcher) return;
+    const jump = (e: KeyboardEvent): boolean => {
       const v = view.get(), id = currentRoom(v), here = id && hasSidebar(v.section) ? { task: roomView(v, id).task } : undefined;
       let to;
       if (/^[1-9]$/.test(e.key)) to = taskPlaces(latest.current)[Number(e.key) - 1];
       else if (e.key === 'j' || e.key === 'k') to = stepTask(latest.current, here, e.key === 'j' ? 1 : -1);
       else if (e.key === 't' && id && here) {
         const task = latest.current.find(r => r.id === id)?.tasks.find(x => x.id === here.task);
-        e.preventDefault(); openTerminalOf(id, task);
-        return;
+        openTerminalOf(id, task);
+        return true;
       }
-      if (to) { e.preventDefault(); go(to.roomId, to.section, to.task); }
+      if (to) go(to.roomId, to.section, to.task);
+      return !!to;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      // not while typing or inside a game window (the game's own rule), nor a key a device or a conversation's menu already took
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || writing(e) || (e.target as HTMLElement | null)?.tagName === 'SELECT' || view.get().switcher) return;
+      if (jump(e)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // with the conversation in front, its menus (a pending question, the history and visitors lists) take every key: the
+    // shell's single keys go first there (their arrows and Enter stay theirs), unless a game panel is open over it
+    const off = keyboard.listen(e => isJumpKey(e) && !view.get().switcher && !juego.get().panel && (e.target as HTMLElement | null)?.tagName !== 'SELECT'
+      && !!document.querySelector('.plain-main [data-intercom-frame]') && jump(e), true);
+    return () => { window.removeEventListener('keydown', onKey); off(); };
   }, []);
   const body = section === 'board' ? <Board rooms={all} /> : section === 'deploy' ? <DeployPage />
     : <><Sidebar rooms={all.filter(r => r.section === section)} all={all} /><Main rooms={all.filter(r => r.section === section)} /></>;

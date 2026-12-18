@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId, talkerOf, isJumpKey } from './model';
+import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId, talkerOf, isJumpKey, roomTabs } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -114,5 +114,19 @@ describe('which conversation a place shows', () => {
   it('the shell keeps its single keys from the composer, not their ⌘ or ⌥ shortcuts', () => {
     expect(['1', '9', 'j', 'k', 't'].every(key => isJumpKey({ key }))).toBe(true);
     expect([{ key: '0' }, { key: 'a' }, { key: 'J' }, { key: 't', metaKey: true }, { key: '1', altKey: true }].some(isJumpKey)).toBe(false);
+  });
+});
+
+describe('which tabs a room gets', () => {
+  it('where one talks to a dweller: the conversation and its room panel, or on a task the conversation and its PRs', () => {
+    for (const type of ['repo', 'bridge', 'coordination']) {
+      expect(roomTabs(type, false)).toEqual(['conversation', 'room']);
+      expect(roomTabs(type, true)).toEqual(['conversation', 'taskprs']);
+    }
+  });
+  it('Review its board and Git, Version Control its Git client, the rest only their board', () => {
+    expect(roomTabs('review', false)).toEqual(['review', 'git']);
+    expect(roomTabs('git', false)).toEqual(['git']);
+    for (const type of ['logistics', 'comms', 'calendar', 'vault', 'gate']) expect(roomTabs(type, false)).toEqual(['room']);
   });
 });

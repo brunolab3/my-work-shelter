@@ -1,7 +1,8 @@
 // QA of the game's Hud and windows in the plain client (web/src/plain/windows.tsx), with Playwright and no Claude
 // sessions: the Hud in the top bar (plain-hud) and its compaction, a terminal minimised to the bar, the «Página» window
 // minimised and restored from its NAV chip, a stand-in dweller's conversation in its room (no intercom window), its COM
-// chip (plain-com-<room>) going back to it and ⌘B into the bar; the windows open below the room's panel tabs, and ⌘K
+// chip (plain-com-<room>) going back to it, its rail's «Terminal» and ⌘B into the bar; the windows open below the room's
+// panel tabs (the Bridge's: its conversation and room panel, no generic ones), and ⌘K
 // opens the plain switcher from inside a terminal and the conversation. Then the app window's ties (Electron's window functions, presence),
 // a notice, the pre-flight box, the Esc menu (Game View, no frame-rate option) and a room board's Esc (the Bridge's).
 // Usage: node scripts/qa-plain-windows.mjs [url] [screenshots-folder]   (server running; SHELTER_DATOS for the token)
@@ -35,13 +36,15 @@ check(Number(await compact()) > 0, 'narrower, the Hud compacts');
 await pg.setViewportSize({ width: 1600, height: 1000 }); await wait(400);
 await shot('hud');
 
-const room = await pg.evaluate(() => { const r = window.__live.get().state.rooms.find(x => x.folder ?? x.path); return { id: r.id, name: r.name, folder: r.folder ?? r.path }; });
-// a room in front, so its panel tabs are on the page
-const section = await pg.evaluate(() => [...document.querySelectorAll('[data-testid^=plain-tab-]')].map(x => x.dataset.testid.slice(10)));
-for (const s of section) { await pg.click(`[data-testid=plain-tab-${s}]`); await wait(200); if (await pg.locator('[data-testid^=plain-room-]').count()) break; }
-await pg.locator('[data-testid^=plain-room-]').first().click(); await wait(300);
+// a room with a conversation (a repo room, Logistics or the Bridge: the others show only their board) and a folder
+const room = await pg.evaluate(() => { const r = window.__live.get().state.rooms.find(x => (x.folder ?? x.path) && ['repo', 'coordination', 'bridge'].includes(x.type)); return { id: r.id, name: r.name, folder: r.folder ?? r.path }; });
+// the Bridge in front, so its panel tabs are on the page: only its conversation and room panel
+await pg.click('[data-testid=plain-tab-settings]'); await wait(200);
+await pg.click('[data-testid=plain-room-bridge]'); await wait(300);
 const tabsBottom = await pg.evaluate(() => document.querySelector('.plain-tabs')?.getBoundingClientRect().bottom ?? 0);
 check(tabsBottom > 0, 'a room\'s panel tabs are on the page');
+const tabs = await pg.$$eval('.plain-tabs [data-testid^=plain-paneltab-]', xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
+check(tabs.join() === 'conversation,room', `the Bridge's tabs are its conversation and room panel, no generic ones: ${tabs.join(', ')}`);
 const top = sel => pg.evaluate(sel => document.querySelector(sel)?.getBoundingClientRect().top ?? -1, sel);
 const switcherFrom = async (where, focus) => {
   await focus(); await pg.keyboard.press('Meta+k'); await wait(300);
@@ -72,6 +75,10 @@ await pg.evaluate(r => { window.__game.set({ dwellers: [{ id: 'qa-dweller', name
 const convo = pg.locator('[data-testid=plain-panel-conversation] [data-testid=plain-convo]');
 check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'talking to a dweller shows their room\'s conversation, no intercom window');
 await switcherFrom('the conversation', () => convo.locator('button').first().focus());
+// its rail's «Terminal» brings the room's terminal (minimised above) back
+await convo.locator('[data-testid=plain-rail-terminal]').click(); await wait(800);
+check(await pg.evaluate(id => window.__windows.terminals.get().list.some(v => v.id === 'sala:' + id && !v.minimized), room.id), 'the rail\'s «Terminal» opens the room\'s terminal');
+await pg.evaluate(() => window.__windows.terminals.set(e => ({ list: e.list.map(v => ({ ...v, minimized: true })) }))); await wait(200);
 const com = pg.locator(`[data-testid=plain-com-${room.id}]`);
 check(await com.count() === 1, `its COM chip plain-com-${room.id} is on the bar`);
 await shot('windows');
