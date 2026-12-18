@@ -84,8 +84,8 @@ describe('Review room', () => {
 
   it("with no conversation open, the Review room's intercom shows its copy's review and its draft; nothing without a review", () => {
     const g = groupReviews([pr({ number: 1 }), pr({ number: 2 })], { 'acme/web#1': '/r/web-1', 'acme/web#2': '/r/web-2' }, ['acme/web']);
-    g[1].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: '/pages/review-web-2.html' } as any;
-    expect(reviewOfIntercom(g, 'review', undefined, { path: '/r/web-2' })?.pr.ai?.draft).toBe('/pages/review-web-2.html');
+    g[1].prs[0].page = '/pages/review-web-2.html';
+    expect(reviewOfIntercom(g, 'review', undefined, { path: '/r/web-2' })?.pr.page).toBe('/pages/review-web-2.html');
     expect(reviewOfIntercom(g, 'review', { roomId: 'review', cwd: '/r/web-1' }, { path: '/r/web-2' })?.pr.number).toBe(1);
     expect(reviewOfIntercom(g, 'review', undefined, { path: '/r/web-9' })).toBeUndefined();
     expect(reviewOfIntercom(g, 'review')).toBeUndefined();

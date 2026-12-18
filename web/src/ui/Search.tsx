@@ -28,6 +28,8 @@ import { openPreflight } from './Preflight';
 import { verifyLadder } from './WorkLog';
 import { jiraBoard } from './tasks';
 import { worktreeTask } from '@shared/tasks';
+import { openReviewPage } from './Review';
+import { reviewPages } from './reviewCard';
 import { pRKey } from '@shared/deploy';
 import { taskHasPRs } from '@shared/preflight';
 import { recentFirst, sessionRecency } from '@shared/recent';
@@ -99,6 +101,7 @@ function actions(): Action[] {
     { id: 'organize', text: t('panels.organizeTheRoomsByTasks'), hint: t('panels.aWorktreeAndAConversation'), keys: 'organizar worktree worktrees tareas pr prs pull requests salas sesiones stack apilados', f: () => { onShelter(); openPanel('organize'); } },
     { id: 'prs', text: t('panels.pullRequests'), hint: t('panels.yourPrsAndThoseAwaiting'), keys: 'pr prs pull requests revisiones review github', f: () => openGit({ view: 'prs' }) },
     { id: 'review', text: t('reviews.boardAction', { n: live.get().reviews.reviews.filter(r => r.column === 'review').length }), hint: t('reviews.goToRoomHint'), keys: 'revision revisar review reviews pr prs pull requests otros aprobar cambios', f: () => { onShelter(); goA('review'); openPanel('review', { roomId: 'review' }); } },
+    ...reviewPages(live.get().reviews.reviews).map(p => ({ id: 'review-page:' + p.url, text: t('reviews.page.action', { pr: p.pr }), hint: p.title, keys: `revision review pagina page borrador draft pr ${p.pr}`, f: () => { onShelter(); openReviewPage(p.page); } })),
     { id: 'review-room', text: t('reviews.goToRoom'), hint: t('world.prsAwaitingYourReview'), keys: 'revision review sala hologramas', f: () => { onShelter(); goA('review'); } },
     { id: 'logistics', text: t('world.planning'), hint: t('panels.jiraBoard'), key: 'L', keys: 'jira linear tareas issues tablero', f: () => { onShelter(); goA('logistics'); } },
     { id: 'log', text: t('worklog.menu'), hint: t('world.planning'), keys: 'sync update su bitacora log diario standup hecho tareas pr worktrees', f: () => { onShelter(); goA('logistics'); openPanel('logistics', { view: 'log' }); } },

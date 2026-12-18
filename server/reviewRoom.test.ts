@@ -82,6 +82,11 @@ describe('ReviewRoom', () => {
     expect(sh(dir, 'branch', '--show-current')).toBe('');
     expect(x.opened[0]).toContain('acme/web#12');
     expect(x.opened[0]).toContain('Do the thing');
+    // what to review and the deliverable: its review page, posting nothing
+    expect(x.opened[0]).toContain(s.head.slice(0, 12));
+    expect(x.opened[0]).toContain('save_review_draft');
+    expect(x.r.reviewOf(path.join(dir, 'src'))).toMatchObject({ folder: dir, pr: { url: 'https://github.com/acme/web/pull/12', head: s.head } });
+    expect(x.r.reviewOf(s.root)).toBeUndefined();
     // a repository of its own: not in the room's `git worktree list`, nothing added to the room's .git
     expect(statSync(path.join(dir, '.git')).isDirectory()).toBe(true);
     expect((await worktreeList(s.clone)).map(w => w.path)).toEqual([s.clone]);
@@ -111,6 +116,11 @@ describe('ReviewRoom', () => {
     const s = setup(), remote: { repo?: string } = {}, x = room(s, remote);
     await x.r.poll();
     await expect(x.r.prepare('https://github.com/acme/web/pull/12')).rejects.toThrow();   // no room yet: no copy
+    // its plain review, from the diff: a page of its own all the same
+    await x.r.open(K);
+    expect(x.opened[0]).toContain('gh pr diff 12 -R acme/web');
+    expect(x.opened[0]).toContain('save_review_draft');
+    expect(x.r.reviewOf(path.join(s.root, 'web-12'))?.pr.number).toBe(12);
     remote.repo = 'acme/web';
     const dir = path.join(s.root, 'web-12');
     expect(await x.r.prepare('https://github.com/acme/web/pull/12')).toBe(dir);

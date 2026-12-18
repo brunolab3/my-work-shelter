@@ -10,9 +10,11 @@
 //   tag with the task, title and repos, and none appears in the repo's room; while its AI review (in that same copy and
 //   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳;
 // - its conversation's intercom shows the PR and «Compare», and «📝 review page» (opening the draft's page) only once
-//   its review has a draft (`ai.draft`), and with no conversation open there the same buttons, from its copy's folder;
+//   its review has a page (`page`, AI or plain), and with no conversation open there the same buttons, from its copy's
+//   folder;
 // - «💬 open conversation» on the board row opens the review's open conversation, resumes a closed one in a tab, and
-//   does nothing when it has none.
+//   does nothing when it has none;
+// - a plain review's page (no AI review): «📝 review page» on its board row and «📝 Review page of …» in ⌘K open it.
 // Needs the built client (npx vite build). Usage: node scripts/qa-review-room.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -132,7 +134,7 @@ try {
   const DRAFT = path.join(DATA, 'review-pages', 'review-web-12.html');
   // (the server's repos rebuild the holograms every few seconds: publish until the review's is there)
   const holo = async () => { await until(async () => { await publish(); return !!(await copy()); }); return copy(); };
-  const talk = async draft => { const bd = board(true); if (draft) bd.reviews[0].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: DRAFT };
+  const talk = async draft => { const bd = board(true); if (draft) bd.reviews[0].prs[0].page = DRAFT;
     await pg.evaluate(([bd, folder, holo]) => { const now = Date.now();
       const sess = { id: 'qa_r', claudeId: 'qa_rc', dwellerId: holo.copy?.authorId ?? '', roomId: 'review', cwd: folder, state: 'finished', activity: null, unread: false, title: 'Review web#12', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
       window.__live.set(e => ({ reviews: bd, sessions: { ...e.sessions, qa_r: sess } }));
@@ -151,7 +153,7 @@ try {
 
   // ---- with no conversation open: the same buttons, from the hologram's folder
   await pg.evaluate(() => window.__game.set({ talkingWith: null }));
-  await pg.evaluate(([bd, holo]) => { bd.reviews[0].prs[0].ai = { state: 'drafting', page: '', findings: 0, draft: holo.draft };
+  await pg.evaluate(([bd, holo]) => { bd.reviews[0].prs[0].page = holo.draft;
     window.__live.set(e => { const { qa_r, ...rest } = e.sessions; return { reviews: bd, sessions: rest }; });
     window.__game.set({ talkingWith: holo.id });
   }, [board(true), { ...(await holo()), draft: DRAFT }]);
@@ -180,6 +182,23 @@ try {
   await fromBoard({});
   await sleep(500);
   check(await pg.evaluate(() => window.__game.get().panel === 'review'), 'none: nothing opens');
+
+  // ---- a plain review's page (no AI review): on its board row and in ⌘K
+  const plain = board(true); plain.reviews[0].prs[0].page = DRAFT;
+  await pg.evaluate(bd => { window.__live.set({ reviews: bd }); window.__game.set({ talkingWith: null, panel: 'review', panelData: { roomId: 'review' } }); }, plain);
+  check(await until(async () => (await pg.$$eval('.row-pr-review a', l => l.map(x => x.textContent))).some(x => /📝/.test(x ?? ''))), "a plain review's board row shows «📝 review page»");
+  local.length = 0;
+  await pg.$$eval('.row-pr-review a', l => l.find(x => /📝/.test(x.textContent ?? ''))?.click());
+  check(await until(async () => local.includes(DRAFT)), `the row opens its page (link.local ${JSON.stringify(local)})`);
+  await pg.evaluate(() => window.__game.set({ panel: null, panelData: null }));
+  await pg.keyboard.press('Meta+KeyK');
+  await pg.waitForSelector('.search input');
+  await pg.keyboard.type('acme/web#12');
+  const pageRow = () => pg.$$eval('.row-search', f => f.findIndex(x => /📝.*acme\/web#12/.test(x.querySelector('.txt')?.textContent ?? '')));
+  check(await until(async () => (await pageRow()) >= 0), '⌘K offers «📝 Review page of acme/web#12»');
+  local.length = 0;
+  await pg.$$eval('.row-search', f => f.find(x => /📝.*acme\/web#12/.test(x.querySelector('.txt')?.textContent ?? ''))?.click());
+  check(await until(async () => local.includes(DRAFT)), `⌘K opens its page (link.local ${JSON.stringify(local)})`);
 
   check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } catch (e) {

@@ -943,7 +943,7 @@ const reviewsRoot = () => { const s = store.state.rooms.find(x => x.id === REVIE
 hideWorktreesUnder([reviewsRoot()]);
 let reviewState: { state: ReviewBoard['state']; error?: string } = { state: 'reading' };
 const reviewBoard = (): ReviewBoard => ({ ...reviewState, reviews: reviewState.state === 'ok'
-  ? reviewRoom.reviews().map(r => ({ ...r, prs: r.prs.map(p => { const ai = prAiReviews.ofPR(p.url); return ai ? { ...p, ai } : p; }) })) : [] });
+  ? reviewRoom.reviews().map(r => ({ ...r, prs: r.prs.map(p => { const ai = prAiReviews.ofPR(p.url), page = prAiReviews.pageOf(p.url); return { ...p, ...ai ? { ai } : {}, ...page ? { page } : {} }; }) })) : [] });
 // the started reviews stand in the Review room as holograms: their folders, as that room's worktrees
 // the repo room of a GitHub repo (owner/name), with its dweller, by the remotes already read (reviewAuthor) or, async,
 // reading the ones still unread or that failed
@@ -1065,6 +1065,7 @@ const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   },
   prs: () => reviewRoom.reviews().flatMap(r => r.prs),
+  review: cwd => reviewRoom.reviewOf(cwd),
 });
 sessions.on('session', (s: SessionSummary) => { prAiReviews.sessionChanged(s).catch(() => {}); });
 sessions.on('reviewPost', (id: string, cmd: string) => { prAiReviews.posted(id, cmd).catch(() => {}); });

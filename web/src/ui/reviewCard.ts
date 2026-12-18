@@ -17,6 +17,11 @@ export function aiReviewAction(ai?: Pick<PRAiReview, 'state' | 'page'>): 'open' 
   return ai && ai.state !== 'failed' && ai.page ? 'open' : 'start';
 }
 
+/** The review pages there are (AI or plain reviews, once drafted), for ⌘K (Search.tsx): one per PR, as `repo#n` */
+export function reviewPages(reviews: Pick<Review, 'prs'>[]): { url: string; pr: string; title: string; page: string }[] {
+  return reviews.flatMap(r => r.prs).flatMap(p => p.page ? [{ url: p.url, pr: `${p.repo}#${p.number}`, title: p.title, page: p.page }] : []);
+}
+
 /** «💬 open conversation» (reviewConversation.ts): its open conversation, or the one to resume in the intercom of
  *  `holder` (its copy's hologram, else the Review room's dweller); false when it has none */
 export function openReviewConversationWith(c: ReviewConversation | undefined, go: { open(sessionId: string): void; resume(hid: string, el: HistoryElement): void },

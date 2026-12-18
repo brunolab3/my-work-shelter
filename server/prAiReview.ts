@@ -7,7 +7,8 @@
 // the Overseer switches each comment between «will post» and «kept here» and answers its questions, and `post_review`
 // posts only that list after the Overseer's OK on it (other posts are refused meanwhile, `reviewGate`). The Review room
 // moves the copy when the author pushes; the same conversation then reviews only the new commits. They run in parallel,
-// never queued. Read-only towards GitHub but for that OKed review and the posts `reviewGate` lets through: `git fetch`
+// never queued. A plain review (one without an AI review) drafts on its review page with the same tools: its entry here
+// (`plain`) is made when it first saves it. Read-only towards GitHub but for that OKed review and the posts `reviewGate` lets through: `git fetch`
 // with the Overseer's credentials.
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -34,6 +35,7 @@ export interface PRAi {
   sessionId?: string; claudeId?: string;
   briefed?: boolean;                         // its conversation got the drafting brief (reviewer.prDraft): later notes go as they are
   draft?: ReviewDraft; draftFile?: string;   // the GitHub review it drafts (save_review_draft) and its review page
+  plain?: boolean;                           // a plain review's page, no AI review: no compare page (`file` '') nor pass
 }
 
 export interface CtxPRAiReview {
@@ -60,6 +62,8 @@ export interface CtxPRAiReview {
   /** posts a review on a PR (`POST /repos/{repo}/pulls/{n}/reviews` with the Overseer's GitHub): its link */
   post?(repo: string, number: number, payload: ReturnType<typeof reviewPayload>): Promise<string | undefined>;
   prs?(): ReviewPR[];                                  // the Review room's PRs, for a stacked PR's series
+  /** the started review whose folder holds `cwd`: its PR and folder (reviewRoom.ts), for a plain review's page */
+  review?(cwd: string): { pr: ReviewPR; folder: string } | undefined;
 }
 
 const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWith(path.resolve(dir) + path.sep);
@@ -87,9 +91,11 @@ export class PRAiReviews {
   /** The board's view of a PR's AI review */
   ofPR(url: string): PRAiReview | undefined {
     const e = this.list_[url];
-    return e && { state: e.state, page: e.file, findings: e.findings, ...e.draft && e.draftFile ? { draft: e.draftFile } : {}, ...this.talked(e) ? { conversation: true } : {} };
+    return e && !e.plain ? { state: e.state, page: e.file, findings: e.findings, ...this.talked(e) ? { conversation: true } : {} } : undefined;
   }
-  private talked(e: PRAi) { return !!(e.sessionId || e.claudeId); }
+  /** A PR's review page, once drafted (an AI or a plain review's) */
+  pageOf(url: string): string | undefined { const e = this.list_[url]; return e?.draft && e.draftFile ? e.draftFile : undefined; }
+  private talked(e: PRAi) { return !!(e.plain || e.sessionId || e.claudeId); }
 
   /** «💬 open conversation» (its review page, its compare page, the board's row): by its PR, one of its pages, or a
    *  review's folder (one without an AI review). The conversation open in its folder (its own first), else the last one
@@ -134,7 +140,8 @@ export class PRAiReviews {
       roomId: room.id, folder, file: was?.file ?? '', head: '', state: 'queued', findings: 0,
     };
     if (was && ownCopy(was)) await this.retireOwnCopy(was);
-    Object.assign(e, { pr: { ...e.pr, title: p.title }, branch: p.branch, base: p.base, folder });
+    Object.assign(e, { pr: { ...e.pr, title: p.title }, branch: p.branch, base: p.base, folder, roomId: room.id });
+    delete e.plain;   // a plain review's page becomes its AI review's
     this.list_[p.url] = e;
     await this.review(e).catch(async err => { await this.fail(e, firstLine(err)); throw err; });
     return this.ofPR(p.url)!;
@@ -294,8 +301,17 @@ export class PRAiReviews {
   }
 
   // ---------------------------------------------------------------- its draft and review page (server/reviewPage.ts)
-  /** The AI review whose folder holds a conversation (its own, or one opened there by hand): the one that drafts */
+  /** The AI review whose folder holds a conversation (its own, or one opened there by hand), or the plain review's page
+   *  there once saved: the one that drafts */
   private ofFolder(cwd: string) { return Object.values(this.list_).find(e => !ownCopy(e) && inside(e.folder, cwd)); }
+  /** A plain review's entry, for its first save: the review whose folder holds `cwd` (none: not a review) */
+  private plainOf(cwd: string): PRAi | undefined {
+    const r = this.ctx.review?.(cwd);
+    if (!r || this.list_[r.pr.url]) return undefined;
+    const p = r.pr;
+    return { pr: { repo: p.repo, number: p.number, url: p.url, title: p.title, author: p.author }, branch: p.branch, base: p.base, roomId: '',
+      folder: r.folder, file: '', head: '', state: 'drafting', findings: 0, plain: true };
+  }
   /** Whether a conversation's review has a draft not posted yet: then nothing gets posted but its list (`reviewGate`) */
   pendingDraft(cwd: string) { const d = this.ofFolder(cwd)?.draft; return !!d && !d.posted; }
   private ofPage(file: unknown) { const f = path.resolve(String(file ?? '')); return Object.values(this.list_).find(e => e.draftFile && path.resolve(e.draftFile) === f); }
@@ -304,9 +320,11 @@ export class PRAiReviews {
    *  its code at the head and whether it is in the PR's diff (one outside starts «kept here»); then its page. From the
    *  read-only pass (`review`) the review's state stays: its report still follows, or it waits for the Overseer */
   async saveDraft(cwd: string, input: unknown, review = false): Promise<string> {
-    const e = this.ofFolder(cwd);
+    const e = this.ofFolder(cwd) ?? this.plainOf(cwd);
     if (!e) return t('reviews.page.notAReview');
-    const head = (e.head || (await this.ctx.git(e.folder, ['rev-parse', 'HEAD']))).trim();
+    if (e.plain) { this.list_[e.pr.url] = e; this.refresh(e); }
+    // a plain review's head: its copy's, or the PR's (a repo with no room: a plain folder, reviewed from the diff)
+    const head = (e.head || await this.ctx.git(e.folder, ['rev-parse', 'HEAD']).catch(err => { const h = e.plain && this.ctx.review?.(e.folder)?.pr.head; if (h) return h; throw err; })).trim();
     const before = e.draft?.posted ? undefined : e.draft;
     const stamp = Date.now().toString(36);
     const d = cleanDraft(input, head, before, i => `${stamp}-${i}`);
@@ -326,8 +344,13 @@ export class PRAiReviews {
     if (review) return t('reviews.page.savedInReview', { link: e.draftFile!, of: d.comments.length, questions: d.questions.length });
     return t('reviews.page.saved', { link: e.draftFile!, n: toPost(d).length, of: d.comments.length, questions: d.questions.length });
   }
+  /** A plain review's PR as the room reads it now (its title, branch and base move) */
+  private refresh(e: PRAi) {
+    const p = this.ctx.review?.(e.folder)?.pr;
+    if (p?.branch) Object.assign(e, { pr: { ...e.pr, title: p.title, author: p.author }, branch: p.branch, base: p.base });
+  }
   private async setState(e: PRAi, state: CompareReview['state']) {
-    const s = await readSidecar(e.file);
+    const s = e.file ? await readSidecar(e.file) : undefined;
     if (s?.review) await this.write(e, { ...s.review, state }); else { e.state = state; this.save(); }
   }
   private async renderDraft(e: PRAi) {
@@ -389,10 +412,10 @@ export class PRAiReviews {
     return t('reviews.page.postedTool', { n: payload.comments.length, url: url ?? e.pr.url });
   }
 
-  /** The drafting tools of a conversation in an AI review's folder (none elsewhere). Without `ask`, its read-only pass:
-   *  save_review_draft alone (it only writes the review page), no post_review */
+  /** The drafting tools of a conversation in a review's folder, AI or plain (none elsewhere). Without `ask`, an AI
+   *  review's read-only pass: save_review_draft alone (it only writes the review page), no post_review */
   draftServer(cwd: string, ask?: (title: string, input: InputView[]) => Promise<boolean>) {
-    if (!this.ofFolder(cwd)) return undefined;
+    if (!this.ofFolder(cwd) && !this.ctx.review?.(cwd)) return undefined;
     return createSdkMcpServer({
       name: MCP.reviewDraft, version: '1.0.0',
       tools: [

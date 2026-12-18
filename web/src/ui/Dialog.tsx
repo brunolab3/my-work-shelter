@@ -1276,7 +1276,7 @@ function ReviewPR({ roomId, s, copy }: { roomId: string; s?: SessionSummary; cop
   const of = useMemo(() => reviewOfIntercom(reviews, roomId, s, copy), [reviews, roomId, s?.roomId, s?.cwd, s?.worktree, copy?.path]);
   if (!of) return null;
   const { pr } = of;
-  const draft = pr.ai?.draft;
+  const draft = pr.page;
   const compare = () => { SFX.click(); openLocalPage(client.action<{ path: string }>('review.compare', { url: pr.url }).then(r => r.path)); };
   return <span className="pages-session pr-review">
     <button className="console-x" title={`${t('reviews.intercomPRHint')}\n${pr.title}`} onClick={() => { SFX.click(); openLink(pr.url); }} onContextMenu={linkMenu(pr.url)}>⑂ {pr.repo}#{pr.number} {pr.title.length > 60 ? pr.title.slice(0, 59) + '…' : pr.title}</button>

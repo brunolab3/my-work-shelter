@@ -45,7 +45,8 @@ function aiText(a: PRAiReview) {
   if (a.state === 'sent') return t('reviewer.sent');
   return t('reviewer.failed', { error: '' });
 }
-function openAiPage(path: string) {
+/** A local page of a review (its compare page, its review page), over the shelter: also from ⌘K (Search.tsx) */
+export function openReviewPage(path: string) {
   client.action<any>('link.local', { path }).then(r => { if (r?.page) { closePanel(); openPage(r.page.url, r.page.title, undefined, r.page.path, r.page.review); } else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
 }
 
@@ -61,7 +62,7 @@ export function PanelReview() {
   const aiReviewable = (r: Review, p: ReviewPRCard) => !r.missing?.includes(p.repo);
   const aiReview = (p?: ReviewPRCard) => {
     if (!p) return;
-    if (aiReviewAction(p.ai) === 'open') { SFX.click(); openAiPage(p.ai!.page); return; }
+    if (aiReviewAction(p.ai) === 'open') { SFX.click(); openReviewPage(p.ai!.page); return; }
     SFX.click(); setNotice(t('reviewer.reviewing'));
     client.action('review.aiReview', { url: p.url }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); });
   };
@@ -69,7 +70,7 @@ export function PanelReview() {
   const compare = (p?: ReviewPRCard) => {
     if (!p) return;
     SFX.click(); setNotice(t('reviews.reading'));
-    client.action<{ path: string }>('review.compare', { url: p.url }).then(r => { setNotice(''); openAiPage(r.path); }).catch(e => { setNotice(e.message); SFX.notAllowed(); });
+    client.action<{ path: string }>('review.compare', { url: p.url }).then(r => { setNotice(''); openReviewPage(r.path); }).catch(e => { setNotice(e.message); SFX.notAllowed(); });
   };
   // «Review» on a PR row (reviewCard.ts): the review's conversation once under way, else it starts its AI review
   const review = (r: Review, p: ReviewPRCard) => { const a = cardReview(r, p); if (a === 'start') aiReview(p); else open(r); };
@@ -103,8 +104,8 @@ export function PanelReview() {
                 {r.prs.map(p => (
                   <small key={p.url} className="dim row-pr-review">
                     <a href={p.url} onClick={e => { e.preventDefault(); openLink(p.url); }} onContextMenu={linkMenu(p.url)}>{p.repo}#{p.number}</a> · {t('reviews.byAuthor', { author: p.author })}{p.draft ? ` · ${t('reviews.draft')}` : ''}{p.column !== r.column ? ` · ${t(`reviews.column.${p.column}`)}` : ''}
-                    {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openAiPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
-                    {p.ai?.draft && <> · <a href="#" title={t('reviews.page.openHint')} onClick={e => { e.preventDefault(); if (p.ai?.draft) openAiPage(p.ai.draft); }}>{t('reviews.page.open')}</a></>}
+                    {p.ai && <> · <a href="#" className={p.ai.state === 'waiting' ? 'urgent' : ''} onClick={e => { e.preventDefault(); if (p.ai?.page) openReviewPage(p.ai.page); }}>🔍 {aiText(p.ai)}</a></>}
+                    {p.page && <> · <a href="#" title={t('reviews.page.openHint')} onClick={e => { e.preventDefault(); if (p.page) openReviewPage(p.page); }}>{t('reviews.page.open')}</a></>}
                     {(r.started || p.ai?.conversation) && <> · <a href="#" className="review-conversation" title={t('reviews.conversationHint')} onClick={e => { e.preventDefault(); e.stopPropagation(); openReviewConversation(client.action('review.conversation', { url: p.url })); }}>{t('reviews.conversation')}</a></>}
                     <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
                       title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>

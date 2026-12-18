@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardReview, aiReviewAction, openReviewConversationWith } from './reviewCard';
+import { cardReview, aiReviewAction, openReviewConversationWith, reviewPages } from './reviewCard';
 
 describe('cardReview', () => {
   it('opens the conversation of a review under way, also of a repo without a room', () => {
@@ -43,5 +43,13 @@ describe('openReviewConversationWith', () => {
   it('does nothing when it has none', () => {
     expect(run({})).toEqual({ ok: false, did: [] });
     expect(run(undefined)).toEqual({ ok: false, did: [] });
+  });
+});
+
+describe('reviewPages', () => {
+  it('lists the review page of every PR that has one, AI or plain, for ⌘K', () => {
+    const pr = (n: number, page?: string) => ({ repo: 'o/a', number: n, url: `u${n}`, title: `T${n}`, ...page ? { page } : {} }) as any;
+    expect(reviewPages([{ prs: [pr(1, '/p/1.html')] }, { prs: [pr(2)] }, { prs: [pr(3, '/p/3.html')] }]))
+      .toEqual([{ url: 'u1', pr: 'o/a#1', title: 'T1', page: '/p/1.html' }, { url: 'u3', pr: 'o/a#3', title: 'T3', page: '/p/3.html' }]);
   });
 });

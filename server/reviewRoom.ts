@@ -2,8 +2,8 @@
 // connected (from the shared read, githubSnapshot.ts: those that request their review by name and those they have reviewed).
 // Each review (one PR) starts when the Overseer opens it: its copy, detached at its head (fetched from `pull/<n>/head`,
 // so forks work too; no local branch, nothing to push), as a folder of its own in the room's folder, and one
-// conversation there, which drafts the review and posts nothing without the Overseer's yes (`reviewGate` in
-// sessions.ts). A copy is a repository of its own that borrows the repo room's objects (reviewCopy.ts): nothing of it is
+// conversation there, which drafts the review on its review page (save_review_draft, prAiReview.ts) and posts nothing
+// without the Overseer's yes (post_review, `reviewGate` in sessions.ts). A copy is a repository of its own that borrows the repo room's objects (reviewCopy.ts): nothing of it is
 // in the room's .git, so the repos' rooms never see it.
 // What changes later goes to that conversation: new commits (the copy follows them if nothing was changed in it), a
 // request made again after a verdict. A PR leaves when it is merged or closed, or no longer requested and never
@@ -163,6 +163,16 @@ export class ReviewRoom {
     return s.dir;
   }
 
+  /** The started review whose folder holds `cwd` (a conversation's): its PR and folder, for its review page
+   *  (prAiReview.ts), also before GitHub answers. Not those sharing a folder from when a review was a task */
+  reviewOf(cwd: string): { pr: ReviewPR; folder: string } | undefined {
+    const s = Object.values(this.started).find(x => inside(x.folder, cwd));
+    if (!s || (s.dir && s.dir !== s.folder)) return undefined;
+    const pr = this.prs.find(x => x.url === s.url)
+      ?? { repo: s.repo, number: s.number, url: s.url, title: s.title, author: '', draft: false, branch: '', head: s.head, base: '', updated: 0, requested: false, reviewed: false };
+    return { pr, folder: s.folder };
+  }
+
   /** «Done with this review»: retires its copies and folder now (asking first if something was changed in them) */
   async finish(key: string) {
     if (!this.started[key]) return;
@@ -175,11 +185,12 @@ export class ReviewRoom {
     const s = this.started[key];
     const p = this.prs.find(x => x.url === s.url);
     const pr = t('reviews.promptPR', { repo: s.repo, number: s.number, title: p?.title ?? s.title, author: p?.author ?? '—', url: s.url, base: p?.base ?? '—', branch: p?.branch ?? '—',
-      where: !s.dir ? t('reviews.promptNoWorktree') : s.dir === s.folder ? t('reviews.promptHere') : path.relative(s.folder, s.dir) })
+      head: (p?.head ?? s.head).slice(0, 12) || '—',
+      where: !s.dir ? t('reviews.promptNoWorktree', { repo: s.repo, number: s.number }) : s.dir === s.folder ? t('reviews.promptHere') : path.relative(s.folder, s.dir) })
       + (this.ctx.aiPage?.(s.url) ? t('reviews.promptAiPage', { page: this.ctx.aiPage(s.url)! }) : '');
     const jira = task?.title ? t('reviews.promptJira', { key: s.task!, title: task.title, state: task.status ?? '—', epic: task.epic ?? '—', description: (task.description ?? '').slice(0, 6000) || '—' })
       : s.task && isJiraKey(s.task) ? t('reviews.promptJiraRead', { key: s.task }) : t('reviews.promptNoTask');
-    return t('reviews.prompt', { key: key, pr, jira });
+    return t('reviews.prompt', { key: key, pr, jira, repo: s.repo, number: s.number });
   }
 
   /** Starts a review: its folder is the PR's copy, fetched from GitHub and detached at its head (a plain folder when

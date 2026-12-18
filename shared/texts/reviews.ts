@@ -45,24 +45,26 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.retired': { es: 'Revisión {key} terminada: su copia y su holograma se han ido.', en: 'Review {key} done: its copy and its hologram are gone.' },
   // to the review's conversation
   'reviews.prompt': {
-    es: `Revisión de {key}: el Supervisor te pide revisar este PR de otra persona. Su copia es un repositorio aparte, separado en su commit de cabeza (sin rama local):
+    es: `Revisa para el Supervisor el PR {key} de otra persona:
 {pr}
 
 {jira}
 
-Antes de revisar, lee el CLAUDE.md y el AGENTS.md del repo (y lo que enlacen): son sus normas. Lee el diff contra su base (\`git diff origin/<base>...HEAD\` en su copia, o \`gh pr diff\`), la descripción y las conversaciones del PR (\`gh pr view --comments\`), y comprueba que cumple la tarea.
-Prepara la revisión: un resumen, los comentarios en línea (archivo:línea, con el porqué y una propuesta) y el veredicto (aprobar, pedir cambios o comentar). Enséñasela al Supervisor y pregúntale con AskUserQuestion antes de publicar nada: no publiques sin su sí.`,
-    en: `Review of {key}: the Overseer asks you to review this PR by someone else. Its copy is a separate repository, detached at its head commit (no local branch):
+- Antes, lee el CLAUDE.md y el AGENTS.md del repo (y lo que enlacen): son sus normas. Después el diff contra su base (\`git diff origin/<base>...HEAD\` en su copia, o \`gh pr diff {number} -R {repo}\`), la descripción y las conversaciones del PR (\`gh pr view {number} -R {repo} --comments\`), y comprueba que cumple la tarea.
+- Qué entregas: su página de revisión, con la herramienta save_review_draft: el resumen, el veredicto (COMMENT, APPROVE o REQUEST_CHANGES), cada comentario en línea con su archivo y su línea en la cabeza del PR (el porqué y una propuesta) y tus preguntas para el Supervisor. Enlázala en tu respuesta; con cada cambio, guárdala entera otra vez.
+- No publicas nada: el Supervisor decide en la página qué se publica, y post_review publica solo esa lista tras su visto bueno.`,
+    en: `Review someone else's PR {key} for the Overseer:
 {pr}
 
 {jira}
 
-Before reviewing, read the repo's CLAUDE.md and AGENTS.md (and what they link): they are its rules. Read the diff against its base (\`git diff origin/<base>...HEAD\` in its copy, or \`gh pr diff\`), the PR's description and conversations (\`gh pr view --comments\`), and check that it does the task.
-Draft the review: a summary, the inline comments (file:line, with the why and a suggestion) and the verdict (approve, request changes or comment). Show it to the Overseer and ask with AskUserQuestion before posting anything: don't post without their yes.`,
+- First read the repo's CLAUDE.md and AGENTS.md (and what they link): they are its rules. Then the diff against its base (\`git diff origin/<base>...HEAD\` in its copy, or \`gh pr diff {number} -R {repo}\`), the PR's description and conversations (\`gh pr view {number} -R {repo} --comments\`), and check that it does the task.
+- What you deliver: its review page, with the save_review_draft tool: the summary, the verdict (COMMENT, APPROVE or REQUEST_CHANGES), each inline comment with its file and line at the PR's head (the why and a suggestion) and your questions for the Overseer. Link it in your reply; on every change, save it whole again.
+- You post nothing: the Overseer decides on the page what gets posted, and post_review posts only that list after their OK.`,
   },
-  'reviews.promptPR': { es: '- {repo}#{number} «{title}», de {author} ({url}): {base} ← {branch}. Copia: {where}', en: '- {repo}#{number} “{title}”, by {author} ({url}): {base} ← {branch}. Copy: {where}' },
-  'reviews.promptHere': { es: 'esta carpeta', en: 'this folder' },
-  'reviews.promptNoWorktree': { es: 'ninguna (su repo no tiene sala en el refugio: revisa con `gh pr diff`)', en: 'none (its repo has no room in the shelter: review with `gh pr diff`)' },
+  'reviews.promptPR': { es: '- {repo}#{number} «{title}», de {author} ({url}): {base} ← {branch}, cabeza {head}. Copia: {where}', en: '- {repo}#{number} “{title}”, by {author} ({url}): {base} ← {branch}, head {head}. Copy: {where}' },
+  'reviews.promptHere': { es: 'esta carpeta, un repositorio aparte separado en su cabeza (sin rama local)', en: 'this folder, a separate repository detached at its head (no local branch)' },
+  'reviews.promptNoWorktree': { es: 'ninguna (su repo no tiene sala en el refugio): revisa el diff, `gh pr diff {number} -R {repo}`, y lee archivos con `gh api`', en: 'none (its repo has no room in the shelter): review the diff, `gh pr diff {number} -R {repo}`, and read files with `gh api`' },
   'reviews.promptJira': { es: 'La tarea en Jira, {key} «{title}» (estado: {state}; épica: {epic}):\n{description}', en: 'The task in Jira, {key} “{title}” (status: {state}; epic: {epic}):\n{description}' },
   'reviews.promptJiraRead': { es: 'La tarea es {key}: lee el ticket con tu conector de Jira antes de revisar.', en: 'The task is {key}: read the ticket with your Jira connector before reviewing.' },
   'reviews.promptNoTask': { es: 'Este PR no lleva clave de tarea: su descripción es todo el contexto.', en: 'This PR has no task key: its description is all the context.' },
@@ -165,6 +167,7 @@ When done, report with the report_findings tool (even with no findings: an empty
   // a PR's review page: the GitHub review its AI review drafts, as it would be posted (server/reviewPage.ts, server/prAiReview.ts)
   'reviews.page.title': { es: 'Revisión de {pr}', en: 'Review of {pr}' },
   'reviews.page.open': { es: '📝 página de revisión', en: '📝 review page' },
+  'reviews.page.action': { es: '📝 Página de revisión de {pr}', en: '📝 Review page of {pr}' },
   'reviews.page.openHint': { es: 'La revisión de GitHub que redacta: resumen, comentarios con su código, lo que se publica y sus preguntas', en: 'The GitHub review it drafts: summary, comments with their code, what gets posted and its questions' },
   'reviews.page.at': { es: 'en {head}', en: 'at {head}' },
   'reviews.page.updated': { es: 'actualizada {when}', en: 'updated {when}' },
@@ -201,7 +204,7 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviews.page.cannot.none': { es: 'No hay borrador: guárdalo antes con save_review_draft.', en: 'There is no draft: save it first with save_review_draft.' },
   'reviews.page.cannot.empty': { es: 'No hay nada que publicar: ni resumen ni comentarios que se publiquen.', en: 'There is nothing to post: no summary and no comments that will post.' },
   'reviews.page.cannot.bodyNeeded': { es: 'Pedir cambios necesita un resumen.', en: 'Requesting changes needs a summary.' },
-  'reviews.page.notAReview': { es: 'Esta conversación no está en la carpeta de una revisión con IA de un PR: no hay página de revisión.', en: 'This conversation is not in a PR AI review\'s folder: there is no review page.' },
+  'reviews.page.notAReview': { es: 'Esta conversación no está en la carpeta de la revisión de un PR: no hay página de revisión.', en: 'This conversation is not in a PR review\'s folder: there is no review page.' },
   'reviews.page.saved': { es: 'Borrador guardado: {link} — se publican {n} de {of} comentarios; {questions} preguntas. Enlázala así en tu respuesta para que el Supervisor la abra en el juego, y espera sus respuestas o su visto bueno.', en: 'Draft saved: {link} — {n} of {of} comments will post; {questions} questions. Link it like this in your reply so the Overseer can open it in the game, and wait for their answers or OK.' },
   'reviews.page.savedInReview': { es: 'Página de revisión guardada: {link} — {of} comentarios; {questions} preguntas. Ahora informa con report_findings.', en: 'Review page saved: {link} — {of} comments; {questions} questions. Now report with report_findings.' },
   'reviews.page.gone': { es: 'Esa página de revisión ya no tiene borrador.', en: 'That review page has no draft any more.' },

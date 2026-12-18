@@ -40,6 +40,7 @@ function setupIn(data: string, room: string) {
   const open: SessionSummary[] = [], closed = new Set<string>();
   const history: { last?: HistoryElement } = { last: { claudeId: 'c-plain', title: 'Plain', modified: 1 } };
   const posts: { repo: string; number: number; payload: any }[] = [], prs: ReviewPR[] = [];
+  const plain: { pr: ReviewPR; folder: string }[] = [];   // the Review room's started reviews (reviewOf)
   const ctx: CtxPRAiReview = {
     root: () => root, git,
     // the Review room's start (reviewRoom.ts): `<repo>-<n>`, detached at the PR's head
@@ -57,8 +58,9 @@ function setupIn(data: string, room: string) {
     sessions: () => open, changed: () => {}, notice: text => { notices.push(text); },
     post: async (repo, number, payload) => { posts.push({ repo, number, payload }); return `https://github.com/${repo}/pull/${number}#pullrequestreview-1`; },
     prs: () => prs,
+    review: cwd => plain.find(r => (cwd + path.sep).startsWith(r.folder + path.sep)),
   };
-  return { reviews: new PRAiReviews(data, ctx), started, notices, open, closed, history, root, data, prepared, posts, prs };
+  return { reviews: new PRAiReviews(data, ctx), ctx, started, notices, open, closed, history, root, data, prepared, posts, prs, plain };
 }
 /** What the Review room does when the author pushes: the copy moves to the PR's new head */
 const move = async (room: string, folder: string, head: string) => { await git(folder, ['fetch', '-q', 'origin', 'pull/1/head']); await git(folder, ['checkout', '-q', '--detach', head]); };
@@ -160,7 +162,7 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
 
     const saved = await reviews.saveDraft(e.folder, { event: 'REQUEST_CHANGES', body: 'Two things.', questions: ['Is <b>c</b> meant?'], comments: [
       { file: 'a.ts', line: 3, start_line: 2, body: 'c should be <script>3</script>' }, { file: 'a.ts', line: 1, body: 'Fine' }, { file: 'nope.ts', line: 9, body: 'Ghost' }] });
-    const page = reviews.ofPR(pr.url)!.draft!;
+    const page = reviews.pageOf(pr.url)!;
     expect(saved).toContain(page);
     expect(reviews.pendingDraft(e.folder)).toBe(true);
     const html = readFileSync(page, 'utf8');
@@ -226,7 +228,7 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     // its review page's header button
     closed.delete('s1');
     await reviews.saveDraft(folder, { event: 'COMMENT', body: 'Ok', comments: [] }, true);
-    const page = reviews.ofPR(pr.url)!.draft!;
+    const page = reviews.pageOf(pr.url)!;
     expect(readFileSync(page, 'utf8')).toContain('data-act="open"');
     expect(await reviews.act(page, 'open', undefined, undefined)).toEqual({ open: { folder, sessionId: 's1' } });
   });
@@ -256,7 +258,7 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(tools).toEqual(['save_review_draft']);
     expect(Object.keys((reviews.draftServer(e.folder, async () => true) as any).instance._registeredTools)).toContain('post_review');
     const saved = await reviews.saveDraft(e.folder, { event: 'APPROVE', body: 'Looks good.', comments: [] }, true);
-    const file = reviews.ofPR(pr.url)!.draft!;
+    const file = reviews.pageOf(pr.url)!;
     expect(saved).toContain(file);
     expect(saved).toContain('report_findings');
     expect(readFileSync(file, 'utf8')).toContain('Looks good.');
@@ -267,6 +269,51 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     await reviews.saveDraft(e.folder, { event: 'COMMENT', body: 'No comments.', comments: [] }, true);
     expect(reviews.ofPR(pr.url)?.state).toBe('waiting');
     expect(reviews.catches('s1')).toBe(true);
+  });
+
+  it('a plain review drafts on its review page with the same tools: the board shows it, it posts only after the OK, and an AI review keeps it', async () => {
+    const { room, head } = origin();
+    const { reviews, ctx, plain, posts, started } = setup(room);
+    const pr = prOf(head);
+    const folder = await ctx.prepare(pr);   // the Review room's plain review: its copy, no AI review
+    expect(reviews.draftServer(folder, async () => true)).toBeUndefined();
+    expect(await reviews.saveDraft(folder, { event: 'COMMENT', body: 'x', comments: [] })).toBe(t('reviews.page.notAReview'));
+    plain.push({ pr, folder });
+    expect(Object.keys((reviews.draftServer(folder, async () => true) as any).instance._registeredTools)).toEqual(['save_review_draft', 'post_review']);
+    expect(reviews.pendingDraft(folder)).toBe(false);
+    const saved = await reviews.saveDraft(folder, { event: 'COMMENT', body: 'One thing.', questions: ['Why 3?'], comments: [{ file: 'a.ts', line: 2, body: 'b changed' }] });
+    const page = reviews.pageOf(pr.url)!;
+    expect(saved).toContain(page);
+    expect(reviews.ofPR(pr.url)).toBeUndefined();   // no AI review on its card, only its page
+    const html = readFileSync(page, 'utf8');
+    expect(html).toContain('const b = 3;');
+    expect(html).toContain('data-act="open"');   // «💬 open conversation» in its header
+    expect(await reviews.act(page, 'open', undefined, undefined)).toEqual({ open: { folder, resume: { claudeId: 'c-plain', title: 'Plain', modified: 1, cwd: folder } } });
+    // nothing posts but its list, after the OK
+    expect(reviews.pendingDraft(folder)).toBe(true);
+    expect(await reviews.postDraft(folder, async () => false)).toBe(t('server.reviewPostDenied'));
+    expect(posts).toHaveLength(0);
+    expect(await reviews.postDraft(folder, async () => true)).toContain('pullrequestreview-1');
+    expect(posts[0].payload).toMatchObject({ commit_id: head, event: 'COMMENT', comments: [{ path: 'a.ts', line: 2 }] });
+    // an AI review asked for later works in the same review and keeps its page
+    await reviews.start(pr);
+    expect(started[0]).toMatchObject({ mode: 'review', folder });
+    expect(reviews.ofPR(pr.url)?.state).toBe('reviewing');
+    expect(reviews.pageOf(pr.url)).toBe(page);
+  });
+
+  it('a plain review of a repo with no room (a plain folder, reviewed from the diff) saves its page at the PR\'s head', async () => {
+    const { reviews, plain, root } = setup(mkdtempSync(path.join(os.tmpdir(), 'no-room-')));
+    const pr = { ...prOf('abc123def4567890'), repo: 'acme/other', url: 'https://github.com/acme/other/pull/1' };
+    const folder = path.join(root, 'other-1');
+    mkdirSync(folder, { recursive: true });
+    plain.push({ pr, folder });
+    const saved = await reviews.saveDraft(folder, { event: 'APPROVE', body: 'Fine.', comments: [{ file: 'x.ts', line: 1, body: 'nit' }] });
+    const page = reviews.pageOf(pr.url)!;
+    expect(saved).toContain(page);
+    const html = readFileSync(page, 'utf8');
+    expect(html).toContain('abc123def456');
+    expect(html).toContain('Fine.');
   });
 
   it('waits while the review conversation works; a repo with no room has no AI review; a restart fails the one running', async () => {

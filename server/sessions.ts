@@ -96,7 +96,7 @@ export interface RoomsResolver {
   mcpReviewer?(file: string, sessionId: string): McpSdkServerConfigWithInstance | undefined;
   // a PR AI review's read-only pass also drafts its review page: save_review_draft alone (server/prAiReview.ts)
   mcpReviewerDraft?(file: string, cwd: string): McpSdkServerConfigWithInstance | undefined;
-  // a PR's AI review drafting its GitHub review: save_review_draft and post_review (server/prAiReview.ts), in its folder
+  // a PR's review (AI or plain) drafting its GitHub review: save_review_draft and post_review (server/prAiReview.ts), in its folder
   mcpReviewDraft?(cwd: string, ask: (title: string, input: InputView[]) => Promise<boolean>): McpSdkServerConfigWithInstance | undefined;
   // whether the review in that folder has a draft not posted yet: then only post_review posts, with its list (reviewGate)
   reviewDraftPending?(cwd: string): boolean;

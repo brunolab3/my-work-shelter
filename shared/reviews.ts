@@ -16,7 +16,8 @@ export interface ReviewPR {
   verdict?: 'APPROVED' | 'CHANGES_REQUESTED';           // their latest approval or change request
   reviewed: boolean;                                    // they have left a review (any kind)
 }
-export interface ReviewPRCard extends ReviewPR { column: ReviewColumn; ai?: PRAiReview }   // ai: its AI review, if asked for
+// ai: its AI review, if asked for; page: its review page (save_review_draft, server/prAiReview.ts), once drafted, AI or plain
+export interface ReviewPRCard extends ReviewPR { column: ReviewColumn; ai?: PRAiReview; page?: string }
 /** A review: one PR (`prs` holds only it), with its task and where its worktree and conversation stand */
 export interface Review {
   key: string; task?: string; title: string; column: ReviewColumn; prs: ReviewPRCard[]; updated: number;
