@@ -7,7 +7,7 @@ import { addNotice } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { juego } from './gameState';
 import { idCopy } from './copies';
-import { openConversation, resumeConversation } from './Dialog';
+import { openConversation, resumeConversation } from './intercom/state';
 import { openReviewConversationWith } from './reviewCard';
 
 const holder = (folder: string) => {

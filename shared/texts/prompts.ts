@@ -3,7 +3,7 @@
 import type { LocalizedText } from '../language.ts';
 
 export const PROMPTS: Record<string, LocalizedText> = {
-  // respuesta a una pregunta del habitante cuando el Supervisor la salta (web/src/ui/Dialog.tsx)
+  // respuesta a una pregunta del habitante cuando el Supervisor la salta (web/src/ui/intercom/Session.tsx)
   'prompt.userPreferredNotToAnswer': { es: 'El usuario ha preferido no responder.', en: 'The user preferred not to answer.' },
   // «New session with a handoff» in the intercom (server/sessions.ts: handoff(), server/handoff.ts)
   'prompt.handoff.write': {

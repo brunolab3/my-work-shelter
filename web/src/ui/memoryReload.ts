@@ -1,7 +1,7 @@
 // Window memory's wiring (logic: memoryWatchdog.ts): the latest sample in `windowMemory`, and `reloadForMemory` for the
 // «Reload now» button of the running-things indicator, with `memoryReloadButton` for its state.
 import { live } from '../net/client';
-import { intercoms, saveIntercoms } from './Dialog';
+import { intercoms, saveIntercoms } from './intercom/state';
 import { Store } from './store';
 import { memoryLimit, memoryWatch, reloadButton, type ReloadInput, type WindowMemory } from './memoryWatchdog';
 

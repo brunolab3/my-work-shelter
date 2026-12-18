@@ -11,7 +11,7 @@ import { t } from '@shared/language';
 import { formatMb, memoryLight, RUNNING_REFRESH_MS, type DevServer, type GamePart, type ProcessInfo, type RunningSnapshot } from '@shared/runningThings';
 import { client, live, addNotice } from '../net/client';
 import { juego } from './gameState';
-import { intercoms } from './Dialog';
+import { intercoms } from './intercom/state';
 import { memoryReloadButton, reloadForMemory, windowMemory } from './memoryReload';
 import { formatAge, groupKey, groupRows, groupTree, memoryThreshold, pollWhileOpen, shortCommand, type GroupedTree, type ProcessGroup } from './runningList';
 import { useClickPopover } from './clickPopover';

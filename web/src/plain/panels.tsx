@@ -9,7 +9,7 @@ import { t } from '@shared/language';
 import { live } from '../net/client';
 import { juego } from '../ui/gameState';
 import { idCopy } from '../ui/copies';
-import { claimVisitors } from '../ui/Dialog';
+import { claimVisitors } from '../ui/intercom/state';
 import { GitClient } from '../ui/git/GitClient';
 import { openGit, windowGit } from '../ui/git/window';
 import { PullRequests } from '../ui/git/PullRequests';

@@ -4,7 +4,7 @@
 // The Dock icon also carries a badge while someone waits for you (dockBadge in pendingNotices.ts).
 import { live } from '../net/client';
 import { juego } from './gameState';
-import { openConversation } from './Dialog';
+import { openConversation } from './intercom/state';
 import { sessionOwner } from './copies';
 import { firstMapNow } from '../ui-core/focus';
 import { noticeChanges, dockBadge } from './pendingNotices';

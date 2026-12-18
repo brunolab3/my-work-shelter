@@ -1,5 +1,5 @@
 // Las páginas de una conversación: los planes e informes (HTML o Markdown del Mac) que ha enlazado el habitante y, en
-// una tarea, los de sus carpetas (TASK_LAYOUT). El intercomunicador las lista (Dialog.tsx) para saber cuáles quedan
+// una tarea, los de sus carpetas (TASK_LAYOUT). El intercomunicador las lista (web/src/ui/intercom/actions.tsx) para saber cuáles quedan
 // por revisar: una página está contestada cuando el Supervisor le ha mandado notas o la ha validado después de la
 // última vez que se enlazó o cambió (si el habitante la vuelve a enlazar o la reescribe, queda otra vez por revisar).
 // Puro: lo usan el cliente y las pruebas.

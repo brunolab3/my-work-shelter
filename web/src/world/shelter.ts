@@ -911,7 +911,7 @@ export class Shelter {
     const a = this.log(this.ndc(e)); if (!a) return;
     if (j.talkingWith) {
       if ((a.type !== 'dweller' && a.type !== 'copy' && a.type !== 'device' && a.type !== 'row') || (a.type === 'dweller' && a.h === this.focused) || (a.type === 'copy' && a.f === this.copyFocused)) return;
-      SFX.close(); juego.set({ talkingWith: null, workIn: null }); this.dialogEnd();   // como minimizarIntercom (ui/Dialog.tsx)
+      SFX.close(); juego.set({ talkingWith: null, workIn: null }); this.dialogEnd();   // como minimizarIntercom (ui/intercom/state.ts)
     }
     // la charla se abre con el clic; el Supervisor llega andando por detrás
     if (a.type === 'copy') { SFX.click(); this.interactCopy(a.f, true); return; }

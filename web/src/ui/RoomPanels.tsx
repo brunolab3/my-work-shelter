@@ -21,7 +21,7 @@ import { PanelBodyshop, MiniPortrait } from './FittingRoom';
 import { lookOf, lookSummary } from '@shared/appearance';
 import { goA } from './Panels';
 import { idCopy } from './copies';
-import { claimVisitors, restoreIntercom } from './Dialog';
+import { claimVisitors, restoreIntercom } from './intercom/state';
 import { openGit } from './git/window';
 import type { InfoRepo } from '@shared/protocol';
 

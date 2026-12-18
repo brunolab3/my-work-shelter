@@ -6,7 +6,9 @@
 import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { t } from '@shared/language';
 import { terminals, onFront, minimize, askClose as closeTerminal } from './Terminals';
-import { intercoms, type WindowCom, minimizeIntercom, restoreIntercom, sessionPilot, roomTalkers, TalkerRow, ComTabs, withText, openConversation, askClose as closeIntercom, useFlags, useRoomOrder } from './Dialog';
+import { intercoms, type WindowCom, minimizeIntercom, restoreIntercom, sessionPilot, withText, openConversation, askClose as closeIntercom, useFlags, useRoomOrder } from './intercom/state';
+import { roomTalkers, TalkerRow } from './intercom/talkers';
+import { ComTabs } from './intercom/ComTabs';
 import { juego, type DwellerSummary } from './gameState';
 import type { SessionSummary } from '@shared/protocol';
 import { recentFirst, sessionRecency } from '@shared/recent';

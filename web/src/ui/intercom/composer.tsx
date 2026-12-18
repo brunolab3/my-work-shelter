@@ -1,0 +1,128 @@
+// The composer's pieces shared by a new job and a conversation: Esc twice, dropping files, scheduling and the mode picker.
+import { useEffect, useRef, useState } from 'react';
+import type { SessionSummary } from '@shared/protocol';
+import { PERMISSION_MODES } from '@shared/protocol';
+import { confirmsFirst, modeChangeable, modeRows } from '../modeMenu';
+import { t } from '@shared/language';
+import { client, addNotice } from '../../net/client';
+import { SFX } from '../../ui-core/audio';
+import { AFTER_TURN, describeWhenShort, localInput, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
+
+// Esc con algo escrito no lo borra a la primera (como en Claude Code): avisa y, si se repite enseguida, lo hace
+export function useEscDouble() {
+  const [armed, setArmed] = useState(false);
+  const ref = useRef(false); ref.current = armed;
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 1600); return () => clearTimeout(t); }, [armed]);
+  return { armed, press: (hasText: boolean, action: () => void) => { if (!hasText || ref.current) { ref.current = false; setArmed(false); action(); } else { ref.current = true; setArmed(true); SFX.tick(); } } };
+}
+
+// soltar archivos en cualquier parte de la conversación los adjunta (y no deja que la ventana navegue al archivo)
+export function useDrop(onDrop: (f: FileList) => void) {
+  const [onTop, setAbove] = useState(false);
+  const withFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  return [onTop, {
+    onDragOver: (e: React.DragEvent) => { if (!withFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!onTop) setAbove(true); },
+    onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setAbove(false); },
+    onDrop: (e: React.DragEvent) => { if (!withFiles(e)) return; e.preventDefault(); setAbove(false); onDrop(e.dataTransfer.files); },
+  }] as const;
+}
+
+export const laterDone = (x: ScheduledMessage) => t(x.afterTurn ? 'windows.scheduleAfterTurnDone' : x.nextWindow ? 'windows.nextWindowDone' : 'windows.scheduleAtDone', { when: describeWhenShort(x.when) });
+
+// ⏰ Schedule in the composer's help line: in an open conversation «When it finishes» first (AFTER_TURN: when its turn
+// ends), then one-click presets (schedulePresets) or any date and time; `pick` sends the draft for then (action
+// `programados.ventana` with `when`, checked on the server like schedule_message). It opens upwards, over the conversation
+// The composer's bottom line: only what it needs as buttons (schedule first, then the day's last window: both send it
+// later); every shortcut is in the ⌨'s panel, shown on hover or keyboard focus (a native title barely shows in Electron).
+// It wraps instead of clipping when the intercom is narrow.
+// The conversation's permission mode, at the right of its status line: a click or ⇧Tab in the composer opens the modes
+// (modeRows in ./modeMenu.ts), ↑↓ move, Enter picks, Esc closes; «No limits» asks first. A closed conversation only
+// shows it. Claude Code may refuse a mode (bypassPermissions in a process not started with it): then a notice says so
+export function ModePicker({ s, open, setOpen }: { s: SessionSummary; open: boolean; setOpen: (x: boolean) => void }) {
+  const [asking, setAsking] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const latest = useRef(s); latest.current = s;
+  const name = (m?: string) => t(PERMISSION_MODES.find(x => x.value === m)?.text ?? m ?? '');
+  const close = (refocus = true) => { setOpen(false); setAsking(false); if (refocus) (box.current?.closest('.session')?.querySelector('.line-entry textarea') as HTMLTextAreaElement | null)?.focus(); };
+  useEffect(() => {
+    if (!open) return;
+    (box.current?.querySelector<HTMLButtonElement>('li.on button') ?? box.current?.querySelector<HTMLButtonElement>('li button'))?.focus();
+    const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) close(false); };
+    document.addEventListener('mousedown', out);
+    return () => document.removeEventListener('mousedown', out);
+  }, [open]);
+  useEffect(() => { if (asking) (box.current?.querySelector('.mode-confirm button') as HTMLButtonElement | null)?.focus(); }, [asking]);
+  if (!modeChangeable(s)) return <span className="mode" title={t('windows.mode.closed')}>{name(s.permissionMode)}</span>;
+  const apply = (mode: string) => {
+    close();
+    if (mode === s.permissionMode) return;
+    client.send({ t: 'permissionMode', sessionId: s.id, mode });
+    SFX.toggle();
+    setTimeout(() => { const now = latest.current; if (now.state !== 'closed' && now.permissionMode !== mode) addNotice('warning', t('windows.mode.refused', { mode: name(mode), current: name(now.permissionMode) })); }, 4000);
+  };
+  const pick = (mode: string) => { if (confirmsFirst(mode, s.permissionMode)) { setAsking(true); SFX.click(); } else apply(mode); };
+  const move = (e: React.KeyboardEvent) => {
+    const buttons = [...(box.current?.querySelectorAll('.mode-list button') ?? [])] as HTMLButtonElement[];
+    const k = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    buttons[(k + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+  };
+  return (
+    <span ref={box} className="mode mode-picker">
+      <button className="mode-current" title={t('windows.mode.change')} onClick={() => { if (open) close(); else { setOpen(true); SFX.click(); } }}>{name(s.permissionMode)} ▾</button>
+      {open && <ul className="pages-list mode-list" onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); if (asking) setAsking(false); else close(); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e); }
+      }}>
+        {asking
+          ? <li className="mode-confirm"><span className="urgent">{t('windows.mode.bypassConfirm')}</span>
+              <button className="console-x" onClick={() => apply('bypassPermissions')}>{t('windows.mode.bypassYes')}</button>
+              <button className="console-x" onClick={() => setAsking(false)}>{t('windows.mode.cancel')}</button></li>
+          : modeRows(s.permissionMode).map(r => <li key={r.value} className={r.current ? 'on' : ''}>
+              <button className="chip" onClick={() => pick(r.value)}><span className="mode-mark">{r.current ? '●' : '○'}</span> {t(r.text)} <span className="dim">{t(r.hint)}</span></button>
+            </li>)}
+      </ul>}
+    </span>
+  );
+}
+
+export function ComposerHelp({ send, shortcuts, sendLater, armed, afterTurn }: { send: string; shortcuts: string; sendLater: (when?: string) => void; armed: string | false; afterTurn?: boolean }) {
+  return (
+    <p className="help-console help-composer">
+      <span><kbd>Enter</kbd> {send}</span>
+      <ScheduleAt pick={sendLater} afterTurn={afterTurn} />
+      <button className="console-x" onClick={() => sendLater()} title={`${t('windows.nextWindowHint')} (⌥ Enter)`}>⏳ {t('windows.nextWindow')}</button>
+      {armed && <span className="urgent">{armed}</span>}
+      <span className="shortcuts-composer" tabIndex={0} aria-label={shortcuts.replace(/[[\]]/g, '')}>⌨ {t('windows.shortcuts')}
+        <span className="shortcuts-panel" aria-hidden>
+          {shortcuts.split(/\n| · /).map((x, i) => <span key={i}>{x.split(/(\[[^\]]+\])/).map((p, j) => p.startsWith('[') ? <kbd key={j}>{p.slice(1, -1)}</kbd> : p)}</span>)}
+        </span>
+      </span>
+    </p>
+  );
+}
+
+function ScheduleAt({ pick, afterTurn }: { pick: (when: string) => void; afterTurn?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [when, setWhen] = useState('');
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', out);
+    return () => document.removeEventListener('mousedown', out);
+  }, [open]);
+  const go = (w: string) => { if (!w) { SFX.notAllowed(); return; } setOpen(false); pick(w); };
+  const now = Date.now();
+  return (
+    <span ref={box} className="schedule-time">
+      <button className="console-x" title={t('windows.scheduleAtHint')} onClick={() => { setOpen(x => !x); setWhen(localInput(now + 3_600_000)); SFX.click(); }}>⏰ {t('windows.scheduleAt')}</button>
+      {open && <ul className="pages-list schedule-list" onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setOpen(false); if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') go(when); }}>
+        {afterTurn && <li><button className="chip" title={t('windows.scheduleAfterTurnHint')} onClick={() => go(AFTER_TURN)}>{t('windows.scheduleAfterTurn')}</button></li>}
+        {schedulePresets(now).map(x => <li key={x.key}><button className="chip" onClick={() => go(localInput(x.when))}>{t(PRESET_TEXT[x.key])} <span className="dim">{describeWhenShort(x.when, now)}</span></button></li>)}
+        <li><input type="datetime-local" value={when} min={localInput(now)} onChange={e => setWhen(e.target.value)} /> <button className="console-x" onClick={() => go(when)}>{t('windows.scheduleAtGo')}</button></li>
+      </ul>}
+    </span>
+  );
+}
+const PRESET_TEXT = { in1h: 'windows.scheduleIn1h', in3h: 'windows.scheduleIn3h', tomorrow: 'windows.scheduleTomorrow', monday: 'windows.scheduleMonday' } as const;

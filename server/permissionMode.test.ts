@@ -1,4 +1,4 @@
-// The `permissionMode` message (the intercom's mode picker, ModePicker in web/src/ui/Dialog.tsx): sessions.mode asks the
+// The `permissionMode` message (the intercom's mode picker, ModePicker in web/src/ui/intercom/composer.tsx): sessions.mode asks the
 // live Claude Code process and records the mode only once it took it
 import { describe, expect, it } from 'vitest';
 import { Sessions } from './sessions.ts';

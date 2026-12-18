@@ -20,7 +20,7 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.permAutoHint': { es: 'Decide el clasificador del modo automático', en: 'The auto mode classifier decides' },
   'windows.permBypass': { es: 'Sin límites', en: 'No limits' },
   'windows.permBypassHint': { es: 'Se salta todos los permisos (cuidado)', en: 'Skips every permission (careful)' },
-  // the mode picker of a conversation's status line (ModePicker in Dialog.tsx)
+  // the mode picker of a conversation's status line (ModePicker in intercom/composer.tsx)
   'windows.mode.change': { es: 'Modo de permisos: clic o ⇧Tab para cambiarlo', en: 'Permission mode: click or ⇧Tab to change it' },
   'windows.mode.closed': { es: 'Conversación cerrada: retómala para cambiar su modo', en: 'Closed conversation: resume it to change its mode' },
   'windows.mode.planNow': { es: 'Desde ahora, solo lectura hasta que apruebes un plan', en: 'Read-only from now until you approve a plan' },
@@ -434,9 +434,9 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.addSomethingWhileItWorks': { es: 'Añade algo mientras trabaja · /btw pregunta lateral · /stop parar', en: 'Add something while it works · /btw side question · /stop to stop' },
   'windows.replyDictateWithDOr': { es: 'Responde, dicta con ⌘D, o escribe / para ver comandos', en: 'Reply, dictate with ⌘D, or type / to see commands' },
   'windows.againDeleteWhatYouWrote': { es: 'otra vez: borrar lo escrito', en: 'again: delete what you wrote' },
-  // the composer's bottom line (ComposerHelp in Dialog.tsx): its ⌨ shows every shortcut as a tooltip
+  // the composer's bottom line (ComposerHelp in intercom/composer.tsx): its ⌨ shows every shortcut as a tooltip
   'windows.shortcuts': { es: 'atajos', en: 'shortcuts' },
-  // One shortcut per « · » or line; [keys] are shown as keys (ComposerHelp in Dialog.tsx)
+  // One shortcut per « · » or line; [keys] are shown as keys (ComposerHelp in intercom/composer.tsx)
   'windows.shortcutsHint': { es: '[Enter] enviar · [⌥ Enter] en la última ventana de 5 h\n[{cmd}D] dictar · [{cmd}U] adjuntar · [Ctrl C] parar\n[Esc] volver al refugio (sigue trabajando; dos veces borra lo escrito)\n[{cmd}T] otro trabajo · [{cmd}↑↓] ampliar/minimizar', en: '[Enter] send · [⌥ Enter] in the day\'s last 5h window\n[{cmd}D] dictate · [{cmd}U] attach · [Ctrl C] stop\n[Esc] back to the shelter (keeps working; twice deletes what you wrote)\n[{cmd}T] another job · [{cmd}↑↓] expand/minimize' },
   'windows.shortcutsNewHint': { es: '[Enter] empezar · [⌥ Enter] en la última ventana de 5 h · [⇧ Enter] salto de línea\n[{cmd}D] dictar · [{cmd}U] adjuntar\n[Tab] opciones · [←→] elegir · [Esc] volver (dos veces borra lo escrito)', en: '[Enter] start · [⌥ Enter] in the day\'s last 5h window · [⇧ Enter] new line\n[{cmd}D] dictate · [{cmd}U] attach\n[Tab] options · [←→] select · [Esc] back (twice deletes what you wrote)' },
   'windows.sideQuestionWithoutInterruptingThe': { es: 'Pregunta lateral sin interrumpir el trabajo', en: 'Side question without interrupting the work' },

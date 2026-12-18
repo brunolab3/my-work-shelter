@@ -91,7 +91,7 @@ export interface SessionSummary {
   // the dweller writes the handoff summary that will start it
   handoff?: 'offered' | 'writing';
   handoffFrom?: string;          // the conversation this one took over from with a handoff (its intercom tab follows)
-  handoffClaudeId?: string;      // that one's Claude Code id: its pages and their answers follow (Dialog.tsx: PagesMenu)
+  handoffClaudeId?: string;      // that one's Claude Code id: its pages and their answers follow (intercom/actions.tsx: PagesMenu)
   created: number;
   updated: number;
 }

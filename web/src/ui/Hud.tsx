@@ -8,7 +8,7 @@ import { juego } from './gameState';
 import { t, language } from '@shared/language';
 import { live } from '../net/client';
 import { openSearch } from './Search';
-import { minimizeIntercom } from './Dialog';
+import { minimizeIntercom } from './intercom/state';
 import { MAC } from './windows';
 import { openLink, openNotice } from './Browsers';
 import { useKeys } from './device';

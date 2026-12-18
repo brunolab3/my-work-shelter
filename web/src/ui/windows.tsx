@@ -95,7 +95,7 @@ export const FlagMark = ({ on, n }: { on?: boolean; n?: number }) => n ? <span c
 // flagged: marked as pending (FlagMark), undefined where it can't be (not a conversation, or one still starting)
 export interface ItemTab { id: string; name: string; state?: TabState; title?: string; room?: string; roomId?: string; task?: string; activity?: string; group?: string; who?: string; draft?: boolean; queued?: number; flagged?: boolean }
 
-// lista: the ⋯ N button and its list in the strip (terminals); intercoms keep theirs in the bar (ComTabs in Dialog.tsx)
+// lista: the ⋯ N button and its list in the strip (terminals); intercoms keep theirs in the bar (ComTabs in intercom/ComTabs.tsx)
 export function Tabs({ items, active, activate, close, onNew, opensThat, list, confirming }: { items: ItemTab[]; active: string; activate: (id: string) => void; close: (ids: string[]) => void; onNew?: () => void; opensThat: string; list?: React.MutableRefObject<(() => void) | null>; confirming?: boolean }) {
   const [open, setOpen] = useState(false);
   const strip = useRef<HTMLDivElement>(null);

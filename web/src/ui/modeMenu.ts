@@ -1,4 +1,4 @@
-// The permission mode picker of a conversation's status line (ModePicker in Dialog.tsx): its rows, which choice asks
+// The permission mode picker of a conversation's status line (ModePicker in intercom/composer.tsx): its rows, which choice asks
 // first and whether the conversation can still change it. The server applies it with `permissionMode`
 // (sessions.mode in server/sessions.ts)
 import { PERMISSION_MODES, type SessionSummary } from '@shared/protocol';

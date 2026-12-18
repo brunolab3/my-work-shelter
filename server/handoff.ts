@@ -2,7 +2,7 @@
 // conversation for the same dweller, folder, model and permissions starts with it as its first message, and the old one
 // is closed, never deleted: it stays in the room's logbook to resume. If the new one can't start, the old one stays open.
 // Its pending scheduled messages move to the new one (`moved`: Scheduled.retarget), and its pages follow in the
-// intercom (`handoffClaudeId`: PagesMenu in Dialog.tsx reads the old transcript and carries its answers).
+// intercom (`handoffClaudeId`: PagesMenu in web/src/ui/intercom/actions.tsx reads the old transcript and carries its answers).
 import type { SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import { t } from '../shared/language.ts';
 

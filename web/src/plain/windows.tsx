@@ -8,7 +8,8 @@
 // registered before a room's board (sections.tsx; keyboard.ts: the last one wins), which keeps its own (N, C, R…).
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Hud } from '../ui/Hud';
-import { Dialog, intercoms } from '../ui/Dialog';
+import { Dialog } from '../ui/Dialog';
+import { intercoms } from '../ui/intercom/state';
 import { Terminals, terminals, openTerminalIn } from '../ui/Terminals';
 import { Browsers, browsers, openPage } from '../ui/Browsers';
 import { PRsSidePage } from '../ui/git/GitClient';

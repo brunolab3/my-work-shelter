@@ -14,7 +14,7 @@ import { live, client, addNotice } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { MAC } from './windows';
 import { openPanel, goA, busy, openGitOfRoom } from './Panels';
-import { minimizeIntercom, openConversation, resumeConversation, ago, sessionInView } from './Dialog';
+import { minimizeIntercom, openConversation, resumeConversation, ago, sessionInView } from './intercom/state';
 import { toClaudeApp, takeASurface } from './surface';
 import { reloadView } from '../ui-core/view';
 import { sessionOwner } from './copies';

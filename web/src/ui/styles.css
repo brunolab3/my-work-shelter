@@ -377,7 +377,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .form-options { overflow: auto; }
 .session .title-session { font: 600 calc(var(--u) * 0.85) var(--t-mono); color: var(--phosphor-dim); text-shadow: none; margin-bottom: .3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the actions under the dweller (pages, PRs, pre-flight, scheduled): a section of their own, by importance; each list
-   opens at its button (`useListAtButton` in Dialog.tsx) */
+   opens at its button (`useListAtButton` in intercom/actions.tsx) */
 .console-actions { width: 100%; display: flex; flex-direction: column; gap: .4em; margin-top: calc(var(--u) * 0.35); padding-top: calc(var(--u) * 0.3); border-top: 1px solid #4a443c; }
 .console-actions:not(:has(.pages-session)) { display: none; }
 .console-actions-title { font: 700 calc(var(--u) * 0.58)/1 var(--t-label); letter-spacing: .14em; text-transform: uppercase; color: #8f8670; text-align: center; }
@@ -452,7 +452,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .ent.user { color: var(--amber); text-shadow: 0 0 6px rgba(255,179,71,.35); }
 .ent.user .who { color: #c78a3a; } .ent.user p { display: inline; }
 .ent.user.from-outside .who, .queue-message.from-outside .who { color: #9fd8ff; }   /* sent by another room, a schedule or the game */
-/* the queue of a busy conversation, above the composer (Queued in Dialog.tsx) */
+/* the queue of a busy conversation, above the composer (Queued in intercom/Session.tsx) */
 .queue-messages { flex: none; max-height: 30%; overflow: auto; margin-top: .3em; padding: .3em .5em; border: 1px dashed rgba(255,179,71,.4); border-radius: 3px; font-size: .88em; }
 .queue-title { color: var(--amber); margin-bottom: .2em; }
 .queue-message { display: flex; gap: .5em; align-items: baseline; color: var(--amber); opacity: .85; }

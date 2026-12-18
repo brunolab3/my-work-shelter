@@ -1,4 +1,4 @@
-// The intercoms from the live sessions (`sync` in Dialog.tsx), as pure logic. Each live conversation has its tab: one
+// The intercoms from the live sessions (`sync` in intercom/state.ts), as pure logic. Each live conversation has its tab: one
 // that starts by itself (a room message, a scheduled message, a task from `send_to_room`, a restart) opens quietly in
 // its talker's window, which waits in the bar if it had none, and never changes the tab in view of any window: the
 // Overseer may be typing there, and only what he does (a click, ⌘K, talking to a dweller) changes what is in front.
@@ -131,7 +131,7 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
   return { next: changed ? next : list, handoff };
 }
 
-// What the page keeps of the intercoms across a reload (saveIntercoms in Dialog.tsx, in localStorage): every tab with a
+// What the page keeps of the intercoms across a reload (saveIntercoms in intercom/state.ts, in localStorage): every tab with a
 // conversation or something in it, with its draft, its uploaded attachments and its conversation
 export type SavedTab = Pick<TabCom, 'view' | 'draft' | 'attachments' | 'memory'>;
 export interface SavedWindow { dwellerId: string; maximized: boolean; known: string[]; active: number; tabs: SavedTab[] }
