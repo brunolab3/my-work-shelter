@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseWhen, holdWeekend, checkWhen, due, isLate, ofConversation, mergePart, PACK_MAX_MS, type ScheduledMessage, type UsageWindow } from '../shared/scheduled.ts';
-import { Scheduled, deliveryTo, type CtxScheduled } from './scheduled.ts';
+import { Scheduled, cutTurns, deliveryTo, type CtxScheduled } from './scheduled.ts';
 import { setLanguage } from '../shared/language.ts';
 import type { SessionSummary } from '../shared/protocol.ts';
 
@@ -489,5 +489,54 @@ describe('scheduled messages: which conversation receives one', () => {
   it('a new one only with no Claude Code id or no transcript left', () => {
     expect(deliveryTo(d, at({ transcript: () => false }))).toEqual({ cwd: '/r/wt/abc-1', fresh: true });
     expect(deliveryTo({ ...d, claudeId: undefined }, at())).toEqual({ cwd: '/r/wt/abc-1', fresh: true });
+  });
+});
+
+describe('scheduled messages: turns cut by closing the game', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'programados-')); setLanguage('en'); });
+  const S = (id: string, state: SessionSummary['state'], o: Partial<SessionSummary> = {}) => ({ ...SESS, id, claudeId: `c-${id}`, state, ...o }) as SessionSummary;
+
+  it('only conversations mid-turn (starting, working or waiting on a request) with a Claude Code id', () => {
+    const open = [S('a', 'working'), S('b', 'starting'), S('c', 'waiting'), S('d', 'finished'), S('e', 'idle'), S('f', 'error'), S('g', 'working', { claudeId: undefined })];
+    expect(cutTurns(open, []).map(s => s.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('one message per conversation, from the game and due at once, in its permission mode; none again on a second close', () => {
+    const timer = { t: NOW };
+    const p = new Scheduled(dir, ctx(timer).c);
+    const open = [S('a', 'working', { permissionMode: 'acceptEdits' }), S('c', 'waiting', { pendingCount: 1 }), S('d', 'idle')];
+    expect(p.continueCut(open).map(s => s.id)).toEqual(['a', 'c']);
+    const [a, c] = p.list();
+    expect(a).toMatchObject({ when: NOW, from: { kind: 'game' }, cut: { permissions: 'acceptEdits' }, target: { type: 'conversation', sessionId: 'a', claudeId: 'c-a', cwd: '/r/wt/abc-1' } });
+    expect(a.message).toBe('The game was closed while you were working. Continue where you left off.');
+    expect(c.message).toContain('ask again if you still need it');
+    // the game restarts again before delivery: read from disk, nothing duplicated
+    expect(new Scheduled(dir, ctx(timer).c).continueCut(open)).toEqual([]);
+    expect(new Scheduled(dir, ctx(timer).c).list()).toHaveLength(2);
+  });
+
+  it('a conversation with its list full gets none', () => {
+    const timer = { t: NOW };
+    const p = new Scheduled(dir, ctx(timer).c);
+    for (let i = 0; i < 10; i++) p.schedule('express', 's1', { when: '2026-11-16', message: `reminder ${i}` });
+    expect(p.continueCut([SESS])).toEqual([]);
+  });
+
+  it('closing stops deliveries; on the next start it goes to the closed conversation by its Claude Code id, verbatim', async () => {
+    const timer = { t: NOW };
+    const x = ctx(timer);
+    const p = new Scheduled(dir, x.c);
+    p.stop();
+    p.continueCut([SESS]);
+    await p.sweep();
+    expect(x.conversations).toEqual([]);
+
+    timer.t = L(16, 9);
+    const y = ctx(timer);
+    const q = new Scheduled(dir, y.c);
+    await q.sweep();
+    expect(y.conversations).toEqual([{ claudeId: 'c-111', cwd: '/r/wt/abc-1', text: 'The game was closed while you were working. Continue where you left off.' }]);
+    expect(q.list()).toEqual([]);
   });
 });

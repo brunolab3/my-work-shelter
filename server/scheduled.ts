@@ -52,6 +52,7 @@ export class Scheduled {
   private again = false;   // a sweep asked for while one ran (a turn ended): one more after it
   private lastWindow: number | undefined;   // the last next-window delivery (or attempt): the next one is spaced from it
   private delivering = new Set<string>();   // being delivered: nothing joins them any more
+  private stopped = false;   // the game is closing (`stop`)
   constructor(dir: string, private ctx: CtxScheduled) {
     this.file = path.join(dir, 'scheduled-messages.json');
     try { if (existsSync(this.file)) { const j = JSON.parse(readFileSync(this.file, 'utf8')); if (Array.isArray(j?.items)) this.items = j.items.filter(valid); } } catch {}
@@ -115,6 +116,23 @@ export class Scheduled {
     this.items.push(x); this.save();
     return x.id;
   }
+  /** The game closing or restarting (main.ts: cutTurns): each open conversation whose turn it cuts (`cutTurns`) gets a
+   *  message from the game, due at once, that resumes it in its permission mode when the game opens again */
+  continueCut(open: SessionSummary[]): SessionSummary[] {
+    const cut = cutTurns(open, this.items).slice(0, Math.max(0, MAX_TOTAL - this.items.length));
+    if (!cut.length) return cut;
+    const now = this.now();
+    for (const s of cut) {
+      const c = { roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId, cwd: path.resolve(s.worktree ?? s.cwd), title: s.title };
+      this.items.push({ id: randomUUID().slice(0, 8), created: now, when: now, requested: new Date(now).toISOString(), message: t(asked(s) ? 'prompt.cutTurnAsked' : 'prompt.cutTurn'),
+        origin: { roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId }, target: { type: 'conversation', ...c }, from: { kind: 'game' }, cut: { permissions: s.permissionMode } });
+    }
+    this.save();
+    return cut;
+  }
+  /** The game is closing: nothing more goes out (what is due waits for the next start) */
+  stop() { this.stopped = true; }
+
   /** A send_to_room over its per-minute limit (roomNotices.ts): the same room, key or thread and text, delivered at
    *  `when` with no weekend hold. Counts towards the conversation's list; none when it is full. One of the same sender's
    *  still waiting for that place takes it instead (`joinMessage`), and goes at its own time */
@@ -283,6 +301,7 @@ export class Scheduled {
 
   /** Cada minuto y al arrancar: entrega lo vencido */
   async sweep() {
+    if (this.stopped) return;
     if (this.sweeping) { this.again = true; return; }
     this.sweeping = true; this.again = false;
     // over-limit messages go out in order: one that couldn't holds the next ones to the same room
@@ -348,6 +367,16 @@ export function deliveryTo(d: Extract<ScheduledTarget, { type: 'conversation' }>
   const cwd = c.exists(d.cwd) ? d.cwd : c.roomFolder;
   return d.claudeId && c.transcript(d.claudeId) ? { cwd, resume: d.claudeId } : { cwd, fresh: true };
 }
+
+/** The conversations whose turn closing the game cuts: open with a Claude Code id to resume them by, mid-turn (starting,
+ *  working, or waiting on a permission or question that closing loses), with no `cut` message pending from an earlier
+ *  close and room left in their list (MAX_PER_CONVERSATION) */
+export function cutTurns(open: SessionSummary[], items: ScheduledMessage[]): SessionSummary[] {
+  return open.filter(s => !!s.claudeId && ['starting', 'working', 'waiting'].includes(s.state)
+    && !items.some(x => x.cut && forTarget(x, { id: s.id, claudeId: s.claudeId }))
+    && ofConversation(items, { id: s.id, claudeId: s.claudeId }).length < MAX_PER_CONVERSATION);
+}
+const asked = (s: SessionSummary) => s.state === 'waiting' || s.pendingCount > 0;
 
 const sameSala = (a: ScheduledTarget, b: ScheduledTarget) => a.type === 'room' && b.type === 'room' && a.room === b.room && a.key === b.key && a.thread === b.thread;
 const isNextWindow = (when: unknown) => typeof when === 'string' && when.trim().toLowerCase() === NEXT_WINDOW;

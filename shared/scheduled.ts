@@ -39,6 +39,9 @@ export interface ScheduledMessage {
   // a room's messages from one conversation to one place (server/scheduled.ts: joinMessage): while pending, the same
   // sender's next ones to the same place join it, under one heading, so a correction goes with what it corrects
   messages?: { room: string; dweller?: string; parts: PackPart[] };
+  // a turn the game cut when it closed or restarted (server/scheduled.ts: continueCut): due at once, it resumes that
+  // conversation in the permission mode it had once the game opens again; one per conversation
+  cut?: { permissions?: string };
 }
 /** One notice about a PR (its CI failing on a commit, or new reviews), or one of a sender's messages */
 export interface PackPart { kind: 'ci' | 'review' | 'message'; text: string }

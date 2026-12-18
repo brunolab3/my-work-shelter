@@ -59,6 +59,9 @@ export const PROMPTS: Record<string, LocalizedText> = {
   // mensaje programado que llega a su hora (server/scheduled.ts)
   'prompt.scheduled.title': { es: '⏰ Programado el {created}:', en: '⏰ Scheduled on {created}:' },
   'prompt.scheduled.late': { es: '(llega con retraso: tocaba el {when} y el juego estaba cerrado)', en: '(late: it was due {when} and the game was closed)' },
+  // a turn cut by closing or restarting the game, continued when it opens again (server/scheduled.ts: continueCut)
+  'prompt.cutTurn': { es: 'El juego se cerró mientras trabajabas. Sigue donde lo dejaste.', en: 'The game was closed while you were working. Continue where you left off.' },
+  'prompt.cutTurnAsked': { es: 'El juego se cerró mientras trabajabas y se perdió el permiso o la respuesta que pediste. Sigue donde lo dejaste y vuelve a pedirlo si aún lo necesitas.', en: 'The game was closed while you were working, and the permission or answer you asked for was lost. Continue where you left off, and ask again if you still need it.' },
   // a conversation stopped by the usage limit, resumed once it renews (server/limitResume.ts)
   'prompt.limitResume': { es: 'El límite de uso de Claude se ha renovado: sigue donde lo dejaste.', en: 'The Claude usage limit has renewed: continue where you left off.' },
   'prompt.scheduled.overseer': { es: '⏳ El Supervisor te dejó esto el {created} como trabajo de fondo (no urgente; nadie mira ahora: trabaja solo y deja el resultado listo para revisar):', en: '⏳ The Overseer left this for you on {created} as background work (not urgent; nobody is watching now: work on your own and leave the result ready to review):' },

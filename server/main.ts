@@ -716,6 +716,8 @@ const ciFailures = new CIFailures(DATA, {
 });
 setInterval(() => { ciFailures.poll().then(() => scheduled.sweep()).catch(err => console.error('Fallos de CI:', String((err as Error).message).split('\n')[0])); }, 60_000).unref();
 
+// the permission modes a conversation the game resumes on its own may get (none that skips permissions)
+const SAFE_MODES = ['auto', 'default', 'acceptEdits', 'plan'];
 // mensajes programados (scheduled.ts): cada minuto, lo vencido a su conversación (abierta o retomada en su carpeta,
 // en modo plan) o a su sala como send_to_room. El primer repaso, cuando ya se han leído los worktrees de las salas
 const scheduled: Scheduled = new Scheduled(DATA, {
@@ -732,7 +734,9 @@ const scheduled: Scheduled = new Scheduled(DATA, {
     else {
       if (!room || !h) throw new Error(t('server.scheduledNoDweller'));
       // background work the Overseer left is their own job (the intercom's default mode); a dweller's own reminder, in plan mode
-      id = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room.id, prompt: text, options: { cwd: to.cwd, permissions: x.overseer || x.from?.kind === 'room' ? 'auto' : 'plan', resume: 'resume' in to ? to.resume : undefined } });
+      // a turn cut by closing the game, in the mode it had (never one that skips permissions)
+      const permissions = x.cut ? (SAFE_MODES.includes(x.cut.permissions ?? '') ? x.cut.permissions : 'auto') : x.overseer || x.from?.kind === 'room' ? 'auto' : 'plan';
+      id = await startWork(undefined, { t: 'start', dwellerId: h.id, roomId: room.id, prompt: text, options: { cwd: to.cwd, permissions, resume: 'resume' in to ? to.resume : undefined } });
     }
     const where = room ? roomNameIs(room) : d.roomId, fresh = 'fresh' in to && (d.sessionId || d.claudeId);
     // one that waited for a turn to end was already announced when sent: it just goes in (unless it had to start anew)
@@ -757,7 +761,6 @@ setTimeout(() => {
 
 // conversations stopped by the usage limit (limitResume.ts): resumed one at a time once it renews, in their folder by
 // Claude Code id if they are no longer open. Never with more permissions than they had
-const SAFE_MODES = ['auto', 'default', 'acceptEdits', 'plan'];
 const limitResumes: LimitResumes = new LimitResumes(DATA, {
   resume: async (x, text) => {
     const open = sessions.list().find(s => s.state !== 'closed' && s.claudeId === x.claudeId);
@@ -1642,9 +1645,27 @@ async function restartGame() {
   const handover = !!process.env.SHELTER_HUELLA_APP && process.env.SHELTER_HUELLA_APP !== fingerprints.fingerprint('app');
   console.log(handover ? '\nReiniciando la app entera a petición del Supervisor…' : '\nReiniciando el servidor a petición del Supervisor…');
   broadcast({ t: 'restarting' });
+  await cutTurns();
   dropAll();
   setTimeout(() => process.exit(handover ? RELAY_CODE : RESTART_CODE), 400);
   return true;
+}
+// Closing or restarting the game cuts the turns in progress: each is interrupted like the Stop button (its log says so)
+// and gets a message from the game, due at once, that continues it when the game opens again (scheduled.ts:
+// continueCut). Nothing scheduled goes out meanwhile. Once per process; not when it crashes (no time for it)
+let cut: Promise<void> | undefined;
+function cutTurns() {
+  return cut ??= (async () => {
+    scheduled.stop();
+    const open = sessions.list().filter(s => s.state !== 'closed');
+    try { scheduled.continueCut(open); } catch (e) { console.error('Al cortar los turnos:', (e as Error).message); }
+    const busy = open.filter(s => busyState(s.state));
+    if (!busy.length) return;
+    // the interrupt's «result» brings its «interrupted» line before the conversation closes (at most a couple of seconds)
+    const stillBusy = () => busy.some(s => busyState(sessions.list().find(x => x.id === s.id)?.state));
+    const done = Promise.all(busy.map(s => sessions.interrupt(s.id).catch(() => {}))).then(async () => { for (let i = 0; i < 15 && stillBusy(); i++) await new Promise(r => setTimeout(r, 100)); });
+    await Promise.race([done, new Promise(r => setTimeout(r, 2000))]);
+  })();
 }
 // lo que se deja al reiniciar: las conversaciones se cortan (quedan guardadas) y las terminales siguen en su anfitrión
 function dropAll() {
@@ -1658,8 +1679,7 @@ function setOnDay(): 'restart' | 'handover' {
   if (clients.size) { restartGame().catch(e => console.error('Al poner al día:', (e as Error).message)); return 'restart'; }
   if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
   console.log('\nSe abre una app con el código nuevo: le dejo el sitio.');
-  dropAll();
-  setTimeout(() => process.exit(0), 400);
+  cutTurns().finally(() => { dropAll(); setTimeout(() => process.exit(0), 400); });
   return 'handover';
 }
 function checkServer() {
@@ -1889,6 +1909,7 @@ wss.on('connection', ws => {
       }
       // nadie ha vuelto: se paran las sesiones y las terminales (recargar dentro del margen no mata nada); las que
       // están abiertas en tu escritorio siguen
+      if (process.env.SHELTER_SALIR_SIN_CLIENTES) await cutTurns();
       const n = sessions.live().length; sessions.closeAll(); const t = terminals.closeAll(true);
       if (n || t) console.log(`Sin clientes durante ${GRACE_MS / 1000} s: ${n} sesiones y ${t} terminales paradas.`);
       if (process.env.SHELTER_SALIR_SIN_CLIENTES) shutDown('Sin clientes');
@@ -1897,9 +1918,10 @@ wss.on('connection', ws => {
 });
 
 let switchingOff = false;
-function shutDown(reason: string) {
+async function shutDown(reason: string) {
   if (switchingOff) return; switchingOff = true;
   console.log(`\nApagando el refugio (${reason})…`);
+  await cutTurns();
   // cada paso por separado: si uno falla (p. ej. no se puede guardar), el resto se hace igual y el proceso sale
   // al salir de verdad no queda nada abierto (para `./shelter superficie`, si luego no hay refugio)
   for (const step of [() => sessions.closeAll(), () => dictations.stopAll(), () => writeFileSync(path.join(DATA, 'open-sessions.json'), '[]'), () => terminals.shutDown(), () => integrations.stop(), () => slackRemote.stop(), () => store.saveAlready(), () => broadcast({ t: 'notice', level: 'info', text: t('server.workShelterHasClosedSee') })])
