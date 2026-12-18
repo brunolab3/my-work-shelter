@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
-import { sidebar, matches, stepTask, taskPlaces, hasSidebar, roomTabs, isJumpKey, SECTIONS, type PlainRoom, type PlainTask, type Urgency, type Match, type Marks } from './model';
+import { sidebar, matches, stepTask, taskPlaces, hasSidebar, roomTabs, isJumpKey, SECTIONS, type PlainRoom, type PlainTask, type Match } from './model';
+import { Light, MarkTags, PRTag } from './rows';
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
 import { PANELS, slots, hud, type PanelProps } from './slots';
 import { boardOf } from './sections';
@@ -38,22 +39,8 @@ const useRooms = (): PlainRoom[] => {
 // ⌘K is the switcher's, also from inside a terminal or the conversation (the game's finder catches it first and hands it over)
 takeCmdK(() => openSwitcher(!view.get().switcher));
 
-function Light({ urgency }: { urgency: Urgency }) {
-  return <i className={`plain-light ${urgency}`} title={t(`plain.urgency.${urgency}`)} />;
-}
-
-// a hologram's or a dweller's ⏰ ✉ ⚑, as its tag in the shelter shows them
-function MarkTags({ m }: { m: Marks }) {
-  return <>
-    {m.scheduled && <span className="plain-mark scheduled" data-testid="plain-mark">{m.scheduled}</span>}
-    {m.queued && <span className="plain-mark queued" data-testid="plain-mark">{m.queued}</span>}
-    {m.flagged && <span className="plain-mark flagged" data-testid="plain-mark" title={t('windows.flag.markTitle')}>{m.flagged}</span>}
-  </>;
-}
-
 function TaskRow({ task, n, room, selected }: { task: PlainTask; n: number; room: PlainRoom; selected: boolean }) {
   const tip = [task.title, task.branch, task.conversations && t('plain.conversations', { n: task.conversations })].filter(Boolean).join(' · ');
-  const pr = task.pr && (task.prs > 1 ? `${t(`world.taskBoard.pr.${task.pr}`)} ×${task.prs}` : t(`world.taskBoard.pr.${task.pr}`));
   return (
     <button className={'plain-task' + (selected ? ' selected' : '') + (task.hologram ? ' hologram' : '')} onClick={() => go(room.id, room.section, task.id)} title={tip}
       style={task.hologram ? { color: task.color } : undefined}>
@@ -62,7 +49,7 @@ function TaskRow({ task, n, room, selected }: { task: PlainTask; n: number; room
       {task.title && <span className="plain-dim plain-title">{task.title}</span>}
       {task.hologram && <span className="plain-badge" style={{ borderColor: task.color }}>{t('plain.hologram')}</span>}
       <MarkTags m={task} />
-      {pr && <span className={`plain-pr ${task.pr}`} data-testid="plain-pr">{pr}</span>}
+      <PRTag task={task} />
       {task.changes > 0 && <span className="plain-dim">±{task.changes}</span>}
       {n <= 9 && <kbd>{n}</kbd>}
     </button>

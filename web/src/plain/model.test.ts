@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, finishedTasks, taskId, talkerOf, isJumpKey, roomTabs, railActions } from './model';
+import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, talkerOf, isJumpKey, roomTabs, railActions } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -44,10 +44,23 @@ describe('plain sidebar', () => {
     expect(stepTask(rooms, l[0], -1)).toEqual(l[1]);
     expect(stepTask([], undefined, 1)).toBeUndefined();
   });
-  it('finds finished tasks: every PR of the task merged or closed, at least one', () => {
-    const pr = (n: number, branch: string, state: string) => ({ number: n, branch, title: '', state });
-    expect(finishedTasks(rooms, [pr(1, 'ABC-12-fix', 'merged'), pr(2, 'ABC-12-more', 'closed')]).map(x => x.task.key)).toEqual(['ABC-12']);
-    expect(finishedTasks(rooms, [pr(1, 'ABC-12-fix', 'merged'), pr(2, 'ABC-12-more', 'open')])).toEqual([]);
+  it('gives each room its main copy\'s line: its conversations, their state, branch and changes', () => {
+    expect(alpha.main).toEqual({ conversations: 1, urgency: 'unread', branch: 'main', changes: 0 });
+    expect(rooms.find(r => r.id === 'v')!.main).toEqual({ conversations: 0, urgency: 'idle' });
+  });
+  it('the Board\'s cards: rooms in use with their worktrees, in sidebar order; the rest fold into Others', () => {
+    const { cards, others } = boardCards(rooms);
+    expect(cards.map(r => r.id)).toEqual(['a']);
+    expect(cards[0].tasks.map(t => t.key)).toEqual(['ABC-12', 'zeta']);
+    expect(others.map(r => r.id)).toEqual(['b', 'g', 'v']);
+    // a visitor or a mark keeps a room out of the fold
+    const marked = sidebar(state, repos, sessions, { visitors: [{ roomId: 'b' } as any] });
+    expect(boardCards(marked).cards.map(r => r.id)).toEqual(['b', 'a']);
+  });
+  it('names running conversations by room and task, newest first, without the closed ones', () => {
+    const l = running(rooms, { ...sessions, s2: { ...sessions.s2, updated: 5 } });
+    expect(l.map(x => [x.id, x.room, x.task?.key])).toEqual([['s2', 'Alpha', undefined], ['s1', 'Alpha', 'ABC-12']]);
+    expect(l[1].section).toBe('rooms');
   });
   it('matches rooms and tasks by every word typed', () => {
     expect(matches(rooms, 'alpha abc').map(m => m.label)).toEqual(['ABC-12']);

@@ -58,18 +58,7 @@ export function RunningThings() {
   );
 }
 
-/** The popover's lists on their own (a block of the plain client's board): read now and every RUNNING_REFRESH_MS;
- *  read-only, nothing to stop or reload */
-export function RunningList() {
-  const [snap, setSnap] = useState<RunningSnapshot | null>(null);
-  useEffect(() => {
-    const read = () => client.action<RunningSnapshot>('processes').then(setSnap).catch(() => {});
-    read(); const i = setInterval(read, RUNNING_REFRESH_MS); return () => clearInterval(i);
-  }, []);
-  return <div className="processes-list">{snap ? <Lists snap={snap} readOnly /> : <div className="dim">{t('panels.running.reading')}</div>}</div>;
-}
-
-function Lists({ snap, readOnly }: { snap: RunningSnapshot; readOnly?: boolean }) {
+function Lists({ snap }: { snap: RunningSnapshot }) {
   // the same program as one row (Grouped); the helpers as one line, where their memory puts it among the game's processes
   const game = groupRows(snap.game, p => PART[p.part] || groupKey(p.command));
   const helpersAt = game.findIndex(g => g.mb < snap.helpers.mb);
@@ -82,7 +71,7 @@ function Lists({ snap, readOnly }: { snap: RunningSnapshot; readOnly?: boolean }
     <div className="dim">{t('panels.running.total', { total: formatMb(snap.totalMb), threshold: formatMb(memoryThreshold()) })}</div>
     <section>
       <h4>{t('panels.running.game')} <span className="dim">{formatMb(snap.gameMb)}</span></h4>
-      {!readOnly && <WindowReload />}
+      <WindowReload />
       {gameRows}
     </section>
     <section>
@@ -95,13 +84,13 @@ function Lists({ snap, readOnly }: { snap: RunningSnapshot; readOnly?: boolean }
       {!snap.dwellers.some(d => d.children.length) && <div className="dim">{t('panels.running.noJobs')}</div>}
       {snap.dwellers.filter(d => d.children.length).map(d => <React.Fragment key={d.pid}>
         <div className="process-of">{who(d.sessionId)}</div>
-        <Tree entries={groupTree(d.children)} stoppable={!readOnly} />
+        <Tree entries={groupTree(d.children)} stoppable />
       </React.Fragment>)}
     </section>
     <section>
       <h4>{t('panels.running.devServers')}</h4>
       {!snap.devServers.length && <div className="dim">{t('panels.running.noDevServers')}</div>}
-      {groupRows(snap.devServers).map(g => <Grouped key={g.members[0].pid} g={g} row={p => <Row key={p.pid} p={p} by={by(p)} stoppable={!readOnly && p.sessionId != null} />} />)}
+      {groupRows(snap.devServers).map(g => <Grouped key={g.members[0].pid} g={g} row={p => <Row key={p.pid} p={p} by={by(p)} stoppable={p.sessionId != null} />} />)}
     </section>
   </>;
 }

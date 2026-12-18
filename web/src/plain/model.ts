@@ -9,7 +9,7 @@ import { flaggedIds } from '@shared/flagged';
 import { copyQueuedMark, flaggedMark, queuedMark, scheduledMarks, placeKey } from '@shared/placeMarks';
 import { boardRows, type PRRollup } from '@shared/roomBoard';
 import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
-import { pRTask, taskColor, worktreeTask } from '@shared/tasks';
+import { taskColor, worktreeTask } from '@shared/tasks';
 import type { PanelId } from './slots';
 
 /** The plain client's top tabs. Board and Deploy are pages; the rest list their rooms in the sidebar. The game-only
@@ -39,8 +39,10 @@ export type Urgency = 'waiting' | 'error' | 'unread' | 'working' | 'idle';
 export interface Marks { scheduled?: string; queued?: string; flagged?: string }
 // title: its Jira title, once read; pr: one state for its PRs in the room's repo, prs: how many
 export interface PlainTask extends Marks { id: string; key: string; branch: string; path: string; changes: number; conversations: number; urgency: Urgency; hologram: boolean; color: string; title?: string; pr?: PRRollup; prs: number }
-// visitors: conversations open outside the game in its folders
-export interface PlainRoom extends Marks { id: string; name: string; type: string; section: Section; conversations: number; urgency: Urgency; visitors: number; tasks: PlainTask[] }
+// visitors: conversations open outside the game in its folders; main: its main copy (its conversations, their state,
+// and, for a room with a repo, its branch and changes)
+export interface MainCopy { conversations: number; urgency: Urgency; branch?: string; changes?: number }
+export interface PlainRoom extends Marks { id: string; name: string; type: string; section: Section; conversations: number; urgency: Urgency; visitors: number; main: MainCopy; tasks: PlainTask[] }
 /** What the sidebar's marks come from besides the rooms (all live but the PRs, which are read every two minutes) */
 export interface Extras { scheduled?: ScheduledMessage[]; visitors?: Visitor[]; prs?: PRBoard[]; title?: (key: string) => string | undefined; now?: number }
 
@@ -72,9 +74,10 @@ export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: R
       return { id: taskId(r.id, w.path), key, branch: w.branch, path: w.path, changes: w.changes, conversations: its.length, urgency: mostUrgent(its), hologram: its.length > 0, color: taskColor(key),
         ...marks(r.id, its, w.path, copyQueuedMark(its, w)), ...(title ? { title } : {}), ...(row?.pr ? { pr: row.pr } : {}), prs: row?.prs ?? 0 };
     }).sort((a, b) => a.key.localeCompare(b.key));
-    const onMain = mine.filter(s => !worktrees.some(w => inFolder(s, w.path)));
+    const onMain = mine.filter(s => !worktrees.some(w => inFolder(s, w.path))), copy = repos[r.id]?.worktrees.find(w => w.main);
+    const main: MainCopy = { conversations: onMain.length, urgency: mostUrgent(onMain), ...(copy ? { branch: copy.branch, changes: copy.changes } : {}) };
     return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, conversations: mine.length, urgency: mostUrgent(mine), ...marks(r.id, onMain),
-      visitors: (x.visitors ?? []).filter(v => v.roomId === r.id).length, tasks };
+      visitors: (x.visitors ?? []).filter(v => v.roomId === r.id).length, main, tasks };
   });
   return SECTIONS.flatMap(x => byRoomOrder(rooms.filter(r => r.section === x), r => r.id, roomOrderOf(state?.settings)));
 }
@@ -117,9 +120,17 @@ export function talkerOf(roomId: string, taskPath: string | undefined, dwellers:
  *  composer jumps instead of writing */
 export const isJumpKey = (e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9jkt]$/.test(e.key);
 
-/** Finished tasks: a task worktree still in a room whose PRs (by task key, in that room's repo or any) are all merged
- *  or closed, at least one of them; what server/taskCleanup.ts removes once nothing is left in it */
-export function finishedTasks<P extends { state: string; branch: string; title: string; number: number }>(rooms: PlainRoom[], prs: P[]) {
-  return rooms.flatMap(r => r.tasks.map(task => ({ room: r.name, task, prs: prs.filter(p => pRTask(p) === task.key) })))
-    .filter(x => x.prs.length > 0 && x.prs.every(p => p.state === 'merged' || p.state === 'closed'));
+/** The Board's room cards: the rooms in use (a conversation, a worktree, a visitor or a mark), in the sidebar's order,
+ *  and the rest, which fold into one «Others» line */
+const inUse = (r: PlainRoom) => r.conversations > 0 || r.tasks.length > 0 || r.visitors > 0 || !!(r.scheduled || r.queued || r.flagged);
+export const boardCards = (rooms: PlainRoom[]) => ({ cards: rooms.filter(inUse), others: rooms.filter(r => !inUse(r)) });
+
+/** The Board's running conversations, newest first, each named by its room and task (no dweller names: those are the
+ *  game view's) */
+export interface Running { id: string; state: string; title: string; roomId: string; room: string; section?: Section; task?: PlainTask }
+export function running(rooms: PlainRoom[], sessions: Record<string, SessionSummary>): Running[] {
+  return Object.values(sessions).filter(s => s.state !== 'closed').sort((a, b) => b.updated - a.updated).map(s => {
+    const r = rooms.find(x => x.id === s.roomId), task = r?.tasks.find(x => inFolder(s, x.path));
+    return { id: s.id, state: s.state, title: s.title, roomId: s.roomId, room: r?.name ?? s.roomId, ...(r ? { section: r.section } : {}), ...(task ? { task } : {}) };
+  });
 }

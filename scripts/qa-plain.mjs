@@ -1,11 +1,12 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
-// opens the plain client and sticks until «Game View»; there it opens on the board, Rooms shows the sidebar, a repo room
+// opens the plain client and sticks until «Game View»; there it opens on the board (room cards with their worktrees, a
+// worktree row opening its task, «Others» unfolding), Rooms shows the sidebar, a repo room
 // has only its conversation and room panel (no generic tabs) and Version Control its Git client, a room's conversation is
 // its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
 // Terminal, the task's PRs tab, the task's Merge and clean and Discard, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
 // Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
-// plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
+// plain-board-task-<id>, plain-board-others, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
 // plain-panel-<name>, plain-switcher.
 // The top bar's two doors whole at 1280 px and squeezed. Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
@@ -127,6 +128,19 @@ try {
   const plainThree = await threeIn(pg);
   await pg.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' });
   check(await pg.waitForSelector(id('plain-board'), { timeout: 30000 }).then(() => true, () => false), 'it opens on the board');
+  // the room cards: qa-alpha's lists its worktree QA-1 (a row that opens the task), the empty rooms fold into «Others»,
+  // and the widgets are only running, plan and PRs
+  const alphaTask = `.plain-card:has(${id('plain-room-qa-alpha')}) [data-testid^="plain-board-task-qa-alpha:"]`;
+  check(await pg.waitForSelector(alphaTask, { timeout: 15000 }).then(x => x.textContent(), () => '').then(x => x.includes('QA-1')), 'qa-alpha\'s card lists its worktree QA-1');
+  const blocks = await pg.$$eval(`${id('plain-board')} > [data-testid^="plain-board-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-board-'.length)));
+  check(blocks.join() === 'rooms,running,plan,prs', `the Board's blocks, cards first: ${blocks.join(', ')}`);
+  const folded = await pg.$$eval(`${id('plain-board-rooms')} [data-testid^="plain-room-"]`, l => l.length);
+  await pg.click(id('plain-board-others')).catch(() => {}); await sleep(200);
+  const unfolded = await pg.$$eval(`${id('plain-board-rooms')} [data-testid^="plain-room-"]`, l => l.length);
+  check(unfolded > folded && await pg.$eval(id('plain-board-others'), x => x.getAttribute('aria-expanded')).catch(() => null) === 'true', `«Others» expands the rooms with nothing open (${folded} → ${unfolded} cards)`);
+  await pg.screenshot({ path: `${dir}/plain-board.png` });
+  await pg.click(alphaTask).catch(() => {}); await sleep(300);
+  check(await pg.$eval(`${id('plain-sidebar')} .plain-task.selected`, x => x.textContent.includes('QA-1')).catch(() => false) && !!(await pg.$(id('plain-paneltab-taskprs'))), 'clicking the worktree row opens that task');
   const sections = await Promise.all(SECTIONS.map(s => pg.$(id('plain-tab-' + s)).then(Boolean)));
   check(sections.every(Boolean), 'the section tabs are there; missing: ' + (SECTIONS.filter((_, i) => !sections[i]).join(', ') || 'none'));
   if (sections[1]) { await pg.click(id('plain-tab-rooms')); await sleep(300); }

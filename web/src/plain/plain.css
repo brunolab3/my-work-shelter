@@ -51,12 +51,25 @@ button:focus:not(:focus-visible) { outline: none; }
 .plain-block { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
 .plain-block h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 .plain-block[data-testid="plain-board-rooms"] { grid-column: 1 / -1; }
-.plain-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
-.plain-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.plain-card .plain-name { flex: none; }
-.plain-card:hover { background: #252931; }
+.plain-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; align-items: start; }
+/* a room card grows to fit its rows: keys whole, titles cut first, the rest wraps */
+.plain-card { display: flex; flex-direction: column; min-width: 0; padding: 4px 0; border: 1px solid var(--line); border-radius: 6px; }
+.plain-card-head, .plain-card-main, .plain-card-task { display: flex; flex-wrap: wrap; align-items: center; column-gap: 7px; row-gap: 2px; width: 100%; box-sizing: border-box; padding: 3px 10px; }
+.plain-card-head { padding: 5px 10px; }
+.plain-card-head .plain-name { flex: 1 1 0; }
+.plain-card-main .plain-title { flex: 0 1 auto; }
+.plain-card-task { padding-left: 20px; }
+.plain-card-task .plain-key { flex: none; overflow: visible; }
+.plain-card-task.hologram .plain-key { font-weight: 600; }
+.plain-card-head:hover, .plain-card-task:hover { background: #252931; }
+.plain-others { margin-top: 8px; color: var(--dim); padding: 3px 0; }
+.plain-others:hover { color: var(--text); }
+.plain-running { display: flex; gap: 6px; align-items: baseline; width: 100%; min-width: 0; }
+.plain-running:disabled { cursor: default; }
+.plain-graph { margin-top: 8px; }
+.plain-graph summary { cursor: pointer; }
 .plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.plain-list a, .plain-wave a { color: var(--accent); text-decoration: none; }
+.plain-list a { color: var(--accent); text-decoration: none; }
 .plain-tag { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; margin-left: 6px; color: var(--dim); }
 .plain-tag.bad { color: #f85149; border-color: #f8514966; }
 .plain-state { font: 11px Menlo, monospace; color: var(--dim); }
@@ -65,7 +78,6 @@ button:focus:not(:focus-visible) { outline: none; }
 .plain-bar { height: 8px; background: #2a2e36; border-radius: 4px; overflow: hidden; }
 .plain-bar i { display: block; height: 100%; background: #3a3f48; }
 .plain-bar i.green { background: #3fb950; } .plain-bar i.yellow { background: #e3b341; } .plain-bar i.red { background: #f85149; }
-.plain-wave { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
 /* The tokens graph (web/src/ui/UsageGraph.tsx, reused as is): its rules from web/src/ui/styles.css on the plain palette */
 .plain-board { --phosphor: #3fb950; --phosphor-dim: #2b6e3a; --phosphor-bg: #16181c; --amber: #e3b341; --edge: var(--line); --cream: var(--text); --cream-dim: var(--dim); --steel-2: #252931; --t-mono: Menlo, monospace; --t-label: inherit; }
 .plain-board .dim { color: var(--dim); }

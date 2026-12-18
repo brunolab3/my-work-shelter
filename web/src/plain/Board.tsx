@@ -1,19 +1,17 @@
-// The plain client's board (top tab Board): the state of everything on one page, read-only blocks from the live data
-// and the server's existing actions: rooms, running work, plan usage, your PRs and reviews, finished tasks and the
-// deployment plan's waves (the Deploy tab has the game's own board). Light views of what the game's panels show; the game's own
-// components replace them where they fit (the game's processes list in Running).
+// The plain client's board (top tab Board): the overview. Room cards first, each with its main copy and its worktrees
+// (as the sidebar has them: model.ts), the rooms with nothing open folded into «Others»; then the widgets: running
+// conversations, plan usage, your PRs and reviews. Read-only, from the live data and the server's existing actions; the
+// deployment plan has its own tab (Deploy).
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { t } from '@shared/language';
 import type { PRBoard } from '@shared/board';
 import { BAR_WINDOWS, describeReset, limitLight } from '@shared/planLimits';
-import { blockersBetween, deployWaves, type BlockerManual, type TaskOrder } from '@shared/deploy';
 import { REVIEW_COLUMNS } from '@shared/reviews';
-import { pRTask } from '@shared/tasks';
 import { client, live } from '../net/client';
 import { UsageGraph } from '../ui/UsageGraph';
-import { RunningList } from '../ui/RunningThings';
 import { go } from './view';
-import { finishedTasks, type PlainRoom } from './model';
+import { boardCards, running, type PlainRoom, type PlainTask } from './model';
+import { Light, MarkTags, PRTag, shortTokens } from './rows';
 
 const REFRESH_MS = 60_000;
 /** Polls a server action while mounted (every `ms`); undefined until its first answer */
@@ -37,44 +35,82 @@ const WINDOW_TEXT: Record<string, string> = { five_hour: 'plain.board.window.fiv
 const REVIEW_TEXT: Record<string, string> = { APPROVED: 'plain.board.review.approved', CHANGES_REQUESTED: 'plain.board.review.changesRequested', REVIEW_REQUIRED: 'plain.board.review.reviewRequired' };
 const prRef = (p: PRBoard) => `${p.repo.split('/').pop()}#${p.number}`;
 
+function TaskLine({ room, task }: { room: PlainRoom; task: PlainTask }) {
+  return (
+    <button className={'plain-card-task' + (task.hologram ? ' hologram' : '')} data-testid={`plain-board-task-${task.id}`} onClick={() => go(room.id, room.section, task.id)}
+      title={[task.key, task.title, task.branch].filter(Boolean).join(' · ')}>
+      <Light urgency={task.urgency} />
+      <span className="plain-key" style={task.hologram ? { color: task.color } : undefined}>{task.key}</span>
+      {task.title && <span className="plain-dim plain-title">{task.title}</span>}
+      {task.hologram && <span className="plain-badge" style={{ borderColor: task.color, color: task.color }}>{t('plain.hologram')}</span>}
+      <MarkTags m={task} />
+      <PRTag task={task} />
+      {task.changes > 0 && <span className="plain-dim">±{task.changes}</span>}
+    </button>
+  );
+}
+
+// a room's card: its head (opens the room), its main copy's line and a row per worktree (each opens that task)
+function RoomCard({ room, tokens }: { room: PlainRoom; tokens: number }) {
+  const m = room.main;
+  return (
+    <div className="plain-card">
+      <button className="plain-card-head" data-testid={`plain-room-${room.id}`} onClick={() => go(room.id, room.section, null)} title={room.name}>
+        <Light urgency={room.urgency} /><b className="plain-name">{room.name}</b>
+        {tokens > 0 && <span className="plain-dim">{t('plain.board.tokens', { n: shortTokens(tokens) })}</span>}
+      </button>
+      <div className="plain-card-main">
+        <Light urgency={m.urgency} />
+        <span>{m.branch ? t('plain.mainCopy') : t('plain.board.inRoom')}</span>
+        {m.branch && <span className="plain-dim plain-title">{m.branch}</span>}
+        <MarkTags m={room} />
+        {(m.changes ?? 0) > 0 && <span className="plain-dim">±{m.changes}</span>}
+        <span className="plain-dim">{m.conversations ? t('plain.conversations', { n: m.conversations }) : t('plain.board.noneOpen')}</span>
+        {room.visitors > 0 && <span className="plain-mark" title={t('world.visitorOutside')}>↙ {room.visitors}</span>}
+      </div>
+      {room.tasks.map(x => <TaskLine key={x.id} room={room} task={x} />)}
+    </div>
+  );
+}
+
 function RoomsBlock({ rooms }: { rooms: PlainRoom[] }) {
   const sessions = live.use(e => e.sessions);
+  const [unfolded, setUnfolded] = useState(false);
+  const { cards, others } = useMemo(() => boardCards(rooms), [rooms]);
   const tokens = (id: string) => Object.values(sessions).filter(s => s.roomId === id).reduce((n, s) => n + (s.tokens ?? 0), 0);
   return (
     <Block id="rooms" title={t('plain.board.rooms')}>
-      <div className="plain-cards">
-        {rooms.map(r => {
-          const k = tokens(r.id);
-          return (
-            <button key={r.id} className="plain-card" data-testid={`plain-room-${r.id}`} onClick={() => go(r.id, r.section)} title={r.name}>
-              <b className="plain-name"><i className={`plain-light ${r.urgency}`} title={t(`plain.urgency.${r.urgency}`)} /> {r.name}</b>
-              <span className="plain-dim">{t('plain.board.roomLine', { tasks: r.tasks.length, conversations: r.conversations })}</span>
-              {k > 0 && <span className="plain-dim">{t('plain.board.tokens', { n: (k / 1000).toFixed(0) })}</span>}
-            </button>
-          );
-        })}
-      </div>
+      <div className="plain-cards">{cards.map(r => <RoomCard key={r.id} room={r} tokens={tokens(r.id)} />)}</div>
+      {others.length > 0 && <>
+        <button className="plain-others" data-testid="plain-board-others" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
+          {unfolded ? '▾' : '▸'} {t('plain.board.others', { n: others.length })}
+        </button>
+        {unfolded && <div className="plain-cards">{others.map(r => <RoomCard key={r.id} room={r} tokens={tokens(r.id)} />)}</div>}
+      </>}
     </Block>
   );
 }
 
-function RunningBlock() {
-  const sessions = live.use(e => e.sessions), state = live.use(e => e.state);
-  const name = (id: string) => (state?.dwellers ?? []).find((h: any) => h.id === id)?.name ?? id;
-  const room = (id: string) => (state?.rooms ?? []).find((s: any) => s.id === id)?.name ?? id;
-  const open = Object.values(sessions).filter(s => s.state !== 'closed').sort((a, b) => b.updated - a.updated);
+// the open conversations, named by room and task (or title), each opening its place
+function RunningBlock({ rooms }: { rooms: PlainRoom[] }) {
+  const sessions = live.use(e => e.sessions);
+  const open = useMemo(() => running(rooms, sessions), [rooms, sessions]);
   return (
     <Block id="running" title={t('plain.board.running')}>
-      {open.length ? <ul className="plain-list">{open.map(s => <li key={s.id}><span className={`plain-state ${s.state}`}>{t(`plain.state.${s.state}`)}</span> <b>{name(s.dwellerId)}</b> <span className="plain-dim">{room(s.roomId)} · {s.title}</span></li>)}</ul>
+      {open.length ? <ul className="plain-list">{open.map(s => (
+        <li key={s.id}><button className="plain-running" disabled={!s.section} onClick={() => s.section && go(s.roomId, s.section, s.task?.id ?? null)}>
+          <span className={`plain-state ${s.state}`}>{t(`plain.state.${s.state}`)}</span> <b>{s.room}</b>
+          {s.task && <b style={{ color: s.task.color }}>{s.task.key}</b>}
+          {s.title && <span className="plain-dim plain-title">{s.title}</span>}
+        </button></li>))}</ul>
         : <Empty text={t('plain.board.noConversations')} />}
-      <RunningList />
     </Block>
   );
 }
 
 function PlanBlock() {
   const limits = live.use(e => e.planLimits);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now()), [graph, setGraph] = useState(false);
   useEffect(() => { const h = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(h); }, []);
   return (
     <Block id="plan" title={t('plain.board.plan')}>
@@ -88,7 +124,10 @@ function PlanBlock() {
           </div>
         );
       })}
-      <UsageGraph limits={limits} now={now} />
+      <details className="plain-graph" onToggle={e => setGraph((e.target as HTMLDetailsElement).open)}>
+        <summary className="plain-dim">{t('plain.board.graph')}</summary>
+        {graph && <UsageGraph limits={limits} now={now} />}
+      </details>
     </Block>
   );
 }
@@ -110,39 +149,14 @@ function PRsBlock({ prs, error }: { prs?: PRBoard[]; error?: string }) {
   );
 }
 
-function FinishedBlock({ rooms, prs }: { rooms: PlainRoom[]; prs?: PRBoard[] }) {
-  const done = useMemo(() => (prs ? finishedTasks(rooms, prs) : []), [rooms, prs]);
-  return (
-    <Block id="finished" title={t('plain.board.finished')}>
-      {!prs ? <Empty text={t('plain.board.reading')} /> : !done.length ? <Empty text={t('plain.board.noFinished')} /> :
-        <ul className="plain-list">{done.map(d => <li key={d.task.id}><b style={{ color: d.task.color }}>{d.task.key}</b> <span className="plain-dim">{d.room} · {d.prs.map(prRef).join(', ')}</span></li>)}</ul>}
-    </Block>
-  );
-}
-
-function DeployBlock({ prs, error }: { prs?: PRBoard[]; error?: string }) {
-  const manual = useAction<BlockerManual[]>('deploy.blockers').data, order = useAction<TaskOrder[]>('deploy.order').data;
-  const { waves, cycle } = useMemo(() => (prs ? deployWaves(prs, blockersBetween(prs, manual ?? [], order ?? [])) : { waves: [], cycle: [] }), [prs, manual, order]);
-  return (
-    <Block id="deploy" title={t('plain.board.deploy')}>
-      {error ? <Empty text={error} /> : !prs ? <Empty text={t('plain.board.reading')} /> : !waves.length && !cycle.length ? <Empty text={t('plain.board.noPRs')} /> : <>
-        {waves.map((w, i) => <div key={i} className="plain-wave"><span className="plain-dim">{t('plain.board.wave', { n: i + 1 })}</span>{w.map(p => <a key={p.url} className="plain-tag" href={p.url} target="_blank" rel="noreferrer" title={p.title}>{pRTask(p)} · {prRef(p)}</a>)}</div>)}
-        {cycle.length > 0 && <p className="plain-tag bad">{t('plain.board.cycle', { prs: cycle.map(prRef).join(', ') })}</p>}
-      </>}
-    </Block>
-  );
-}
-
 export function Board({ rooms }: { rooms: PlainRoom[] }) {
   const { prs, error } = usePRs();
   return (
     <div className="plain-board" data-testid="plain-board">
       <RoomsBlock rooms={rooms} />
-      <RunningBlock />
+      <RunningBlock rooms={rooms} />
       <PlanBlock />
       <PRsBlock prs={prs} error={error} />
-      <FinishedBlock rooms={rooms} prs={prs} />
-      <DeployBlock prs={prs} error={error} />
     </div>
   );
 }
