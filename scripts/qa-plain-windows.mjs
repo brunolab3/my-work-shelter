@@ -1,7 +1,8 @@
 // QA of the game's Hud and windows in the plain client (web/src/plain/windows.tsx), with Playwright and no Claude
 // sessions: the Hud in the top bar (plain-hud) and its compaction, a terminal minimised to the bar, the «Página» window
 // minimised and restored from its NAV chip, a stand-in dweller's conversation in its room (no intercom window), its COM
-// chip (plain-com-<room>) going back to it, its rail's «Terminal» and ⌘B into the bar; the windows open below the room's
+// chip (plain-com-<room>) going back to it, its rail's «Terminal» and ⌘B into the bar; a page window's «💬 open
+// conversation» going to the conversation it came from; the windows open below the room's
 // panel tabs (the Bridge's: its conversation and room panel, no generic ones), and ⌘K
 // opens the plain switcher from inside a terminal and the conversation. Then the app window's ties (Electron's window functions, presence),
 // a notice, the pre-flight box, the Esc menu (Game View, no frame-rate option) and a room board's Esc (the Bridge's).
@@ -88,6 +89,16 @@ await pg.click('[data-testid=plain-tab-board]'); await wait(300);
 await com.click(); await wait(500);
 check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'its COM chip goes back to the room\'s conversation');
 await pg.evaluate(() => { window.__intercoms.set({ list: [] }); window.__game.set({ talkingWith: null }); });
+// a page opened from a conversation: «💬 open conversation» in its window's bar goes to that conversation, docked in its
+// room (the lookup by file, page.conversation, is qa-review-room.mjs's and server/pageConversation.test.ts's)
+await pg.click('[data-testid=plain-tab-board]'); await wait(300);
+await pg.evaluate(r => { const now = Date.now(); window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { id: 'qa_s', claudeId: 'qa_sc', dwellerId: 'qa-dweller', roomId: r.id, cwd: r.folder, state: 'idle', activity: null, unread: false, title: 'QA work', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now } } })); window.__windows.browsers.set({ list: [] }); window.__windows.openPage('about:blank', 'QA compare', 'qa_s', r.folder + '/qa-compare.html'); }, room); await wait(800);
+const pageConvo = pg.locator('[data-testid=plain-window-pages] .window-browser .page-conversation');
+check(await pageConvo.waitFor({ timeout: 5000 }).then(() => true, () => false), 'a page from a conversation has «💬 open conversation» in its window bar');
+check(await convo.count() === 0, '(over the board, no conversation in front)');
+await pageConvo.click(); await wait(800);
+check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'clicking it shows that conversation docked in its room');
+await pg.evaluate(() => { window.__windows.browsers.set({ list: [] }); window.__live.set(e => { const { qa_s, ...rest } = e.sessions; return { sessions: rest }; }); window.__intercoms.set({ list: [] }); window.__game.set({ talkingWith: null }); });
 await pg.keyboard.press('Meta+b'); await wait(300);
 check(await pg.locator('[data-testid=plain-bar].selecting').count() === 1, '⌘B enters the bar');
 await pg.keyboard.press('Escape'); await wait(200);

@@ -161,6 +161,8 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.showInFinderHint': { es: 'Enseñar el archivo en el Finder (para compartirlo)', en: 'Show the file in Finder (to share it)' },
   'windows.removePageHint': { es: 'Quitarla de la lista (el archivo se queda; vuelve si la enlaza otra vez)', en: 'Remove it from the list (the file stays; it comes back if linked again)' },
   'windows.validate': { es: 'Validar', en: 'Validate' },
+  'windows.openConversation': { es: '💬 abrir conversación', en: '💬 open conversation' },
+  'windows.openConversationHint': { es: 'La conversación que hizo o enlazó esta página: la abierta, o la última para retomarla con su historial', en: 'The conversation that made or linked this page: the open one, or the last one to resume with its history' },
   'windows.validatePageHint': { es: 'Sin notas: dile a la conversación que la página está bien y que siga', en: 'No notes: tell the conversation the page is fine and to carry on' },
   'windows.pageValidated': { es: 'He revisado la página {path}: está bien, sin notas. Sigue.', en: 'I reviewed the page {path}: it is fine, no notes. Carry on.' },
   'windows.actions': { es: 'Acciones', en: 'Actions' },

@@ -16,8 +16,7 @@ import { directionMark, scheduledSender } from '../scheduledSender';
 import { byPlace, describeWhen, describeWhenShort, localInput, ofConversationView, ofPlace, scheduledDirection, type ScheduledMessage } from '@shared/scheduled';
 import type { PRBoard } from '@shared/board';
 import { worktreePRs, worktreeTask, pRTask, sessionTask } from '@shared/tasks';
-import { openReviewConversation } from '../reviewConversation';
-import { reviewOfIntercom, type ReviewConversation } from '@shared/reviews';
+import { reviewOfIntercom } from '@shared/reviews';
 import { openPreflight, PRSize } from '../Preflight';
 import { outsized } from '@shared/deploy';
 import { jiraBoard, myPRs } from '../tasks';
@@ -82,7 +81,7 @@ export function FlagButton({ c, flags }: { c?: Flaggable; flags: Set<string> }) 
 }
 
 // a Review room conversation's PR (shared/reviews.ts): its link, «Compare» and, once drafted, «📝 review page», the same
-// pages as its card's (Review.tsx); with no conversation open, its copy's, and «💬 open conversation»
+// pages as its card's (Review.tsx); with no conversation open, its copy's
 export function ReviewPR({ roomId, s, copy }: { roomId: string; s?: SessionSummary; copy?: { path: string } }) {
   const reviews = live.use(e => e.reviews.reviews);
   const of = useMemo(() => reviewOfIntercom(reviews, roomId, s, copy), [reviews, roomId, s?.roomId, s?.cwd, s?.worktree, copy?.path]);
@@ -94,7 +93,6 @@ export function ReviewPR({ roomId, s, copy }: { roomId: string; s?: SessionSumma
     <button className="console-x" title={`${t('reviews.intercomPRHint')}\n${pr.title}`} onClick={() => { SFX.click(); openLink(pr.url); }} onContextMenu={linkMenu(pr.url)}>⑂ {pr.repo}#{pr.number} {pr.title.length > 60 ? pr.title.slice(0, 59) + '…' : pr.title}</button>
     <button className="console-x" title={t('reviews.compareHint')} onClick={compare}>{t('reviews.compare')}</button>
     {draft && <button className="console-x review-draft" title={t('reviews.page.openHint')} onClick={() => { SFX.click(); openLocalPage(Promise.resolve(draft)); }}>{t('reviews.page.open')}</button>}
-    {!s && (of.review.started || pr.ai?.conversation) && <button className="console-x review-conversation" title={t('reviews.conversationHint')} onClick={() => openReviewConversation(client.action<ReviewConversation>('review.conversation', { url: pr.url }))}>{t('reviews.conversation')}</button>}
   </span>;
 }
 

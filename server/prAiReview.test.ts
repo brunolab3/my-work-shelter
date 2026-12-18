@@ -225,12 +225,11 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     history.last = { claudeId: 'c-9', title: 'Nine', modified: 2, cwd: '/r/web-9' };
     expect(await reviews.conversation({ url: 'https://github.com/acme/web/pull/9', folder: '/r/web-9' })).toEqual({ folder: '/r/web-9', resume: history.last });
     expect(await reviews.conversation({})).toEqual({});
-    // its review page's header button
+    // by its review page (the page window's button, server/pageConversation.ts)
     closed.delete('s1');
     await reviews.saveDraft(folder, { event: 'COMMENT', body: 'Ok', comments: [] }, true);
     const page = reviews.pageOf(pr.url)!;
-    expect(readFileSync(page, 'utf8')).toContain('data-act="open"');
-    expect(await reviews.act(page, 'open', undefined, undefined)).toEqual({ open: { folder, sessionId: 's1' } });
+    expect(await reviews.conversation({ file: page })).toEqual({ folder, sessionId: 's1' });
   });
 
   it('only the first notes carry the drafting brief: after a new pass, the Overseer\'s notes go as they are', async () => {
@@ -287,8 +286,8 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(reviews.ofPR(pr.url)).toBeUndefined();   // no AI review on its card, only its page
     const html = readFileSync(page, 'utf8');
     expect(html).toContain('const b = 3;');
-    expect(html).toContain('data-act="open"');   // «💬 open conversation» in its header
-    expect(await reviews.act(page, 'open', undefined, undefined)).toEqual({ open: { folder, resume: { claudeId: 'c-plain', title: 'Plain', modified: 1, cwd: folder } } });
+    expect(html).not.toContain('data-act="open"');   // «💬 open conversation» is the page window's (Browsers.tsx)
+    expect(await reviews.conversation({ file: page })).toEqual({ folder, resume: { claudeId: 'c-plain', title: 'Plain', modified: 1, cwd: folder } });
     // nothing posts but its list, after the OK
     expect(reviews.pendingDraft(folder)).toBe(true);
     expect(await reviews.postDraft(folder, async () => false)).toBe(t('server.reviewPostDenied'));

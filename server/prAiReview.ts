@@ -360,17 +360,15 @@ export class PRAiReviews {
     const p = this.ctx.prs?.().find(x => x.url === e.pr.url);
     const series = p ? reviewSeries(p, this.ctx.prs!()) : { waitsFor: [], blocks: [] };
     const tmp = e.draftFile + '.tmp';
-    writeFileSync(tmp, reviewPageHtml({ pr: e.pr, branch: e.branch, base: e.base, state: e.state, draft: e.draft, series, conversation: this.talked(e) }), { mode: 0o600 });
+    writeFileSync(tmp, reviewPageHtml({ pr: e.pr, branch: e.branch, base: e.base, state: e.state, draft: e.draft, series }), { mode: 0o600 });
     renameSync(tmp, e.draftFile);
   }
 
   /** The review page's buttons (web/src/ui/Browsers.tsx): switch a comment, answer a question, send the answers, ask
-   *  for the post or open its conversation. What has to reach the reviewer comes back as a message for the client to
-   *  send to its conversation; the conversation to open, for the client to open */
-  async act(file: unknown, type: unknown, id: unknown, value: unknown): Promise<{ send?: { sessionId: string; text: string }; open?: ReviewConversation }> {
+   *  for the post. What has to reach the reviewer comes back as a message for the client to send to its conversation */
+  async act(file: unknown, type: unknown, id: unknown, value: unknown): Promise<{ send?: { sessionId: string; text: string } }> {
     const e = this.ofPage(file);
     if (!e?.draft) throw new Error(t('reviews.page.gone'));
-    if (type === 'open') return { open: await this.conversation({ file }) };
     const to = () => { const id = e.sessionId ?? this.conversationsIn(e).find(s => s.state !== 'closed')?.id; if (!id) throw new Error(t('reviews.page.noConversation')); return id; };
     if (type === 'toggle' && !e.draft.posted) e.draft = setCommentPost(e.draft, String(id), value === true);
     else if (type === 'answer') e.draft = answerQuestion(e.draft, String(id), String(value ?? ''));

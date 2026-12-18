@@ -46,6 +46,7 @@ import { WorktreeCleanup } from './worktreeCleanup.ts';
 import { ReviewRoom, REVIEW_ROOM, reviewLook } from './reviewRoom.ts';
 import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
 import { PRAiReviews, PR_REVIEWER_MODEL, PR_REVIEWER_EFFORT } from './prAiReview.ts';
+import { pageConversation } from './pageConversation.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
 import type { ReviewBoard } from '../shared/reviews.ts';
 import { Scheduled, deliveryTo, summary } from './scheduled.ts';
@@ -1024,6 +1025,11 @@ sessions.on('session', (s: SessionSummary) => {
 });
 setTimeout(() => { compareReviewer.resume().catch(() => {}); }, 3_000).unref();
 setInterval(() => { compareReviewer.prune().catch(() => {}); }, 10 * 60_000).unref();
+// a review's conversation, by its PR or one of its pages; a review with no AI review by its folder (prAiReview.ts)
+const reviewConversation = (o: { url?: unknown; file?: unknown }) => {
+  const folder = typeof o.url === 'string' ? reviewRoom.reviews().find(r => r.prs.some(p => p.url === o.url))?.folder : undefined;
+  return prAiReviews.conversation({ ...o, folder });
+};
 // the AI review of others' PRs, in each PR's review: its copy and its conversation (prAiReview.ts)
 const firstLineOf = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 200);
 const closed = async (id?: string) => {
@@ -1445,11 +1451,15 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       if (!p) throw new Error(t('reviews.notFound', { key: String(d.url ?? '—') }));
       return prAiReviews.start(p);
     }
-    // «💬 open conversation» on a review's board row or its compare page (prAiReview.ts): open, to resume, or none
-    case 'review.conversation': {
-      const folder = typeof d.url === 'string' ? reviewRoom.reviews().find(r => r.prs.some(p => p.url === d.url))?.folder : undefined;
-      return prAiReviews.conversation({ url: d.url, file: d.path, folder });
-    }
+    // «💬 open conversation» on a review's board row (prAiReview.ts): open, to resume, or none
+    case 'review.conversation': return reviewConversation({ url: d.url, file: d.path });
+    // …and in a page window's bar: the conversation that made a local page (pageConversation.ts)
+    case 'page.conversation': return pageConversation(String(d.path ?? ''), {
+      review: reviewConversation,
+      sessions: () => sessions.list(),
+      history: folder => sessions.history(path.resolve(folder)),
+      dwellerOf: folder => { const r = pathRoom(path.resolve(folder)); return r ? store.state.dwellers.find(h => h.roomId === r)?.id : undefined; },
+    });
     // the review page's buttons (server/reviewPage.ts): a comment switched, an answer, the answers or the post asked for
     case 'reviews.page.act': return prAiReviews.act(d.path, d.type, d.id, d.value);
     case 'workLog.read': return workLog.read(workLogSources);

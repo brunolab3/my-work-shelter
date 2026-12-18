@@ -11,10 +11,13 @@
 //   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳;
 // - its conversation's intercom shows the PR and «Compare», and «📝 review page» (opening the draft's page) only once
 //   its review has a page (`page`, AI or plain), and with no conversation open there the same buttons, from its copy's
-//   folder;
+//   folder, and no «💬 open conversation» (the page window's);
 // - «💬 open conversation» on the board row opens the review's open conversation, resumes a closed one in a tab, and
 //   does nothing when it has none;
-// - a plain review's page (no AI review): «📝 review page» on its board row and «📝 Review page of …» in ⌘K open it.
+// - a plain review's page (no AI review): «📝 review page» on its board row and «📝 Review page of …» in ⌘K open it;
+// - a page window's bar has «💬 open conversation» (page.conversation, server/pageConversation.ts): a compare page
+//   opened from an open conversation goes to it; one opened alone resumes the conversation that made it (compare
+//   history) in its room dweller's intercom; a page no conversation made shows none.
 // Needs the built client (npx vite build). Usage: node scripts/qa-review-room.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3795)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -158,7 +161,7 @@ try {
     window.__game.set({ talkingWith: holo.id });
   }, [board(true), { ...(await holo()), draft: DRAFT }]);
   check(await until(async () => !(await pg.$('.console-tab .session'))
-    && (await intercom()).length === 4 && (await intercom()).some(x => /📝/.test(x ?? '')) && (await intercom()).some(x => /💬/.test(x ?? ''))), `no conversation open: the PR, «Compare» and «📝 review page» still show, and «💬 open conversation» (${JSON.stringify(await intercom())})`);
+    && (await intercom()).length === 3 && (await intercom()).some(x => /📝/.test(x ?? '')) && !(await intercom()).some(x => /💬/.test(x ?? ''))), `no conversation open: the PR, «Compare» and «📝 review page» still show, and no «💬 open conversation» (${JSON.stringify(await intercom())})`);
   await pg.evaluate(bd => window.__live.set({ reviews: { ...bd, reviews: bd.reviews.map(r => ({ ...r, started: false, folder: undefined })) } }), board(true));
   check(await until(async () => (await intercom()).length === 0), `with no review for the copy, nothing (${JSON.stringify(await intercom())})`);
 
@@ -199,6 +202,39 @@ try {
   local.length = 0;
   await pg.$$eval('.row-search', f => f.find(x => /📝.*acme\/web#12/.test(x.querySelector('.txt')?.textContent ?? ''))?.click());
   check(await until(async () => local.includes(DRAFT)), `⌘K opens its page (link.local ${JSON.stringify(local)})`);
+  await pg.keyboard.press('Escape');
+
+  // ---- a page window's «💬 open conversation»: a compare page the web room's conversation made (compare history)
+  const COMPARE = path.join(DATA, 'compares', 'qa-web.html');
+  mkdirSync(path.dirname(COMPARE), { recursive: true });
+  writeFileSync(COMPARE, '<html><body>QA compare</body></html>');
+  writeFileSync(path.join(DATA, 'compares', 'history.jsonl'), JSON.stringify({ claudeId: 'qa_cmp', ts: Date.now(), file: COMPARE, branch: 'main', head: 'b'.repeat(40), worktree: repo }) + '\n');
+  const [webRoomId, webDweller] = await pg.evaluate(r => { const s = window.__live.get().state; const room = s.rooms.find(x => x.path === r); return [room?.id, s.dwellers.find(h => h.roomId === room?.id)?.id]; }, repo);
+  const pageButton = () => pg.$('.window-browser .page-conversation');
+  const openAs = async (file, session) => {
+    await pg.evaluate(() => { window.__browsers.browsers.set({ list: [] }); window.__intercoms.set({ list: [] }); window.__game.set({ talkingWith: null, panel: null, panelData: null }); });
+    await pg.evaluate(([file, session]) => window.__browsers.openPage('about:blank', 'QA compare', session, file), [file, session]);
+  };
+  const tabsOf = () => pg.evaluate(() => window.__intercoms.get().list.flatMap(w => w.tabs.map(x => ({ who: w.dwellerId, ...x.view }))));
+  // from an open conversation (openPage's session): the button opens it
+  await pg.evaluate(([cwd, h, roomId]) => { const now = Date.now(); window.__live.set(e => ({ sessions: { ...e.sessions, qa_p: { id: 'qa_p', claudeId: 'qa_pc', dwellerId: h, roomId, cwd, state: 'idle', activity: null, unread: false, title: 'Web work', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now } } })); }, [repo, webDweller, webRoomId]);
+  await openAs(COMPARE, 'qa_p');
+  check(await until(async () => !!(await pageButton())), 'a page opened from a conversation has «💬 open conversation» in its window bar');
+  await pg.$eval('.window-browser .page-conversation', x => x.click());
+  check(await until(async () => (await tabsOf()).some(x => x.type === 'session' && x.sessionId === 'qa_p')), `it opens that conversation in the intercom (${JSON.stringify(await tabsOf())})`);
+  // opened alone: the server finds the conversation that made it, closed, to resume in the web room dweller's intercom
+  await pg.evaluate(() => window.__live.set(e => { const { qa_p, ...rest } = e.sessions; return { sessions: rest }; }));
+  await openAs(COMPARE, undefined);
+  check(await until(async () => !!(await pageButton())), 'a compare page opened alone has it too (by the compare history)');
+  await pg.$eval('.window-browser .page-conversation', x => x.click());
+  check(await until(async () => (await tabsOf()).some(x => x.who === webDweller && x.resume?.claudeId === 'qa_cmp')), `it resumes the one that made it in its room dweller's intercom (${JSON.stringify(await tabsOf())})`);
+  // a page no conversation made: none
+  const OTHER = path.join(DATA, 'compares', 'qa-other.html');
+  writeFileSync(OTHER, '<html><body>QA other</body></html>');
+  await openAs(OTHER, undefined);
+  await sleep(1500);
+  check(!(await pageButton()), 'a page no conversation made or linked has none');
+  await pg.evaluate(() => window.__browsers.browsers.set({ list: [] }));
 
   check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } catch (e) {

@@ -16,7 +16,7 @@ import { intercoms } from './ui/intercom/state';
 import { Panels } from './ui/Panels';
 import { Terminals } from './ui/Terminals';
 import { Bar } from './ui/Bar';
-import { Browsers, browsers, openBrowser } from './ui/Browsers';
+import { Browsers, browsers, openBrowser, openPage } from './ui/Browsers';
 import { GitClient } from './ui/git/GitClient';
 import { windowGit, openGit } from './ui/git/window';
 import { Explorer } from './ui/files/Explorer';
@@ -49,7 +49,7 @@ const ready = sources.then(() => { shelter = new Shelter(motor); (window as any)
 (window as any).__ready = () => ready;
 createRoot(document.getElementById('ui')!).render(<><Hud /><Dialog /><Panels /><Terminals /><Browsers /><GitClient /><Explorer /><div className="column-left"><Deck /><Bar /></div><Notices /><Search /><FindBar /><PreflightPopover /><RoomsLoading /><Loading /></>);
 client.connect();
-Object.assign(window as any, { __game: juego, __client: client, __live: live, __intercoms: intercoms, __browsers: { browsers, openBrowser }, __git: { windowGit, openGit }, __files: { filesWindow, openFiles }, __board: jiraBoard }); // para QA y depuración
+Object.assign(window as any, { __game: juego, __client: client, __live: live, __intercoms: intercoms, __browsers: { browsers, openBrowser, openPage }, __git: { windowGit, openGit }, __files: { filesWindow, openFiles }, __board: jiraBoard }); // para QA y depuración
 motor.start();
 // fuera de primer plano el motor deja de pintar y la interfaz deja de animarse
 watchFirstMap(active => motor.onChangeFirstMap(active));

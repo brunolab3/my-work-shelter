@@ -1,5 +1,5 @@
-// «💬 open conversation» of a review (its review page, its compare page, the Review board's row): the server says which
-// one (review.conversation, server/prAiReview.ts) and the intercom opens it, open or to resume with its history
+// «💬 open conversation» of a review (the Review board's row) or a page (its window's bar, Browsers.tsx): the server says
+// which one (review.conversation, page.conversation) and the intercom opens it, open or to resume with its history
 import type { ReviewConversation } from '@shared/reviews';
 import type { HistoryElement } from '@shared/protocol';
 import { t } from '@shared/language';
@@ -10,9 +10,9 @@ import { idCopy } from './copies';
 import { openConversation, resumeConversation } from './intercom/state';
 import { openReviewConversationWith } from './reviewCard';
 
-const holder = (folder: string) => {
+const holder = (folder: string, dwellerId?: string) => {
   const j = juego.get();
-  return j.copies.find(c => c.id === idCopy(folder))?.id ?? j.dwellers.find(h => h.room === 'review')?.id;
+  return j.copies.find(c => c.id === idCopy(folder))?.id ?? j.dwellers.find(h => h.id === dwellerId)?.id ?? j.dwellers.find(h => h.room === 'review')?.id;
 };
 
 const leavePanel = () => { if (juego.get().panel) juego.set({ panel: null, panelData: null }); };
