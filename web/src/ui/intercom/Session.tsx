@@ -15,9 +15,10 @@ import { useMenu as useMenuBase, Options } from '../device';
 import { CMD } from '../windows';
 import { Usage, tokensShort } from '../usage';
 import { type ScheduledMessage } from '@shared/scheduled';
-import { chooseFiles, uploading, listsPaths, AttachmentsTray, SentAttachments, useDictation, InputButtons, DictationStrip, attachShortcut } from '../inputLine';
+import { chooseFiles, uploading, listsPaths, AttachmentsTray, SentAttachments, useDictation, InputButtons, DictationStrip, attachShortcut, usePaste, uploadFiles, type AttachmentLocal } from '../inputLine';
 import { type TabCom } from '../intercomSync';
 import { setTab, changeAttachments, attach, removeAttachment } from './state';
+import { answerWithFiles } from '@shared/pastedText';
 import { useEscDouble, useDrop, laterDone, ModePicker, ComposerHelp } from './composer';
 
 // ---------------------------------------------------------------- conversación viva
@@ -171,6 +172,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
   const dictation = useDictation({ area, text, setText, onSend: send });
   const esc = useEscDouble();
   const [onTop, drop] = useDrop(f => attach(h.id, p.id, f));
+  const paste = usePaste(area, setText, (f, x) => attach(h.id, p.id, f, x));
   const lineState = s.state === 'starting' ? t('windows.gettingReady') : s.activity ? s.activity.text : workingLive && s.background ? t('windows.waitingNInBackground', { n: s.background }) : workingLive ? t('windows.thinking') : '';
   const helpers = s.helpers.filter(a => a.state === 'working').length;
   return (
@@ -209,10 +211,11 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
           <span className="prompt-sim">&gt;</span>
           <textarea ref={area} value={text} rows={2} readOnly={dictation.active} placeholder={workingLive ? t('windows.addSomethingWhileItWorks') : t('windows.replyDictateWithDOr')}
             onChange={e => { setText(e.target.value); setSelCmd(0); }}
-            onPaste={e => { if (e.clipboardData?.files.length) { e.preventDefault(); attach(h.id, p.id, e.clipboardData.files); } }}
+            onPaste={paste.onPaste}
             onKeyDown={e => {
               physicsKey(e.nativeEvent);
               if (dictation.key(e)) return;
+              if (paste.key(e)) return;
               if (attachShortcut(e)) { e.preventDefault(); chooseFiles(f => attach(h.id, p.id, f)); return; }
               if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setSelCmd(k => (k + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length); return; }
               if (suggestions.length && e.key === 'Tab') { e.preventDefault(); setText('/' + suggestions[selCmd].name + ' '); return; }
@@ -227,7 +230,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
           <InputButtons attach={() => chooseFiles(f => attach(h.id, p.id, f))} dictation={dictation} />
         </div>
       )}
-      {!s.pending && <AttachmentsTray list={p.attachments} remove={removeAttachment(h.id, p.id)} />}
+      {!s.pending && <AttachmentsTray list={p.attachments} remove={removeAttachment(h.id, p.id)} insert={a => { removeAttachment(h.id, p.id)(a.id); paste.insert(a.text!); }} />}
       {!s.pending && <DictationStrip dictation={dictation} />}
       <ComposerHelp send={t('windows.send')} shortcuts={t('windows.shortcutsHint', { cmd: CMD }) + '\n' + t('windows.mode.shortcut')} sendLater={sendLater} armed={esc.armed && t('windows.againDeleteWhatYouWrote')} afterTurn />
     </div>
@@ -258,6 +261,12 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
   // lo que se está escribiendo (el porqué de un no, otra respuesta) se guarda en la pestaña: minimizar no lo pierde
   const [reason, setReason0] = useState<string | null>(tab.reason?.request === p.id ? tab.reason.text : null);
   const setReason = (t: string | null) => { setReason0(t); setTab(hid, tab.id, { reason: t === null ? undefined : { request: p.id, text: t } }); };
+  // a long paste (or a file) in the answer goes as a file: the answer carries its path (answerWithFiles)
+  const [files, setFiles] = useState<AttachmentLocal[]>([]);
+  useEffect(() => { if (reason === null) setFiles([]); }, [reason === null]);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const paste = usePaste(box, f => setReason(f(reason ?? '')), (f, x) => uploadFiles(f, a => setFiles(l => [...l, a]), (id, c) => setFiles(l => l.map(a => (a.id === id ? { ...a, ...c } : a))), x));
+  const withFiles = (text: string) => uploading(files) ? null : answerWithFiles(text, listsPaths(files));
   const [responses, setResponses] = useState<Record<string, string>>({});
   const [qi, setPq] = useState(0);
   const respond = (decision: 'si' | 'always' | 'no', message?: string, answer?: Record<string, string>) => { client.send({ t: 'answer', sessionId: s.id, requestId: p.id, decision, message, responses: answer }); SFX.click(); };
@@ -305,14 +314,22 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
       {reason === null ? <Options items={items} i={i} setI={setI} onChoose={k => items[k]?.f()} /> : (
         <div className="line-entry active">
           <span className="prompt-sim">&gt;</span>
-          <textarea autoFocus rows={2} value={reason} placeholder={p.type === 'question' ? t('windows.yourAnswer') : t('windows.tellItWhyOrEnter')} onChange={e => setReason(e.target.value)}
+          <textarea ref={box} autoFocus rows={2} value={reason} placeholder={p.type === 'question' ? t('windows.yourAnswer') : t('windows.tellItWhyOrEnter')} onChange={e => setReason(e.target.value)}
+            onPaste={paste.onPaste}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (p.type === 'question' && question) { const r = { ...responses, [question.question]: reason }; if (qi + 1 < (p.questions?.length ?? 0)) { setResponses(r); setPq(qi + 1); setReason(null); } else respond('si', undefined, r); } else respond('no', reason); }
-              if (e.key === 'Escape') { e.preventDefault(); setReason(null); }
               e.stopPropagation();
+              if (paste.key(e)) return;
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                const answer = withFiles(reason);
+                if (answer === null) { SFX.notAllowed(); return; }
+                if (p.type === 'question' && question) { const r = { ...responses, [question.question]: answer }; if (qi + 1 < (p.questions?.length ?? 0)) { setResponses(r); setPq(qi + 1); setReason(null); } else respond('si', undefined, r); } else respond('no', answer);
+              }
+              if (e.key === 'Escape') { e.preventDefault(); setReason(null); }
             }} />
         </div>
       )}
+      {reason !== null && <AttachmentsTray list={files} remove={id => setFiles(l => l.filter(a => a.id !== id))} insert={a => { setFiles(l => l.filter(x => x.id !== a.id)); paste.insert(a.text!); }} />}
     </div>
   );
 }

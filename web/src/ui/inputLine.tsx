@@ -12,21 +12,24 @@ import { client, live, addNotice } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { MAC } from './windows';
 import { t } from '@shared/language';
+import { takeLongPaste, lineCount, firstLine } from '@shared/pastedText';
 
 // ---------------------------------------------------------------- adjuntos
-export interface AttachmentLocal { id: string; name: string; image: boolean; path?: string; view?: string; error?: string }
+/** A pasted snippet (pastedText.ts) also carries its size and first line, and its text while the page lives (for «insert as text») */
+export interface AttachmentLocal { id: string; name: string; image: boolean; path?: string; view?: string; error?: string; snippet?: { lines: number; first: string }; text?: string }
 const views = new Map<string, string>();   // ruta en el refugio → miniatura ya vista (la del archivo subido o la pedida)
 let nAttachment = 0;
 const IS_IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/i;
 
-export function uploadFiles(files: FileList | File[] | null | undefined, add: (a: AttachmentLocal) => void, change: (id: string, c: Partial<AttachmentLocal>) => void) {
+/** text: the files are one pasted snippet with this text */
+export function uploadFiles(files: FileList | File[] | null | undefined, add: (a: AttachmentLocal) => void, change: (id: string, c: Partial<AttachmentLocal>) => void, text?: string) {
   for (const f of Array.from(files ?? [])) {
     const id = 'a' + (++nAttachment);
     const image = f.type.startsWith('image/') || IS_IMAGE.test(f.name);
     // las capturas pegadas llegan como «image.png»: mejor un nombre que diga qué es y cuándo
     const name = /^image\.(png|jpe?g|gif|webp|tiff?)$/i.test(f.name) ? `captura-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.${f.name.split('.').pop()}` : f.name || 'archive';
     const view = image && /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type) ? URL.createObjectURL(f) : undefined;
-    add({ id, name, image, view });
+    add({ id, name, image, view, ...(text !== undefined ? { text, snippet: { lines: lineCount(text), first: firstLine(text) } } : {}) });
     if (f.size > 20 * 1024 * 1024) { change(id, { error: t('windows.over20Mb') }); SFX.notAllowed(); continue; }
     new Promise<string>((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => ko(r.error); r.readAsDataURL(f); })
       .then(data => client.action<string>('upload', { name, data }, 120_000))
@@ -42,19 +45,59 @@ export function chooseFiles(onChoose: (f: FileList) => void) {
   i.click();
 }
 
+// ---------------------------------------------------------------- pasting a long text
+/** Puts `piece` where the caret is in a controlled text box (replacing the selection) and leaves the caret after it */
+export function insertAtCaret(area: React.RefObject<HTMLTextAreaElement | null>, setText: (f: (x: string) => string) => void, piece: string) {
+  const el = area.current;
+  let at = 0;
+  setText(x => { const a = el?.selectionStart ?? x.length, b = el?.selectionEnd ?? x.length; at = a + piece.length; return x.slice(0, a) + piece + x.slice(b); });
+  requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at, at); });
+}
+
+export const plainPasteShortcut = (e: React.KeyboardEvent) => (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey) && (e.shiftKey || e.altKey) && e.code === 'KeyV';
+const PLAIN_PASTE_MS = 1000;
+
+/** A text box's paste: files are attached; a long text, as a snippet (takeLongPaste); ⇧⌘V (the browser's own plain paste)
+ *  and ⌥⌘V (read here) always paste as text. `key` goes in its onKeyDown; `insert` puts a snippet back as text */
+export function usePaste(area: React.RefObject<HTMLTextAreaElement | null>, setText: (f: (x: string) => string) => void, attach: (files: FileList | File[], text?: string) => void) {
+  const plainAt = useRef(0);
+  const insert = (piece: string) => insertAtCaret(area, setText, piece);
+  const onPaste = (e: React.ClipboardEvent) => {
+    const d = e.clipboardData;
+    if (!d) return;
+    if (d.files.length) { e.preventDefault(); attach(d.files); return; }
+    if (Date.now() - plainAt.current < PLAIN_PASTE_MS) { plainAt.current = 0; return; }
+    if (takeLongPaste(d.getData('text/plain'), attach)) e.preventDefault();
+  };
+  const key = (e: React.KeyboardEvent) => {
+    if (!plainPasteShortcut(e)) return false;
+    if (e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      navigator.clipboard.readText().then(x => { if (x) insert(x); }).catch(() => SFX.notAllowed());
+      return true;
+    }
+    plainAt.current = Date.now();   // the paste event that follows is the browser's plain paste
+    return false;
+  };
+  return { onPaste, key, insert };
+}
+
 export const uploading = (l?: AttachmentLocal[]) => !!l?.some(a => !a.path && !a.error);
 export const listsPaths = (l?: AttachmentLocal[]) => (l ?? []).filter(a => a.path).map(a => a.path!);
 
 // los que esperan a salir con el mensaje
-export function AttachmentsTray({ list, remove }: { list?: AttachmentLocal[]; remove: (id: string) => void }) {
+/** insert: a snippet back into the text box as text (only while its text is in memory) */
+export function AttachmentsTray({ list, remove, insert }: { list?: AttachmentLocal[]; remove: (id: string) => void; insert?: (a: AttachmentLocal) => void }) {
   if (!list?.length) return null;
   return (
     <div className="attachments-tray">
       {list.map(a => (
-        <span key={a.id} className={'attachment' + (a.error ? ' failed' : !a.path ? ' uploading' : '')} title={a.error ? `${a.name}: ${a.error}` : a.path ? a.name : `${a.name} · ${t('windows.uploading')}`}>
+        <span key={a.id} className={'attachment' + (a.snippet ? ' snippet' : '') + (a.error ? ' failed' : !a.path ? ' uploading' : '')} title={a.error ? `${a.name}: ${a.error}` : a.path ? a.name : `${a.name} · ${t('windows.uploading')}`}>
           {a.view ? <img src={a.view} alt="" /> : <span className="icon-attachment" aria-hidden>{a.image ? '▣' : '▤'}</span>}
-          <span className="name-attachment">{a.name}</span>
+          <span className="name-attachment">{a.snippet ? a.snippet.first || a.name : a.name}</span>
+          {a.snippet && <span className="lines-attachment">{t('windows.snippetLines', { n: a.snippet.lines })}</span>}
           {a.error ? <span className="state-attachment">⚠</span> : !a.path ? <span className="state-attachment spinning">◐</span> : null}
+          {insert && a.text !== undefined && <button className="insert-attachment" onMouseDown={e => e.preventDefault()} onClick={() => insert(a)} title={t('windows.snippetInsertHint')}>{t('windows.snippetInsert')}</button>}
           <button onMouseDown={e => e.preventDefault()} onClick={() => remove(a.id)} title={t('windows.remove')}>×</button>
         </span>
       ))}

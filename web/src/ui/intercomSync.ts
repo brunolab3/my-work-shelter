@@ -132,7 +132,8 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
 }
 
 // What the page keeps of the intercoms across a reload (saveIntercoms in intercom/state.ts, in localStorage): every tab with a
-// conversation or something in it, with its draft, its uploaded attachments and its conversation
+// conversation or something in it, with its draft, its uploaded attachments (a snippet's text stays in memory: it can be
+// megabytes) and its conversation
 export type SavedTab = Pick<TabCom, 'view' | 'draft' | 'attachments' | 'memory'>;
 export interface SavedWindow { dwellerId: string; maximized: boolean; known: string[]; active: number; tabs: SavedTab[] }
 export function savedIntercoms(list: WindowCom[]): SavedWindow[] {
@@ -142,7 +143,7 @@ export function savedIntercoms(list: WindowCom[]): SavedWindow[] {
     const tabs = v.tabs.filter(p => !unused(p));
     if (!tabs.length) continue;
     out.push({ dwellerId: v.dwellerId, maximized: v.maximized, known: v.known.slice(-60), active: Math.max(0, tabs.findIndex(p => p.id === v.active)),
-      tabs: tabs.map(p => ({ view: p.view, draft: p.draft || undefined, memory: p.memory, attachments: readyAttachments(p.attachments).map(a => ({ ...a, view: a.view?.startsWith('blob:') ? undefined : a.view })) })) });
+      tabs: tabs.map(p => ({ view: p.view, draft: p.draft || undefined, memory: p.memory, attachments: readyAttachments(p.attachments).map(a => ({ ...a, view: a.view?.startsWith('blob:') ? undefined : a.view, text: undefined })) })) });
   }
   return out;
 }

@@ -108,6 +108,10 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.couldNotUpload': { es: 'no se ha podido subir', en: 'could not upload' },
   'windows.uploading': { es: 'subiendo…', en: 'uploading…' },
   'windows.remove': { es: 'Quitar', en: 'Remove' },
+  'windows.snippetLines': { es: '{n} líneas', en: '{n} lines' },
+  'windows.snippetInsert': { es: 'insertar como texto', en: 'insert as text' },
+  'windows.snippetInsertHint': { es: 'Quitar el adjunto y poner su texto en la caja, donde está el cursor', en: 'Remove the attachment and put its text in the box, at the caret' },
+  'windows.snippetAnswer': { es: 'Mira el archivo adjunto: {path}', en: 'See the attached file: {path}' },
   'windows.dictationFailed': { es: 'El dictado ha fallado.', en: 'Dictation failed.' },
   'windows.noMicrophonePermissionGrantIt': { es: 'No tengo permiso para el micrófono: dáselo a work-shelter en Ajustes del Sistema → Privacidad y seguridad → Micrófono.', en: 'No microphone permission: grant it to work-shelter in System Settings → Privacy & Security → Microphone.' },
   'windows.cannotOpenTheMicrophoneError': { es: 'No puedo abrir el micrófono: {error}', en: 'Cannot open the microphone: {error}' },
@@ -439,8 +443,8 @@ export const WINDOWS: Record<string, LocalizedText> = {
   // the composer's bottom line (ComposerHelp in intercom/composer.tsx): its ⌨ shows every shortcut as a tooltip
   'windows.shortcuts': { es: 'atajos', en: 'shortcuts' },
   // One shortcut per « · » or line; [keys] are shown as keys (ComposerHelp in intercom/composer.tsx)
-  'windows.shortcutsHint': { es: '[Enter] enviar · [⌥ Enter] en la última ventana de 5 h\n[{cmd}D] dictar · [{cmd}U] adjuntar · [Ctrl C] parar\n[Esc] volver al refugio (sigue trabajando; dos veces borra lo escrito)\n[{cmd}T] otro trabajo · [{cmd}↑↓] ampliar/minimizar', en: '[Enter] send · [⌥ Enter] in the day\'s last 5h window\n[{cmd}D] dictate · [{cmd}U] attach · [Ctrl C] stop\n[Esc] back to the shelter (keeps working; twice deletes what you wrote)\n[{cmd}T] another job · [{cmd}↑↓] expand/minimize' },
-  'windows.shortcutsNewHint': { es: '[Enter] empezar · [⌥ Enter] en la última ventana de 5 h · [⇧ Enter] salto de línea\n[{cmd}D] dictar · [{cmd}U] adjuntar\n[Tab] opciones · [←→] elegir · [Esc] volver (dos veces borra lo escrito)', en: '[Enter] start · [⌥ Enter] in the day\'s last 5h window · [⇧ Enter] new line\n[{cmd}D] dictate · [{cmd}U] attach\n[Tab] options · [←→] select · [Esc] back (twice deletes what you wrote)' },
+  'windows.shortcutsHint': { es: '[Enter] enviar · [⌥ Enter] en la última ventana de 5 h\n[{cmd}D] dictar · [{cmd}U] adjuntar · [⌥{cmd}V] pegar como texto (un texto largo se adjunta) · [Ctrl C] parar\n[Esc] volver al refugio (sigue trabajando; dos veces borra lo escrito)\n[{cmd}T] otro trabajo · [{cmd}↑↓] ampliar/minimizar', en: '[Enter] send · [⌥ Enter] in the day\'s last 5h window\n[{cmd}D] dictate · [{cmd}U] attach · [⌥{cmd}V] paste as text (a long text is attached) · [Ctrl C] stop\n[Esc] back to the shelter (keeps working; twice deletes what you wrote)\n[{cmd}T] another job · [{cmd}↑↓] expand/minimize' },
+  'windows.shortcutsNewHint': { es: '[Enter] empezar · [⌥ Enter] en la última ventana de 5 h · [⇧ Enter] salto de línea\n[{cmd}D] dictar · [{cmd}U] adjuntar · [⌥{cmd}V] pegar como texto (un texto largo se adjunta)\n[Tab] opciones · [←→] elegir · [Esc] volver (dos veces borra lo escrito)', en: '[Enter] start · [⌥ Enter] in the day\'s last 5h window · [⇧ Enter] new line\n[{cmd}D] dictate · [{cmd}U] attach · [⌥{cmd}V] paste as text (a long text is attached)\n[Tab] options · [←→] select · [Esc] back (twice deletes what you wrote)' },
   'windows.sideQuestionWithoutInterruptingThe': { es: 'Pregunta lateral sin interrumpir el trabajo', en: 'Side question without interrupting the work' },
   'windows.question': { es: 'pregunta', en: 'question' },
   'windows.stopWhatItIsDoing': { es: 'Parar lo que está haciendo', en: 'Stop what it is doing' },

@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process';
 import type { Attachment } from '../shared/protocol.ts';
 import { t } from '../shared/language.ts';
 import { TEXTS } from '../shared/texts.ts';
+import { isLongPaste, snippetName, answerWithFiles } from '../shared/pastedText.ts';
 
 const MAX_FILE = 20 * 1024 * 1024;
 const MAX_SIDE = 2000;                    // lado mayor de una imagen que va a Claude
@@ -37,6 +38,12 @@ export class Attachments {
     const target = path.join(dir, Date.now().toString(36) + '-' + clean);
     writeFileSync(target, data, { mode: 0o600 });
     return target;
+  }
+
+  /** A typed answer (the review page's) that is a long paste goes as a snippet file: the answer is a line with its path */
+  answer(text: string, now = new Date()) {
+    if (!isLongPaste(text)) return text;
+    return answerWithFiles('', [this.save(snippetName(text, now), Buffer.from(text).toString('base64'))]);
   }
 
   // solo se mandan los que están en la carpeta de adjuntos (el cliente no elige rutas arbitrarias del disco)

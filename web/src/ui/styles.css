@@ -351,6 +351,10 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .attachments-tray .attachment.uploading { opacity: .65; }
 .attachments-tray .attachment.failed { border-color: #ff8a6a; color: #ff9a7a; }
 .attachments-tray .state-attachment { color: var(--amber); }
+.attachments-tray .attachment.snippet { max-width: 36em; }
+.attachments-tray .lines-attachment { color: var(--phosphor-dim); white-space: nowrap; flex-shrink: 0; }
+.attachments-tray .attachment button.insert-attachment { white-space: nowrap; flex-shrink: 0; text-decoration: underline dotted; }
+.attachments-tray .attachment button.insert-attachment:hover { color: var(--phosphor); }
 .attachments-tray.sent { margin: .3em 0 0 2.4em; }
 .attachments-tray.sent .attachment { cursor: zoom-in; }
 .attachments-tray.sent .attachment.with-view { padding: .2em; }

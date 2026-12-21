@@ -61,3 +61,18 @@ describe('adjuntos del intercomunicador', () => {
     } finally { rmSync(tmp, { recursive: true, force: true }); }
   }, 30_000);   // sips con una imagen de 3000×2000: con la máquina cargada pasa de los 5 s por defecto
 });
+
+describe('a long answer typed in the review page', () => {
+  it('goes as a snippet file and the answer is its path', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'shelter-snippet-'));
+    try {
+      const att = new Attachments(dir);
+      expect(att.answer('Yes, merge it')).toBe('Yes, merge it');
+      const log = Array.from({ length: 50 }, (_, i) => `[10:00:${String(i % 60).padStart(2, '0')}] step ${i}`).join('\n');
+      const a = att.answer(log, new Date(2026, 11, 21, 10, 7));
+      const file = a.match(/(\/\S+pasted-1007\.log)$/)?.[1];
+      expect(file).toBeTruthy();
+      expect(readFileSync(file!, 'utf8')).toBe(log);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

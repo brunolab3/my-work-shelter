@@ -87,9 +87,9 @@ export function activate(hid: string, pid: string) {
 export function goView(hid: string, pid: string, view: View) { setTab(hid, pid, { view, draft: undefined, attachments: undefined }); }
 // los adjuntos que esperan en la pestaña (se suben solos: la pestaña puede minimizarse mientras tanto)
 export function changeAttachments(hid: string, pid: string, f: (l: AttachmentLocal[]) => AttachmentLocal[]) { update(hid, v => ({ tabs: v.tabs.map(x => (x.id === pid ? { ...x, attachments: f(x.attachments ?? []) } : x)) })); }
-export function attach(hid: string, pid: string, files: FileList | File[] | null | undefined) {
+export function attach(hid: string, pid: string, files: FileList | File[] | null | undefined, text?: string) {
   if (!files?.length) return;
-  uploadFiles(files, a => changeAttachments(hid, pid, l => [...l, a]), (id, c) => changeAttachments(hid, pid, l => l.map(x => (x.id === id ? { ...x, ...c } : x))));
+  uploadFiles(files, a => changeAttachments(hid, pid, l => [...l, a]), (id, c) => changeAttachments(hid, pid, l => l.map(x => (x.id === id ? { ...x, ...c } : x))), text);
   SFX.tick();
 }
 export const removeAttachment = (hid: string, pid: string) => (id: string) => { changeAttachments(hid, pid, l => l.filter(x => x.id !== id)); SFX.click(); };

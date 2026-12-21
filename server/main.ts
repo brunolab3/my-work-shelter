@@ -1452,8 +1452,9 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       history: folder => sessions.history(path.resolve(folder)),
       dwellerOf: folder => { const r = pathRoom(path.resolve(folder)); return r ? store.state.dwellers.find(h => h.roomId === r)?.id : undefined; },
     });
-    // the review page's buttons (server/reviewPage.ts): a comment switched, an answer, the answers or the post asked for
-    case 'reviews.page.act': return prAiReviews.act(d.path, d.type, d.id, d.value);
+    // the review page's buttons (server/reviewPage.ts): a comment switched, an answer (a long paste, as a snippet file), the
+    // answers or the post asked for
+    case 'reviews.page.act': return prAiReviews.act(d.path, d.type, d.id, d.type === 'answer' ? attachments.answer(String(d.value ?? '')) : d.value);
     case 'workLog.read': return workLog.read(workLogSources);
     case 'workLog.ladder': return workLog.ensureLadder();
     // the Overseer asks for the ladder's verification: one conversation with the dweller of the ladder's room

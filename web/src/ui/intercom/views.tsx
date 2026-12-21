@@ -12,7 +12,7 @@ import { CMD } from '../windows';
 import { branchCaption } from '../copies';
 import { type ScheduledMessage } from '@shared/scheduled';
 import { recentFirst } from '@shared/recent';
-import { chooseFiles, uploading, listsPaths, AttachmentsTray, useDictation, InputButtons, DictationStrip, attachShortcut } from '../inputLine';
+import { chooseFiles, uploading, listsPaths, AttachmentsTray, useDictation, InputButtons, DictationStrip, attachShortcut, usePaste } from '../inputLine';
 import { type View, type TabCom } from '../intercomSync';
 import { update, setTab, attach, removeAttachment, sync, useFlags, ago } from './state';
 import { Entry } from './Session';
@@ -188,7 +188,7 @@ export function Visitors({ h, goBack, resume }: { h: DwellerSummary; goBack: () 
 export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; resume?: HistoryElement; goBack: () => void }) {
   const p0 = prefs();
   const [text, setText0] = useState(p.draft ?? '');
-  const setText = (t: string) => { setText0(t); setTab(h.id, p.id, { draft: t }); };
+  const setText = (t: string | ((x: string) => string)) => setText0(x => { const n = typeof t === 'function' ? t(x) : t; setTab(h.id, p.id, { draft: n }); return n; });
   const [model, setModel] = useState<string>(p0.model ?? '');
   const [effort, setEffort] = useState<string>(p0.effort ?? '');
   // los permisos no se recuerdan: cada conversación nueva empieza en automático (lo demás se elige para esa)
@@ -261,6 +261,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   }), [row, text, model, effort, permissions, worktree, !!workIn, ofProject, p.attachments]);
   const dictation = useDictation({ area, text, setText, onSend: send });
   const [onTop, drop] = useDrop(f => attach(h.id, p.id, f));
+  const paste = usePaste(area, setText, (f, x) => attach(h.id, p.id, f, x));
   return (
     <div className={'screen-console phosphor formulario' + (onTop ? ' dropping' : '')} {...drop}>
       {resume && (
@@ -277,10 +278,11 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
           <textarea ref={area} value={text} rows={3} readOnly={dictation.active} placeholder={resume ? t('windows.optionalAddAnInstructionOr') : t('windows.describeTheJobAsIn')}
             onFocus={() => setRow(0)}
             onChange={e => { setText(e.target.value); }}
-            onPaste={e => { if (e.clipboardData?.files.length) { e.preventDefault(); attach(h.id, p.id, e.clipboardData.files); } }}
+            onPaste={paste.onPaste}
             onKeyDown={e => {
               physicsKey(e.nativeEvent);
               if (dictation.key(e)) return;
+              if (paste.key(e)) return;
               if (attachShortcut(e)) { e.preventDefault(); chooseFiles(f => attach(h.id, p.id, f)); return; }
               if (e.key === 'Enter' && e.altKey) { e.preventDefault(); sendLater(); }
               else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
@@ -289,7 +291,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
             }} />
           <InputButtons attach={() => chooseFiles(f => attach(h.id, p.id, f))} dictation={dictation} />
         </div>
-        <AttachmentsTray list={p.attachments} remove={removeAttachment(h.id, p.id)} />
+        <AttachmentsTray list={p.attachments} remove={removeAttachment(h.id, p.id)} insert={a => { removeAttachment(h.id, p.id)(a.id); paste.insert(a.text!); }} />
         <DictationStrip dictation={dictation} />
       </div>
       <div className="form-options">
