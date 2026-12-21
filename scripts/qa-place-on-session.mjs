@@ -55,7 +55,7 @@ try {
   check(s?.place?.kind === 'task' && s.place.key === 'qa-place' && s.place.worktree === wt('shelter-qa-place--cccc'), 'its place: ' + JSON.stringify(s?.place));
   await c.until(() => c.repos?.qa?.worktrees?.find(w => w.path === wt('shelter-qa-place--cccc'))?.room, 5000);
   const w1 = c.repos.qa.worktrees.find(w => w.path === wt('shelter-qa-place--cccc'));
-  check(w1?.room === 'qa' && w1.author === 'qadweller', 'its worktree is the room\'s (look: its dweller): ' + JSON.stringify({ room: w1?.room, author: w1?.author, busy: w1?.busy }));
+  check(w1?.room === 'qa' && !w1.author, 'its worktree is the room\'s (the client draws its dweller): ' + JSON.stringify({ room: w1?.room, author: w1?.author, busy: w1?.busy }));
   const claudeId = s.claudeId; c.ws.close(); await stop();
   // the room's dweller is deleted while the game is closed
   const e2 = JSON.parse(readFileSync(f, 'utf8'));

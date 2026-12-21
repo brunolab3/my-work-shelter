@@ -17,7 +17,7 @@ import { openPanel, goA, busy, openGitOfRoom } from './Panels';
 import { minimizeIntercom, openConversation, resumeConversation, ago, sessionInView } from './intercom/state';
 import { toClaudeApp, takeASurface } from './surface';
 import { reloadView } from '../ui-core/view';
-import { sessionOwner } from './copies';
+import { sessionPlace, placeOf, interlocutor, roomPlace } from './copies';
 import { openBrowser } from './Browsers';
 import { openGit } from './git/window';
 import { musicShortcut } from './Disco';
@@ -89,7 +89,7 @@ function actions(): Action[] {
     ...(toView ? [{ id: 'app-claude', text: t('panels.continueTitleInTheClaude', { title: toView.title || t('windows.thisConversation') }), hint: t('panels.itClosesHere'), keys: 'claude app escritorio desktop abrir sacar', f: () => toClaudeApp({ sessionId: toView.id }) },
       { id: 'remote-control', text: t('panels.continueTitleOnYourPhone', { title: toView.title || t('windows.thisConversation') }), hint: t('panels.itClosesHere'), keys: 'remote control movil móvil phone telefono teléfono mobile', f: () => takeASurface({ sessions: [toView.id], remote: true }) }] : []),
     { id: 'all-to-phone', text: t('menu.everythingToYourPhone'), hint: t('menu.openConversationsWithRemoteControl'), keys: 'remote control movil móvil phone telefono teléfono mobile superficie todo', f: () => takeASurface({ all: true, remote: true, windowNew: true }) },
-    { id: 'waiting', text: t('panels.goToWhoeverIsWaiting'), key: 'Q', keys: 'pendiente permiso pregunta urgente', f: () => { const h = busy([...j.dwellers, ...j.copies]).find(x => x.state === 'waiting' || x.state === 'error'); if (h) goA(h.room, h.id, true); else SFX.notAllowed(); } },
+    { id: 'waiting', text: t('panels.goToWhoeverIsWaiting'), key: 'Q', keys: 'pendiente permiso pregunta urgente', f: () => { const h = busy([...j.dwellers, ...j.copies]).find(x => x.state === 'waiting' || x.state === 'error'); if (h) goA(h.room, h.place, true); else SFX.notAllowed(); } },
     { id: 'busy', text: t('panels.whoIsBusy'), hint: t('panels.workingWaitingBrokenDown'), key: 'Tab', keys: 'ocupados trabajos estado', f: () => { onShelter(); openPanel('busy'); } },
     { id: 'map', text: t('panels.shelterMap'), hint: t('panels.fastTravelToAnyRoom'), key: 'M', keys: 'mapa viajar salas', f: () => { onShelter(); openPanel('map'); } },
     { id: 'log', text: t('panels.logbookOfAConversation'), hint: t('panels.theFullTranscript'), key: 'R', keys: 'transcripcion historial leer', f: () => { onShelter(); openPanel('log'); } },
@@ -169,12 +169,12 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
   const rows = useMemo<Row[]>(() => {
     const words = normal(q).split(/\s+/).filter(Boolean);
     const searching = words.length > 0;
-    const nameOf = (hid: string) => [...dwellers, ...copies].find(h => h.id === hid);
+    const nameOf = (place: string) => interlocutor(place, { dwellers, copies });
     const out: Row[] = [];
     // conversaciones abiertas: las que te esperan, delante
     const openSessions = Object.values(sessions).filter(s => s.state !== 'closed').sort((a, b) => (STATE_ORDER[a.state] ?? 5) - (STATE_ORDER[b.state] ?? 5) || recentFirst(sessionRecency(a), sessionRecency(b)));
     for (const s of openSessions as SessionSummary[]) {
-      const h = nameOf(sessionOwner(s));
+      const h = nameOf(sessionPlace(s, copies));
       const p = score(words, s.title, `${h?.name ?? ''} ${h?.nameRoom ?? ''} conversacion chat`);
       if (p) out.push({ id: 'sess:' + s.id, section: t('panels.searchOpenConversations'), text: s.title || t('windows.conversation'), hint: `${h?.name ?? '?'} · ${h?.nameRoom ?? ''}`, state: s.state, f: () => openConversation(s.id, true), p: p + 2 });
     }
@@ -183,12 +183,12 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
     let n = 0;
     for (const r of recent ?? []) {
       if (liveIds.has(r.claudeId) || r.inProgress) continue;
-      const h = dwellers.find(x => x.id === r.dwellerId);
+      const place = placeOf(r.roomId, r.cwd, copies), h = nameOf(place);
       const p = score(words, r.title, `${h?.name ?? ''} ${h?.nameRoom ?? ''} ${r.branch ?? ''} conversacion chat reciente`);
       if (!p || (!searching && n >= 6)) continue;
       n++;
       out.push({ id: 'rec:' + r.claudeId, section: t('panels.searchRecentConversations'), text: r.title, hint: `${h?.name ?? ''} · ${h?.nameRoom ?? ''} · ${ago(r.modified)}${r.outside ? ' · ' + t('windows.openOnYourDesktop') : ''}`,
-        f: () => { if (r.outside) { SFX.notAllowed(); addNotice('warning', t('panels.thatConversationIsStillOpen')); return; } onShelter(); resumeConversation(r.dwellerId, r, true); }, p });
+        f: () => { if (r.outside) { SFX.notAllowed(); addNotice('warning', t('panels.thatConversationIsStillOpen')); return; } onShelter(); resumeConversation(place, r, true); }, p });
     }
     // mensajes programados (server/scheduled.ts): cuándo, quién y a dónde; Enter abre la conversación que lo
     // programó si sigue abierta o, si no, lleva con su habitante (cancelarlos o cambiarlos, en su intercomunicador)
@@ -199,7 +199,7 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
       const open = Object.values(sessions).find(y => y.state !== 'closed' && ((x.origin.claudeId && y.claudeId === x.origin.claudeId) || y.id === x.origin.sessionId));
       out.push({ id: 'prog:' + x.id, section: t('panels.scheduledMessages'), text: x.message.replace(/\s+/g, ' ').slice(0, 140),
         hint: t('panels.scheduledFor', { when: describeWhenShort(x.when), dweller: h?.name ?? '?', room: room?.name ?? x.origin.roomId }) + (x.target.type === 'room' ? ' ' + t('panels.scheduledToRoom', { room: x.target.room }) : ''),
-        f: () => { if (open) openConversation(open.id, true); else if (h) { onShelter(); goA(h.room, h.id, true); } }, p: p + 1 });
+        f: () => { if (open) openConversation(open.id, true); else { onShelter(); goA(x.origin.roomId, roomPlace(x.origin.roomId), true); } }, p: p + 1 });
     }
     // acciones: sin escribir, las recurrentes (las que más usas) delante
     const u = uses();
@@ -210,7 +210,7 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
     const typed = words.find(w => /^[a-z][a-z0-9]+-\d+$/.test(w))?.toUpperCase();
     if (typed && taskHasPRs(typed, jiraBoard.get().prs) && !out.some(f => f.id === 'preflight:' + typed)) { const a = preflightAction(typed); out.push({ id: a.id, section: t('windows.actions'), text: a.text, hint: a.hint, f: a.f, p: 4 }); }
     if (searching) {
-      for (const h of dwellers) { const p = score(words, t('windows.talkToName', { name: h.name }), `${h.nickname} ${h.nameRoom} habitante`); if (p) out.push({ id: 'dweller:' + h.id, section: t('panels.dwellers'), text: t('windows.talkToName', { name: h.name }), hint: h.nameRoom, f: () => { onShelter(); goA(h.room, h.id, true); }, p }); }
+      for (const h of dwellers) { const p = score(words, t('windows.talkToName', { name: h.name }), `${h.nickname} ${h.nameRoom} habitante`); if (p) out.push({ id: 'dweller:' + h.id, section: t('panels.dwellers'), text: t('windows.talkToName', { name: h.name }), hint: h.nameRoom, f: () => { onShelter(); goA(h.room, h.place, true); }, p }); }
       for (const s of rooms) { const p = score(words, t('panels.goToRoom', { room: s.name }), `${s.type} sala`); if (p) out.push({ id: 'room:' + s.id, section: t('panels.searchRooms'), text: t('panels.goToRoom', { room: s.name }), hint: s.path ? s.path.replace(/^\/Users\/[^/]+/, '~') : undefined, f: () => { onShelter(); goA(s.id); }, p }); }
     }
     // con algo escrito, por secciones en el orden de la mejor de cada una

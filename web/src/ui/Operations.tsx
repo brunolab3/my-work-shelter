@@ -8,6 +8,7 @@ import { live, client } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
+import { roomPlace } from './copies';
 import { describeWhenShort, describeWhen } from '@shared/scheduled';
 import { scheduledSender, scheduledTarget } from './scheduledSender';
 import { openBrowser, openLink, openNotice, SPOTS } from './Browsers';
@@ -192,7 +193,7 @@ export function PanelLogistics() {
       { text: t('panels.linearMyIssuesByStatus'), f: () => setView('board') },
       { text: t('panels.linearNotices'), f: () => setView('notices') },
     ] : []),
-    ...(commander ? [{ text: t('windows.talkToName', { name: commander.name }) + (withLinear ? t('panels.createMoveOrCommentOn') : ''), f: () => { closePanel(); goA('logistics', commander.id, true); } }] : []),
+    ...(commander ? [{ text: t('windows.talkToName', { name: commander.name }) + (withLinear ? t('panels.createMoveOrCommentOn') : ''), f: () => { closePanel(); goA('logistics', commander.place, true); } }] : []),
   ];
   const [i, setI] = useState(0);
   useKeys(e => {
@@ -227,12 +228,10 @@ export const coordinationRooms = (): any[] => ((live.get().state?.rooms ?? []) a
 export async function planTask(task: TaskJira, roomId?: string): Promise<string | null> {
   const room = coordinationRooms().find(s => !roomId || s.id === roomId);
   if (!room) return t('panels.thereIsNoLogisticsRoom');
-  const h = ((live.get().state?.dwellers ?? []) as any[]).find(x => x.roomId === room.id);
-  if (!h) return t('panels.theRoomHasNo', { room: room.name });
   // con la descripción, si Jira la da (en DEMO no hay)
   const complete = await client.action<TaskJira & { description?: string }>('integration.task', { source: 'jira', key: task.key }).catch(() => task);
-  client.send({ t: 'start', dwellerId: h.id, roomId: room.id, prompt: planPrompt(complete), options: { permissions: 'plan' } });
-  SFX.shortSuccess(); closePanel(); goA(room.id, h.id, true);
+  client.send({ t: 'start', roomId: room.id, prompt: planPrompt(complete), options: { permissions: 'plan' } });
+  SFX.shortSuccess(); closePanel(); goA(room.id, roomPlace(room.id), true);
   return null;
 }
 // las salas que trabajan ya en una tarea: sus conversaciones empiezan por la clave (la planificación y el reparto)

@@ -1,7 +1,8 @@
 // The intercoms from the live sessions (`sync` in intercom/state.ts), as pure logic. Each live conversation has its tab: one
 // that starts by itself (a room message, a scheduled message, a task from `send_to_room`, a restart) opens quietly in
-// its talker's window, which waits in the bar if it had none, and never changes the tab in view of any window: the
-// Overseer may be typing there, and only what he does (a click, ⌘K, talking to a dweller) changes what is in front.
+// its place's window (a room's main copy or a worktree: ui/copies.ts), which waits in the bar if it had none, and never
+// changes the tab in view of any window: the Overseer may be typing there, and only what he does (a click, ⌘K, talking
+// to a dweller) changes what is in front.
 // The one exception follows the Overseer: when the conversation he is looking at moves to a worktree, its tab (with
 // what he had typed) moves to the copy's window, in front there, and the intercom switches to that copy (`handoff`).
 // A conversation that took over from another with a handoff (`handoffFrom`) takes that one's tab, with what was typed.
@@ -14,7 +15,8 @@ import type { AttachmentLocal } from './inputLine';
 export type View = { type: 'menu' } | { type: 'new'; resume?: HistoryElement } | { type: 'history' } | { type: 'visitors' } | { type: 'card' } | { type: 'session'; sessionId: string };
 // memory: the tab's conversation (to resume it with what was typed if it closes without the Overseer closing it)
 export interface TabCom { id: string; view: View; draft?: string; attachments?: AttachmentLocal[]; reason?: { request: string; text: string }; sessionWait?: boolean; memory?: HistoryElement }
-export interface WindowCom { dwellerId: string; tabs: TabCom[]; active: string; maximized: boolean; z: number; known: string[]; confirm?: string[] }
+/** An intercom: the window of a place (`room:<id>` or `wt:<path>`, ui/copies.ts) */
+export interface WindowCom { place: string; tabs: TabCom[]; active: string; maximized: boolean; z: number; known: string[]; confirm?: string[] }
 
 export const readyAttachments = (l?: AttachmentLocal[]) => (l ?? []).filter(a => a.path && !a.error);
 export const withText = (p: TabCom) => !!p.draft?.trim() || readyAttachments(p.attachments).length > 0;
@@ -31,7 +33,7 @@ export interface InView { talking: string | null; active?: string }
  *  so do every unused tab of an intercom he left and that intercom if none remain; `list` itself when nothing goes */
 export function dropLeft(list: WindowCom[], before: InView, now: InView): WindowCom[] {
   if (!before.talking || (before.talking === now.talking && before.active === now.active)) return list;
-  const v = list.find(x => x.dwellerId === before.talking); if (!v) return list;
+  const v = list.find(x => x.place === before.talking); if (!v) return list;
   const sameWindow = before.talking === now.talking;
   const tabs = v.tabs.filter(p => !unused(p) || (sameWindow ? p.id !== before.active || p.id === now.active : false));
   if (tabs.length === v.tabs.length) return list;
@@ -44,7 +46,7 @@ export function dropLeft(list: WindowCom[], before: InView, now: InView): Window
 export interface SyncInput {
   list: WindowCom[];
   sessions: Record<string, SessionSummary>;
-  /** whose window a session's tab belongs to (a dweller or a holographic copy) */
+  /** whose window a session's tab belongs to: its place (a room's main copy or a worktree) */
   owner: (s: SessionSummary) => string;
   /** sessions already sent to close (they don't open a tab again) */
   closing: Set<string>;
@@ -56,31 +58,31 @@ export interface SyncInput {
 /** The intercoms after the sessions changed; `next` is `list` itself when nothing changed */
 export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking, newId, nextZ }: SyncInput): { next: WindowCom[]; handoff: string | null } {
   let changed = false, handoff: string | null = null;
-  const liveByDweller = new Map<string, SessionSummary[]>(), owner = new Map<string, string>();
+  const liveByPlace = new Map<string, SessionSummary[]>(), owner = new Map<string, string>();
   const moved = new Map<string, TabCom>();   // tabs of conversations that move to another window (a copy)
-  for (const s of Object.values(sessions)) if (s.state !== 'closed' && !closing.has(s.id)) { const d = ownerOf(s); if (!d) continue; owner.set(s.id, d); liveByDweller.set(d, [...(liveByDweller.get(d) ?? []), s]); }
+  for (const s of Object.values(sessions)) if (s.state !== 'closed' && !closing.has(s.id)) { const d = ownerOf(s); if (!d) continue; owner.set(s.id, d); liveByPlace.set(d, [...(liveByPlace.get(d) ?? []), s]); }
   const successor = new Map<string, SessionSummary>();
   for (const s of Object.values(sessions)) if (s.handoffFrom && owner.has(s.id)) successor.set(s.handoffFrom, s);
-  for (const v of list) for (const p of v.tabs) if (p.view.type === 'session' && owner.has(p.view.sessionId) && owner.get(p.view.sessionId) !== v.dwellerId) moved.set(p.view.sessionId, p);
+  for (const v of list) for (const p of v.tabs) if (p.view.type === 'session' && owner.has(p.view.sessionId) && owner.get(p.view.sessionId) !== v.place) moved.set(p.view.sessionId, p);
   // the conversation in view in the intercom in front, if it moves: it is followed to its new window
-  const front = list.find(v => v.dwellerId === talking), inView = front?.tabs.find(p => p.id === front.active);
+  const front = list.find(v => v.place === talking), inView = front?.tabs.find(p => p.id === front.active);
   const followed = inView?.view.type === 'session' && moved.has(inView.view.sessionId) ? inView.view.sessionId : undefined;
   let next = list.map(v => {
     let touched = false;
     let tabs = v.tabs.flatMap((p): TabCom[] => {
       if (p.view.type !== 'session') return [p];
       const after = successor.get(p.view.sessionId);
-      if (after && owner.get(after.id) === v.dwellerId && !v.tabs.some(q => q.view.type === 'session' && q.view.sessionId === after.id)) {
+      if (after && owner.get(after.id) === v.place && !v.tabs.some(q => q.view.type === 'session' && q.view.sessionId === after.id)) {
         touched = true;
         return [{ ...p, view: { type: 'session', sessionId: after.id }, memory: undefined }];
       }
       const s = sessions[p.view.sessionId], d = owner.get(p.view.sessionId);
-      if (s && s.state !== 'closed' && d === v.dwellerId) {
+      if (s && s.state !== 'closed' && d === v.place) {
         // note which conversation it is, in case it later closes with something typed
         if (s.claudeId && (p.memory?.claudeId !== s.claudeId || p.memory.title !== s.title)) { touched = true; return [{ ...p, memory: { claudeId: s.claudeId, title: s.title, modified: s.updated, cwd: s.cwd } }]; }
         return [p];
       }
-      if (d && d !== v.dwellerId) return [];                // moved to another window
+      if (d && d !== v.place) return [];                // moved to another window
       if (!withText(p) && !p.memory) return [];
       // closed (or lost in a restart) with something typed, or noted: the tab stays to resume it until the Overseer
       // closes it
@@ -90,7 +92,7 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
     if (v === front && followed && !tabs.some(p => p.id === front.active)) handoff = owner.get(followed)!;
     const known = new Set(v.known);
     let active = v.active;
-    for (const s of (liveByDweller.get(v.dwellerId) ?? []).sort((a, b) => a.created - b.created)) {
+    for (const s of (liveByPlace.get(v.place) ?? []).sort((a, b) => a.created - b.created)) {
       if (known.has(s.id) && !moved.has(s.id)) continue;
       if (tabs.some(p => p.sessionWait)) continue;   // a tab of this window is opening it
       known.add(s.id);
@@ -115,18 +117,18 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
     if (!touched && tabs.length === v.tabs.length && known.size === v.known.length && active === v.active) return v;
     changed = true;
     if (!tabs.length) {
-      if (talking !== v.dwellerId || handoff) return null;
+      if (talking !== v.place || handoff) return null;
       tabs = [{ id: newId(), view: { type: 'menu' } }];
     }
     // the tab in view closed: its neighbour, as closing it by hand
     if (!tabs.some(p => p.id === active)) active = tabs[Math.min(Math.max(0, v.tabs.findIndex(p => p.id === v.active)), tabs.length - 1)].id;
     return { ...v, tabs, active, known: [...known] };
   }).filter(Boolean) as WindowCom[];
-  for (const [hid, sess] of liveByDweller) if (!next.some(v => v.dwellerId === hid)) {
+  for (const [place, sess] of liveByPlace) if (!next.some(v => v.place === place)) {
     changed = true;
     const tabs: TabCom[] = sess.sort((a, b) => a.created - b.created).map(s => ({ ...moved.get(s.id), id: newId(), view: { type: 'session', sessionId: s.id } }));
     const i = followed ? sess.findIndex(s => s.id === followed) : -1;
-    next = [...next, { dwellerId: hid, tabs, active: tabs[i >= 0 ? i : tabs.length - 1].id, maximized: false, z: nextZ(), known: sess.map(s => s.id) }];
+    next = [...next, { place, tabs, active: tabs[i >= 0 ? i : tabs.length - 1].id, maximized: false, z: nextZ(), known: sess.map(s => s.id) }];
   }
   return { next: changed ? next : list, handoff };
 }
@@ -135,14 +137,14 @@ export function syncIntercoms({ list, sessions, owner: ownerOf, closing, talking
 // conversation or something in it, with its draft, its uploaded attachments (a snippet's text stays in memory: it can be
 // megabytes) and its conversation
 export type SavedTab = Pick<TabCom, 'view' | 'draft' | 'attachments' | 'memory'>;
-export interface SavedWindow { dwellerId: string; maximized: boolean; known: string[]; active: number; tabs: SavedTab[] }
+export interface SavedWindow { place: string; maximized: boolean; known: string[]; active: number; tabs: SavedTab[] }
 export function savedIntercoms(list: WindowCom[]): SavedWindow[] {
   const out: SavedWindow[] = [];
   for (const v of list) {
     // those with a conversation or something in them; the ones whose conversation is gone are cleaned up on load
     const tabs = v.tabs.filter(p => !unused(p));
     if (!tabs.length) continue;
-    out.push({ dwellerId: v.dwellerId, maximized: v.maximized, known: v.known.slice(-60), active: Math.max(0, tabs.findIndex(p => p.id === v.active)),
+    out.push({ place: v.place, maximized: v.maximized, known: v.known.slice(-60), active: Math.max(0, tabs.findIndex(p => p.id === v.active)),
       tabs: tabs.map(p => ({ view: p.view, draft: p.draft || undefined, memory: p.memory, attachments: readyAttachments(p.attachments).map(a => ({ ...a, view: a.view?.startsWith('blob:') ? undefined : a.view, text: undefined })) })) });
   }
   return out;
@@ -150,8 +152,8 @@ export function savedIntercoms(list: WindowCom[]): SavedWindow[] {
 /** The intercoms back from what savedIntercoms kept (fresh tab and attachment ids) */
 export function restoredIntercoms(saved: unknown, newId: () => string, nextZ: () => number): WindowCom[] {
   const l = Array.isArray(saved) ? (saved as SavedWindow[]) : [];
-  return l.map(v => ({ ...v, tabs: (v?.tabs ?? []).filter(p => p?.view && !unused(p as TabCom)) })).filter(v => v.dwellerId && v.tabs.length).map(v => {
+  return l.map(v => ({ ...v, tabs: (v?.tabs ?? []).filter(p => p?.view && !unused(p as TabCom)) })).filter(v => v.place && v.tabs.length).map(v => {
     const tabs: TabCom[] = v.tabs.map(p => { const id = newId(); return { ...p, id, attachments: p.attachments?.length ? p.attachments.map((a, i) => ({ ...a, id: `g${id}-${i}` })) : undefined }; });
-    return { dwellerId: v.dwellerId, maximized: false, known: v.known ?? [], z: nextZ(), tabs, active: (tabs[v.active] ?? tabs[0]).id };
+    return { place: v.place, maximized: false, known: v.known ?? [], z: nextZ(), tabs, active: (tabs[v.active] ?? tabs[0]).id };
   });
 }

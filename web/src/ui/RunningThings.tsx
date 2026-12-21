@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { t } from '@shared/language';
 import { formatMb, memoryLight, RUNNING_REFRESH_MS, type DevServer, type GamePart, type ProcessInfo, type RunningSnapshot } from '@shared/runningThings';
 import { client, live, addNotice } from '../net/client';
-import { juego } from './gameState';
+import { interlocutor, sessionPlace } from './copies';
 import { intercoms } from './intercom/state';
 import { memoryReloadButton, reloadForMemory, windowMemory } from './memoryReload';
 import { formatAge, groupKey, groupRows, groupTree, memoryThreshold, pollWhileOpen, shortCommand, type GroupedTree, type ProcessGroup } from './runningList';
@@ -25,8 +25,7 @@ const PART: Record<GamePart, string> = {
 function dwellerName(sessionId: string) {
   if (!sessionId) return t('panels.running.unknownConversation');
   const s = live.get().sessions[sessionId];
-  const g = juego.get();
-  return [...g.dwellers, ...g.copies].find(h => h.id === s?.dwellerId)?.name ?? s?.title ?? sessionId;
+  return (s && interlocutor(sessionPlace(s))?.name) ?? s?.title ?? sessionId;
 }
 // the dweller and its conversation: «Néstor · Running things indicator»
 function who(sessionId: string) {

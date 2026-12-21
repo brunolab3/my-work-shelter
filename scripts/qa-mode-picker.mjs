@@ -36,7 +36,7 @@ try {
   await pg.evaluate(r => window.__client.action('recruit', { path: r }), repo);
   await pg.waitForFunction(r => { const room = window.__live.get().state?.rooms?.find(x => x.path === r); return room && window.__game.get().dwellers.some(h => h.room === room.id); }, repo, { timeout: 60000 });
   const h = await pg.evaluate(r => { const room = window.__live.get().state.rooms.find(x => x.path === r); return window.__game.get().dwellers.find(h => h.room === room.id); }, repo);
-  await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: h.id, talk: true } })), h);
+  await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), h);
   await pg.waitForSelector('.console .options-console');
   const options = await pg.evaluate(() => [...document.querySelectorAll('.console .options-console li')].map(l => l.textContent.replace('▶', '').trim()));
   const i = options.findIndex(o => /^(Empezar|Start)/.test(o));
@@ -51,7 +51,7 @@ try {
   const trust = await until(async () => (await session())?.pending?.type === 'trust', 8000) && (await session()).pending;
   if (trust) await pg.evaluate(([sessionId, requestId]) => window.__client.send({ t: 'answer', sessionId, requestId, decision: 'no' }), [sessionId, trust.id]);
   check(await until(async () => ['finished', 'idle'].includes((await session())?.state), 90000), 'it replies and goes idle');
-  await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: h.id, talk: true } })), h);
+  await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), h);
   check(await until(async () => (await pg.$('.console .session')) !== null, 10000), 'the intercom shows the conversation');
   const label = () => pg.$eval('.console .line-state .mode-current', el => el.textContent).catch(() => '');
   check(/Auto|Automático/.test(await label()), `the status line shows the mode as a control: ${await label()}`);

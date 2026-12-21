@@ -28,7 +28,7 @@ try {
   await pg.waitForFunction(() => window.__game.get().dwellers.some(d => d.room === 'logistics'), null, { timeout: 60000 });
   const cm = await pg.evaluate(() => window.__game.get().dwellers.find(d => d.room === 'logistics'));
   check(cm.robot, `Planning's dweller looks like a robot: ${cm.name}`);
-  await pg.evaluate(id => window.__game.set({ talkingWith: id }), cm.id);
+  await pg.evaluate(id => window.__game.set({ talkingWith: id }), cm.place);
   const CHIP = '.console .console-who > .chip-terminal', ROWS = '.console .console-who-list .bar-peek-row';
   const shown = await pg.waitForSelector(CHIP, { timeout: 15000 }).then(() => true, () => false);
   check(shown, 'the who chip shows in Planning\'s intercom');

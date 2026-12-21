@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MIGRATION_STEP } from '../../shared/migrateKeys.ts';
+import { intercomsByPlace } from './migrateStorage.ts';
 
 class FakeStorage {
   m = new Map<string, string>();
@@ -38,5 +39,39 @@ describe('browser storage from before the English key names', () => {
     expect(local.getItem('refugio.idioma')).toBeNull();
     expect(local.getItem('shelter.intercoms')).toBe(JSON.stringify({ view: { type: 'conversacion' } }));
     expect(local.getItem('shelter.keysStep')).toBe(String(MIGRATION_STEP));
+  });
+});
+
+describe('saved intercoms from before they were keyed by place', () => {
+  const tab = (sessionId: string, draft?: string) => ({ view: { type: 'session', sessionId }, ...(draft ? { draft } : {}) });
+  const saved = [
+    { dwellerId: 'nestor', maximized: false, known: ['s1'], active: 0, tabs: [tab('s1', 'half-typed'), { view: { type: 'new' }, draft: 'a new job' }] },
+    { dwellerId: 'holo:/r/web/.claude/worktrees/ABC-1', maximized: true, known: ['s2'], active: 0, tabs: [tab('s2', 'in the task')] },
+    { dwellerId: 'lupe', maximized: false, known: ['s3'], active: 0, tabs: [tab('s3')] },
+    { dwellerId: 'gone', maximized: false, known: [], active: 0, tabs: [{ view: { type: 'new' }, draft: 'lost' }] },
+    { place: 'room:calendar', maximized: false, known: [], active: 0, tabs: [tab('s4')] },
+  ];
+  const rooms: Record<string, string> = { nestor: 'bridge', lupe: 'bridge' };
+
+  it('before the state, holograms and windows already by place are restored and dwellers wait', () => {
+    const { list, pending } = intercomsByPlace(saved);
+    expect(list.map(v => v.place)).toEqual(['wt:/r/web/.claude/worktrees/ABC-1', 'room:calendar']);
+    expect(list[0]).toMatchObject({ maximized: true, tabs: [tab('s2', 'in the task')] });
+    expect(list[0]).not.toHaveProperty('dwellerId');
+    expect(pending.map(v => v.dwellerId)).toEqual(['nestor', 'lupe', 'gone']);
+  });
+
+  it('with the state, a dweller\'s window is its room\'s main copy, with its tabs and drafts; two in one room join', () => {
+    const { list, pending } = intercomsByPlace(saved, id => rooms[id]);
+    expect(pending).toEqual([]);
+    expect(list.map(v => v.place)).toEqual(['room:bridge', 'wt:/r/web/.claude/worktrees/ABC-1', 'room:calendar']);
+    expect(list[0].tabs).toEqual([tab('s1', 'half-typed'), { view: { type: 'new' }, draft: 'a new job' }, tab('s3')]);
+    expect(list[0].known).toEqual(['s1', 's3']);
+  });
+
+  it('a conversation in both joined windows keeps one tab; odd entries are skipped', () => {
+    const { list } = intercomsByPlace([null, 'x', { dwellerId: 'nestor', known: [], tabs: [tab('s1', 'mine')] }, { dwellerId: 'lupe', known: [], tabs: [tab('s1')] }], id => rooms[id]);
+    expect(list).toEqual([{ place: 'room:bridge', known: [], tabs: [tab('s1', 'mine')] }]);
+    expect(intercomsByPlace('nope')).toEqual({ list: [], pending: [] });
   });
 });

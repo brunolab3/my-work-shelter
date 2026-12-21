@@ -20,10 +20,10 @@ import { openSpotify } from './Disco';
 import { PanelBodyshop, MiniPortrait } from './FittingRoom';
 import { lookOf, lookSummary } from '@shared/appearance';
 import { goA } from './Panels';
-import { idCopy } from './copies';
+import { worktreePlace, roomPlace, interlocutor } from './copies';
 import { claimVisitors, restoreIntercom } from './intercom/state';
 import { openGit } from './git/window';
-import { inspectWorktree, mergerOf, mergeAndClean, discardWorktree, type WorktreeInfo } from './worktreeActions';
+import { inspectWorktree, mergeAndClean, discardWorktree, type WorktreeInfo } from './worktreeActions';
 
 // el resumen del aspecto (shared/appearance.ts) sale en español: se traduce por partes
 const trSummary = (s: string) => { const k = s.indexOf(': '); return tIs(s.slice(0, k)) + ': ' + s.slice(k + 2).split(', ').map(x => tIs(x)).join(', '); };
@@ -306,14 +306,12 @@ function ConfirmLink({ room, example, path, name, goBack }: { room: any; example
 
 
 // ---------------------------------------------------------------- panel de una sala de repositorio
-/** «Adaptar la sala al repo»: su habitante lee el repo y le diseña una escena con el atrezo del juego (roomDecor.ts
- *  en el servidor); la conversación queda abierta para seguir retocándola */
+/** «Adapt the room to the repo»: a conversation in its main copy reads the repo and designs it a scene with the game's
+ *  props (roomDecor.ts on the server); it stays open to keep touching it up */
 export async function adaptRoom(roomId: string) {
-  const h = juego.get().dwellers.find(x => x.room === roomId && !x.copy);
-  if (!h) { SFX.notAllowed(); return; }
   const prompt = await client.action<string>('room.adaptPrompt');
-  client.send({ t: 'start', dwellerId: h.id, roomId, prompt, options: {} });
-  closePanel(); goA(roomId, h.id, true);
+  client.send({ t: 'start', roomId, prompt, options: {} });
+  closePanel(); goA(roomId, roomPlace(roomId), true);
 }
 
 // (vincular a otra carpeta es otra vista con su propio menú: un componente aparte, para no cambiar los hooks del panel)
@@ -445,28 +443,24 @@ function PanelWorktree() {
   const d = juego.use(e => e.panelData);
   const path: string = String(d?.device ?? '').replace(/^wt:/, '');
   const roomId: string = d?.roomId;
-  const dwellers = juego.use(e => e.dwellers.filter(h => h.room === roomId));
   const room = live.use(e => e.state?.rooms?.find((s: any) => s.id === roomId));
   const [info, setInfo] = useState<WorktreeInfo | null>(null);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
   const load = () => inspectWorktree(path).then(setInfo).catch(e => setError(e.message));
   useEffect(() => { load(); }, [path]);
-  // el worktree es una copia de su autor: él trabaja dentro e integra; si no es de esta sala, quien esté libre
-  const authorId = live.use(e => e.repos?.[roomId]?.worktrees?.find((w: any) => w.path === path)?.author);
-  const inside = live.use(e => Object.values(e.sessions).find((s: any) => s.state !== 'closed' && (s.cwd === path || s.cwd?.startsWith(path + '/'))) as any);
-  const free = mergerOf(dwellers, authorId);
-  const insideWho = inside && dwellers.find(h => h.id === inside.dwellerId);
+  // the worktree is its room's task: the room's dweller (or, with none, its main copy) works inside and merges
+  const inside = live.use(e => Object.values(e.sessions).some((s: any) => s.state !== 'closed' && (s.cwd === path || s.cwd?.startsWith(path + '/'))));
+  const main = roomPlace(roomId), free = juego.use(e => interlocutor(main, e));
   // la copia holográfica habla por su propio intercomunicador (también de lo que hace dentro)
-  const copy = juego.use(e => e.copies.find(c => c.id === idCopy(path)));
+  const copy = juego.use(e => e.copies.find(c => c.id === worktreePlace(path)));
   const items: (ItemMenu & { f: () => void })[] = info ? [
-    ...(copy ? [{ text: <>{t('panels.talkToTheCopyOf')} <b>{copy.copy?.nameAuthor}</b></>, hint: inside ? t('panels.theirConversationInThisWorktree') : t('panels.theirIntercom'), f: () => { closePanel(); goA(roomId, copy.id, true); } }]
-      : insideWho ? [{ text: <>{t('panels.talkTo')} <b>{insideWho.name}</b> {t('panels.aboutWhatTheyReDoing')}</>, hint: t('panels.theirConversationInThisWorktree'), f: () => { closePanel(); goA(roomId, insideWho.id, true); } }] : []),
+    ...(copy ? [{ text: <>{t('panels.talkToTheCopyOf')} <b>{copy.copy?.nameAuthor}</b></>, hint: inside ? t('panels.theirConversationInThisWorktree') : t('panels.theirIntercom'), f: () => { closePanel(); goA(roomId, copy.place, true); } }] : []),
     { text: t('windows.openATerminalInside'), f: async () => { const { openTerminalIn } = await import('./Terminals'); closePanel(); openTerminalIn('wt:' + path, roomId, `${room?.name ?? ''} · ${info.branch}`, path); } },
-    ...(copy || free ? [{ text: copy ? <>{t('panels.workInsideWithTheCopy')}</> : <>{t('panels.workInsideWith')} <b>{free!.name}</b></>, hint: t('panels.newSessionInThisWorktree'), f: () => { juego.set({ workIn: { cwd: path, branch: info.branch } }); closePanel(); goA(roomId, copy?.id ?? free!.id, true); } }] : []),
+    ...(copy || free ? [{ text: copy ? <>{t('panels.workInsideWithTheCopy')}</> : <>{t('panels.workInsideWith')} <b>{free!.name}</b></>, hint: t('panels.newSessionInThisWorktree'), f: () => { juego.set({ workIn: { cwd: path, branch: info.branch } }); closePanel(); goA(roomId, copy?.place ?? main, true); } }] : []),
     ...(free ? [{ text: <>{t('panels.mergeHave')} <b>{free.name}</b> {t('panels.mergeTheBranchAndClean')}</>, hint: t('panels.intoBaseWithTheirPermissions', { base: info.base }), f: async () => {
-      await mergeAndClean(roomId, path, free.id);
-      closePanel(); goA(roomId, free.id, true);
+      await mergeAndClean(roomId, path);
+      closePanel(); goA(roomId, main, true);
     } }] : []),
     { text: info.busy ? t('panels.discardNoSomeoneIsWorking') : confirm ? t('panels.againEnterOrClickDelete') : t('panels.discardTheCopyTurnsOff'), danger: true, powerOff: info.busy, f: async () => {
       if (info.busy) { SFX.notAllowed(); return; }
@@ -478,7 +472,7 @@ function PanelWorktree() {
   ] : [];
   const [i, setI] = useMenu(items.length, k => items[k].f());
   return (
-    <Device label={dwellers.find(h => h.id === authorId) ? t('panels.holographicCopyOfNameBranch', { name: dwellers.find(h => h.id === authorId)!.name, branch: info?.branch ?? '…' }) : t('panels.holographicCopyBranch', { branch: info?.branch ?? '…' })} width={60} pilot={info?.busy ? 'error' : info?.state?.length ? 'waiting' : 'working'}>
+    <Device label={copy?.copy ? t('panels.holographicCopyOfNameBranch', { name: copy.copy.nameAuthor, branch: info?.branch ?? '…' }) : t('panels.holographicCopyBranch', { branch: info?.branch ?? '…' })} width={60} pilot={info?.busy ? 'error' : info?.state?.length ? 'waiting' : 'working'}>
       {!info ? <p className="dim">{error || t('panels.connectingToTheCopy')}</p> : <>
         <div className="card"><dl>
           <dt>{t('panels.path')}</dt><dd>{info.path}</dd>

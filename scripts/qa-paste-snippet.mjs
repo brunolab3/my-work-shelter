@@ -33,7 +33,7 @@ const paste = text => pg.evaluate(text => {
 
 const h = await pg.evaluate(() => window.__game.get().dwellers.find(h => h.room === 'calendar') ?? window.__game.get().dwellers[0]);
 console.log('Dweller:', h.name, '·', h.room);
-await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: h.id, talk: true } })), h);
+await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), h);
 await pg.waitForSelector('.console .options-console');
 const i = (await options()).findIndex(o => /^(Empezar|Start)/.test(o));
 for (let k = 0; k < i; k++) await pg.keyboard.press('ArrowDown');

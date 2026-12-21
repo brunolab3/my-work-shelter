@@ -34,7 +34,8 @@ export const openPanel = (panel: Panel, panelData: any = null) => { juego.set({ 
 // lo que se abre desde el menú de Esc vuelve a él al salir (Esc o ×); abierto con su tecla, se cierra sin más
 const fromMenu = () => juego.get().panelData?.since === 'menu';
 const goBack = () => { if (fromMenu()) { SFX.close(); openPanel('menu'); } else closePanel(); };
-export const goA = (roomId: string, dwellerId?: string, talk = false) => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId, dwellerId, talk } }));
+/** Goes to a room and, with `place` (ui/copies.ts) and `talk`, opens that place's intercom */
+export const goA = (roomId: string, place?: string, talk = false) => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId, place, talk } }));
 
 const URGENCY: Record<string, number> = { waiting: 0, error: 1, finished: 2, working: 3, thinking: 3 };
 /** El cliente de git: en una sala de repo, con su repo; en las demás, con el último que usaste */
@@ -64,7 +65,7 @@ export function Panels({ plain = false }: { plain?: boolean }) {
     const shortcuts: Record<string, () => void> = {
       KeyM: () => openPanel('map'), Tab: () => openPanel('busy'), F1: () => openPanel('help'),
       KeyI: () => openPanel('inventory'), Escape: () => openPanel('menu'), KeyR: () => openPanel('log'),
-      KeyQ: () => { const h = busy([...j.dwellers, ...j.copies]).find(x => x.state === 'waiting' || x.state === 'error'); if (h) goA(h.room, h.id, true); else SFX.notAllowed(); },
+      KeyQ: () => { const h = busy([...j.dwellers, ...j.copies]).find(x => x.state === 'waiting' || x.state === 'error'); if (h) goA(h.room, h.place, true); else SFX.notAllowed(); },
       KeyN: () => goA('comms'), KeyC: () => goA('calendar'), KeyL: () => goA('logistics'),
       KeyG: () => openGitOfRoom(j.currentRoom),
       KeyP: () => openPanel('bodyshop'),
@@ -318,7 +319,7 @@ function Busy() {
   const notices = live.use(e => e.notifications).filter((n: any) => !n.view);
   const events = live.use(e => e.events).filter((ev: any) => ev.end > Date.now()).slice(0, 3);
   const items: (ItemMenu & { f: () => void })[] = [
-    ...hs.map(h => ({ text: <><span className={'glyph-state ' + h.state} /> <b>{h.name}</b> <span className="dim">· {h.nameRoom}</span></>, hint: <>{tIs(STATE_TEXT[h.state])}{h.detail ? ' — ' + h.detail : ''}</>, kind: h.state, f: () => { closePanel(); goA(h.room, h.id, h.state !== 'working' && h.state !== 'thinking'); } })),
+    ...hs.map(h => ({ text: <><span className={'glyph-state ' + h.state} /> <b>{h.name}</b> <span className="dim">· {h.nameRoom}</span></>, hint: <>{tIs(STATE_TEXT[h.state])}{h.detail ? ' — ' + h.detail : ''}</>, kind: h.state, f: () => { closePanel(); goA(h.room, h.place, h.state !== 'working' && h.state !== 'thinking'); } })),
     { text: <>{t('world.communications')} <span className="dim">· {t('panels.nUnseen', { n: notices.length })}</span></>, hint: notices[0] ? `${notices[0].author}: ${notices[0].title}` : t('panels.nothingNew'), f: () => { closePanel(); goA('comms'); } },
     { text: <>{t('world.calendar')} <span className="dim">· {events.length ? t('panels.nextEvent') : t('panels.noEvents')}</span></>, hint: events[0] ? `${new Date(events[0].start).toLocaleTimeString((language() === 'en' ? 'en-GB' : 'es-ES'), { hour: '2-digit', minute: '2-digit' })} ${events[0].title}` : '', f: () => { closePanel(); goA('calendar'); } },
   ];

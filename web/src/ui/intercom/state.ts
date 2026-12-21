@@ -1,4 +1,4 @@
-// The intercoms' shared state and actions: every dweller's tabs (`intercoms`), what is written in them, and opening,
+// The intercoms' shared state and actions: every place's tabs (`intercoms`, keyed by place: ../copies.ts), what is written in them, and opening,
 // switching, closing and resuming conversations. The game's window (../Dialog.tsx) and the plain client read the same.
 import type { SessionSummary, HistoryElement } from '@shared/protocol';
 import { queuedIn } from '@shared/messageQueue';
@@ -9,10 +9,11 @@ import { live, client, addNotice } from '../../net/client';
 import { SFX } from '../../ui-core/audio';
 import { Store } from '../store';
 import { nextZ, type ItemTab, type TabState } from '../windows';
-import { sessionOwner, interlocutor, copyTask, pathWorktree, worktreesKnown } from '../copies';
+import { sessionPlace, interlocutor, roomPlace, copyTask, pathWorktree, worktreesKnown } from '../copies';
 import { takeASurface } from '../surface';
 import { roomOrderOf } from '@shared/roomOrder';
 import { type AttachmentLocal, uploadFiles } from '../inputLine';
+import { intercomsByPlace } from '../../migrateStorage';
 import { syncIntercoms, dropLeft, savedIntercoms, restoredIntercoms, withText, type InView, type View, type TabCom, type WindowCom } from '../intercomSync';
 export { withText, type WindowCom };
 
@@ -33,12 +34,32 @@ export const created = (id: string) => Number(id.slice(1));
 // Tabs with nothing in them and no conversation are not kept: they go once he leaves them (dropLeft), and a reload
 // doesn't bring them back.
 const SAVED = 'shelter.intercoms';
+// windows saved by dweller (before they were keyed by place) whose room comes with the server's state (adoptPending)
+let pending: unknown[] = [];
 /** Writes the intercoms to the page's storage now (also before the memory watchdog reloads: memoryReload.ts) */
 export function saveIntercoms() {
-  try { localStorage.setItem(SAVED, JSON.stringify(savedIntercoms(intercoms.get().list))); } catch {}
+  try { localStorage.setItem(SAVED, JSON.stringify([...savedIntercoms(intercoms.get().list), ...pending])); } catch {}
 }
 function restoreIntercoms(): WindowCom[] {
-  try { return restoredIntercoms(JSON.parse(localStorage.getItem(SAVED) || '[]'), newId, nextZ); } catch { return []; }
+  try {
+    const m = intercomsByPlace(JSON.parse(localStorage.getItem(SAVED) || '[]'));
+    pending = m.pending;
+    return restoredIntercoms(m.list, newId, nextZ);
+  } catch { return []; }
+}
+// on the welcome: those windows to their rooms' places, joining one already open there
+function adoptPending(state: any) {
+  if (!pending.length) return;
+  const dwellers: any[] = state?.dwellers ?? [];
+  const m = intercomsByPlace(pending, id => dwellers.find(h => h.id === id)?.roomId);
+  pending = [];
+  const list = intercoms.get().list, adopted = restoredIntercoms(m.list, newId, nextZ);
+  intercoms.set({ list: [...list.map(v => {
+    const w = adopted.find(x => x.place === v.place); if (!w) return v;
+    const has = (p: TabCom) => p.view.type === 'session' && v.tabs.some(q => q.view.type === 'session' && q.view.sessionId === (p.view as { sessionId: string }).sessionId);
+    return { ...v, tabs: [...v.tabs, ...w.tabs.filter(p => !has(p))], known: [...new Set([...v.known, ...w.known])] };
+  }), ...adopted.filter(w => !list.some(v => v.place === w.place))] });
+  saveIntercoms();
 }
 if (typeof window !== 'undefined') {
   intercoms.set({ list: restoreIntercoms() });
@@ -51,11 +72,11 @@ if (typeof window !== 'undefined') {
 let useSignature = '';
 function notifyInUse() {
   const talking = juego.get().talkingWith, ids = new Set<string>();
-  for (const v of intercoms.get().list) for (const p of v.tabs) if (p.view.type === 'session' && (withText(p) || (v.dwellerId === talking && p.id === v.active))) ids.add(p.view.sessionId);
+  for (const v of intercoms.get().list) for (const p of v.tabs) if (p.view.type === 'session' && (withText(p) || (v.place === talking && p.id === v.active))) ids.add(p.view.sessionId);
   const f = [...ids].sort().join('|'); if (f === useSignature) return;
   useSignature = f; client.send({ t: 'inUse', sessions: [...ids] });
 }
-export const liveSessions = (hid: string) => Object.values(live.get().sessions).filter(s => sessionOwner(s) === hid && s.state !== 'closed' && !closingSessions.has(s.id));
+export const liveSessions = (place: string) => Object.values(live.get().sessions).filter(s => sessionPlace(s) === place && s.state !== 'closed' && !closingSessions.has(s.id));
 export const closingSessions = new Set<string>();   // sesiones que se han mandado cerrar (no vuelven a abrir pestaña)
 export const inRunning = (s?: SessionSummary) => !!s && (s.state === 'starting' || s.state === 'working' || s.state === 'waiting');
 export const urgency = (s: SessionSummary) => s.state === 'waiting' ? 0 : s.state === 'error' ? 1 : s.state === 'finished' && s.unread ? 2 : inRunning(s) ? 3 : 4;
@@ -64,7 +85,7 @@ export const tabState = (s?: SessionSummary): TabState | undefined => !s ? undef
 export const sessionPilot = (s?: SessionSummary) => !s ? 'idle' : s.state === 'waiting' ? 'waiting' : s.state === 'error' ? 'error' : inRunning(s) ? 'working' : 'idle';
 export const sessionOf = (p: TabCom) => (p.view.type === 'session' ? live.get().sessions[p.view.sessionId] : undefined);
 
-export const win = (hid: string) => intercoms.get().list.find(v => v.dwellerId === hid);
+export const win = (place: string) => intercoms.get().list.find(v => v.place === place);
 /** La conversación de la pestaña a la vista en el intercomunicador abierto (para el buscador). */
 export function sessionInView(): SessionSummary | undefined {
   const hid = juego.get().talkingWith, v = hid ? win(hid) : undefined, p = v?.tabs.find(x => x.id === v.active);
@@ -72,7 +93,7 @@ export function sessionInView(): SessionSummary | undefined {
   return s && s.state !== 'closed' ? s : undefined;
 }
 export function update(hid: string, f: Partial<WindowCom> | ((v: WindowCom) => Partial<WindowCom>)) {
-  intercoms.set(e => ({ list: e.list.map(v => (v.dwellerId === hid ? { ...v, ...(typeof f === 'function' ? f(v) : f) } : v)) }));
+  intercoms.set(e => ({ list: e.list.map(v => (v.place === hid ? { ...v, ...(typeof f === 'function' ? f(v) : f) } : v)) }));
 }
 export function setTab(hid: string, pid: string, p: Partial<TabCom>) { update(hid, v => ({ tabs: v.tabs.map(x => (x.id === pid ? { ...x, ...p } : x)) })); }
 
@@ -99,15 +120,15 @@ export function minimizeIntercom() {
   if (!juego.get().talkingWith) return;
   SFX.close(); juego.set({ talkingWith: null, workIn: null }); window.dispatchEvent(new CustomEvent('shelter:dialog-end'));
 }
-/** Talking to a dweller: their intercom, with a tab for each of their jobs (the most urgent in front), brought to the
- *  front; the game's window (Dialog.tsx) and the plain client's room open it alike */
+/** Talking to a place (a dweller, a hologram): its intercom, with a tab for each of its jobs (the most urgent in front),
+ *  brought to the front; the game's window (Dialog.tsx) and the plain client's room open it alike */
 export function ensureIntercom(hid: string, maximized = false) {
   let v = win(hid);
   if (!v) {
     const sess = liveSessions(hid).sort((a, b) => a.created - b.created);
     const tabs: TabCom[] = sess.length ? sess.map(s => ({ id: newId(), view: { type: 'session', sessionId: s.id } })) : [{ id: newId(), view: { type: juego.get().workIn ? 'new' : 'menu' } }];
     const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
-    v = { dwellerId: hid, tabs, active: tabs[first ? sess.indexOf(first) : 0].id, maximized: maximized, z: nextZ(), known: sess.map(s => s.id) };
+    v = { place: hid, tabs, active: tabs[first ? sess.indexOf(first) : 0].id, maximized: maximized, z: nextZ(), known: sess.map(s => s.id) };
     intercoms.set(e => ({ list: [...e.list, v!] }));
     // una copia holográfica sin conversación abierta retoma por defecto la última de su worktree (si sigue en el menú)
     if (!sess.length && !juego.get().workIn) resumeLastOfCopy(hid, tabs[0].id);
@@ -130,19 +151,19 @@ function resumeLastOfCopy(hid: string, pid: string) {
 export function exit(hid: string) {
   const v = win(hid);
   if (v?.tabs.some(p => sessionOf(p) || withText(p))) minimizeIntercom();
-  else { intercoms.set(e => ({ list: e.list.filter(x => x.dwellerId !== hid) })); minimizeIntercom(); }
+  else { intercoms.set(e => ({ list: e.list.filter(x => x.place !== hid) })); minimizeIntercom(); }
 }
-// The intercom shows that dweller's window as it was. Switching conversation (an intercom or a panel already open)
-// leaves the view where it is; from the shelter, or with `travel` (⌘K), it fast-travels to the dweller
+// The intercom shows that place's window as it was. Switching conversation (an intercom or a panel already open)
+// leaves the view where it is; from the shelter, or with `travel` (⌘K), it fast-travels to whoever is drawn for it
 export function restoreIntercom(hid: string, travel = false) {
   const h = interlocutor(hid); if (!h) return;
   const j = juego.get(), stay = !travel && (!!j.talkingWith || !!j.panel);
-  window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: hid, talk: true, stay } }));
+  window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: hid, talk: true, stay } }));
 }
 // Desde el buscador (⌘K): una conversación abierta, en su pestaña y con su habitante a la vista
 export function openConversation(sessionId: string, travel = false) {
   const s = live.get().sessions[sessionId]; if (!s || s.state === 'closed') return;
-  const hid = sessionOwner(s);
+  const hid = sessionPlace(s);
   sync();   // la ventana y la pestaña de cada trabajo vivo existen siempre
   const v = win(hid);
   const t = v?.tabs.find(p => p.view.type === 'session' && p.view.sessionId === sessionId);
@@ -156,34 +177,33 @@ export function resumeConversation(hid: string, el: HistoryElement, travel = fal
   if (alive) { openConversation(alive.id, travel); return; }
   if (win(hid)) newTab(hid, { type: 'new', resume: el });
   else {
-    // la ventana nueva lleva también los trabajos vivos del habitante, pero delante la que se retoma
+    // the new window also carries the place's live jobs, but the one being resumed in front
     const sess = liveSessions(hid).sort((a, b) => a.created - b.created), id = newId();
     const tabs: TabCom[] = [...sess.map(x => ({ id: newId(), view: { type: 'session' as const, sessionId: x.id } })), { id, view: { type: 'new', resume: el } }];
-    intercoms.set(e => ({ list: [...e.list, { dwellerId: hid, tabs, active: id, maximized: false, z: nextZ(), known: sess.map(x => x.id) }] }));
+    intercoms.set(e => ({ list: [...e.list, { place: hid, tabs, active: id, maximized: false, z: nextZ(), known: sess.map(x => x.id) }] }));
   }
   restoreIntercom(hid, travel);
 }
-// El visitante de una sala (sus sesiones abiertas fuera del refugio): al intercomunicador de su habitante, con la lista
-// de esas sesiones (la más reciente arriba); cada una se retoma ahí (la de un worktree pasa sola a su holograma)
+// A room's visitors (its sessions open outside the shelter): to its main copy's intercom, with the list of those
+// sessions (the latest on top); each is resumed there (a worktree's moves by itself to its hologram)
 export function claimVisitors(roomId: string) {
-  const dwellers = juego.get().dwellers.filter(h => h.room === roomId);
-  const h = dwellers.find(x => x.state === 'idle' || x.state === 'sleeping' || x.state === 'finished') ?? dwellers[0];
-  if (!h) { SFX.notAllowed(); return; }
-  const v = win(h.id), already = v?.tabs.find(x => x.view.type === 'visitors');
-  if (already) update(h.id, { active: already.id });
-  else if (v) newTab(h.id, { type: 'visitors' });
+  const place = roomPlace(roomId);
+  if (!interlocutor(place)) { SFX.notAllowed(); return; }
+  const v = win(place), already = v?.tabs.find(x => x.view.type === 'visitors');
+  if (already) update(place, { active: already.id });
+  else if (v) newTab(place, { type: 'visitors' });
   else {
-    const sess = liveSessions(h.id).sort((a, b) => a.created - b.created), id = newId();
+    const sess = liveSessions(place).sort((a, b) => a.created - b.created), id = newId();
     const tabs: TabCom[] = [...sess.map(x => ({ id: newId(), view: { type: 'session' as const, sessionId: x.id } })), { id, view: { type: 'visitors' } }];
-    intercoms.set(e => ({ list: [...e.list, { dwellerId: h.id, tabs, active: id, maximized: false, z: nextZ(), known: sess.map(x => x.id) }] }));
+    intercoms.set(e => ({ list: [...e.list, { place, tabs, active: id, maximized: false, z: nextZ(), known: sess.map(x => x.id) }] }));
   }
-  restoreIntercom(h.id);
+  restoreIntercom(place);
 }
 // retomar en esta pestaña una conversación del archivo, sin pasar por «trabajo nuevo» (la del visitante, ya confirmada)
 export function resumeHere(h: DwellerSummary, pid: string, el: HistoryElement) {
-  const hid = h.id;
+  const hid = h.place;
   setTab(hid, pid, { sessionWait: true });
-  client.ask<string>({ t: 'start', dwellerId: h.copy?.authorId ?? hid, roomId: h.room, prompt: '', options: { resume: el.claudeId, cwd: el.cwd } })
+  client.ask<string>({ t: 'start', roomId: h.room, prompt: '', options: { resume: el.claudeId, cwd: el.cwd } })
     .then(sessionId => {
       update(hid, v => ({ known: [...v.known, sessionId], tabs: v.tabs.filter(x => x.id === pid || !(x.view.type === 'session' && x.view.sessionId === sessionId)).map(x => (x.id === pid ? { ...x, sessionWait: false, view: { type: 'session', sessionId } } : x)) }));
       sync();
@@ -205,7 +225,7 @@ export function closeAlready(hid: string, ids: string[]) {
   for (const p of v.tabs) if (ids.includes(p.id)) { const s = sessionOf(p); if (s) { closingSessions.add(s.id); client.send({ t: 'closeSession', sessionId: s.id }); } }
   const rest = v.tabs.filter(p => !ids.includes(p.id));
   SFX.close();
-  if (!rest.length) { intercoms.set(e => ({ list: e.list.filter(x => x.dwellerId !== hid) })); if (juego.get().talkingWith === hid) minimizeIntercom(); return; }
+  if (!rest.length) { intercoms.set(e => ({ list: e.list.filter(x => x.place !== hid) })); if (juego.get().talkingWith === hid) minimizeIntercom(); return; }
   const i = v.tabs.findIndex(p => p.id === v.active);
   update(hid, { tabs: rest, confirm: undefined, active: rest.some(p => p.id === v.active) ? v.active : rest[Math.min(i, rest.length - 1)].id });
 }
@@ -225,12 +245,12 @@ let onDay = false;
 export function sync() {
   if (!onDay) return;
   const list = intercoms.get().list;
-  const { next, handoff } = syncIntercoms({ list, sessions: live.get().sessions, owner: s => sessionOwner(s), closing: closingSessions, talking: juego.get().talkingWith, newId, nextZ });
+  const { next, handoff } = syncIntercoms({ list, sessions: live.get().sessions, owner: s => sessionPlace(s), closing: closingSessions, talking: juego.get().talkingWith, newId, nextZ });
   if (next !== list) intercoms.set({ list: next });
   if (handoff) setTimeout(() => restoreIntercom(handoff));
 }
 live.subscribe(() => { if (!live.get().connected) onDay = false; sync(); });
-client.listen(m => { if (m.t === 'welcome') { onDay = true; useSignature = ''; sync(); notifyInUse(); } });
+client.listen(m => { if (m.t === 'welcome') { adoptPending(m.state); onDay = true; useSignature = ''; sync(); notifyInUse(); } });
 intercoms.subscribe(notifyInUse); juego.subscribe(notifyInUse);
 // a tab with nothing in it and no conversation goes once the Overseer leaves it (for another tab or out of the intercom)
 const inView = (): InView => { const talking = juego.get().talkingWith; return { talking, active: talking ? win(talking)?.active : undefined }; };
@@ -269,7 +289,7 @@ export const tabConversation = (pid: string): Flaggable | undefined => { const p
 
 /** Go to an intercom tab: its intercom comes to the front (if another was) on that tab */
 export function goTab(pid: string) {
-  const d = intercoms.get().list.find(w => w.tabs.some(p => p.id === pid))?.dwellerId; if (!d) return;
+  const d = intercoms.get().list.find(w => w.tabs.some(p => p.id === pid))?.place; if (!d) return;
   if (d === juego.get().talkingWith) { activate(d, pid); return; }
   update(d, { active: pid, z: nextZ() }); SFX.tick(); restoreIntercom(d);
 }
@@ -279,8 +299,8 @@ export function closeTabs(pids: string[]) {
   let other: string | undefined;
   for (const w of intercoms.get().list) {
     const ids = w.tabs.filter(p => pids.includes(p.id)).map(p => p.id); if (!ids.length) continue;
-    askClose(w.dwellerId, ids);
-    if (w.dwellerId !== hid && win(w.dwellerId)?.confirm) other ??= w.dwellerId;
+    askClose(w.place, ids);
+    if (w.place !== hid && win(w.place)?.confirm) other ??= w.place;
   }
   if (other && !(hid && win(hid)?.confirm)) { update(other, { active: win(other)!.confirm![0] }); restoreIntercom(other); }
 }

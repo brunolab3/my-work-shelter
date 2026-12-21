@@ -39,7 +39,7 @@ const open = async (page = '') => {
   await pg.evaluate(() => {
     const seen = new Set(), hs = window.__game.get().dwellers.filter(h => !seen.has(h.room) && seen.add(h.room)).slice(0, 4);
     const sessions = {}, now = Date.now(), tab = (h, n) => { const id = `qa-${h.room}-${n}`; sessions[id] = { id, dwellerId: h.id, roomId: h.room, cwd: '/tmp', state: 'idle', unread: false, title: `${h.room} ${n}`, pending: 0, helpers: [], tools: 0, turns: 1, updated: now }; return { id: 'p' + id, view: { type: 'session', sessionId: id } }; };
-    const list = hs.map((h, i) => ({ dwellerId: h.id, tabs: i ? [tab(h, 1)] : [tab(h, 1), tab(h, 2)], maximized: false, z: i, known: [] }));
+    const list = hs.map((h, i) => ({ place: h.place, tabs: i ? [tab(h, 1)] : [tab(h, 1), tab(h, 2)], maximized: false, z: i, known: [] }));
     list.forEach(w => { w.active = w.tabs[0].id; });
     window.__live.set(e => ({ ...e, sessions: { ...e.sessions, ...sessions } }));
     window.__intercoms.set({ list });

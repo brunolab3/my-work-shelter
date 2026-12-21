@@ -69,7 +69,7 @@ try {
     const now = Date.now(), dweller = window.__game.get().dwellers.find(h => h.room === holo.room);
     const msg = { id: 'k', created: now, when: now + 2 * 3600e3, requested: '', message: 'For a task to come', origin: { roomId: 'git', claudeId: 'qa_g' }, from: { kind: 'room', roomId: 'git', room: 'Version Control', dweller: 'Ana' }, target: { type: 'room', room: holo.room, key: 'QA-9' } };
     window.__live.set(e => ({ ...e, scheduled: [...e.scheduled, msg] }));
-    window.__game.set({ talkingWith: dweller.id });
+    window.__game.set({ talkingWith: dweller.place });
   }, holo);
   await pg.waitForSelector('.scheduled-session', { timeout: 15000 }); await sleep(1500);
   await pg.click('.scheduled-session > .console-x'); await sleep(400);

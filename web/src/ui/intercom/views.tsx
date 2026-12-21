@@ -49,8 +49,8 @@ export function Menu({ h, go, exit }: { h: DwellerSummary; go: (v: View) => void
     ...(folder ? [{ text: copy ? t('windows.openATerminalInside') : t('windows.openTheirTerminal'), hint: 'T', f: terminal }] : []),
     ...(copy ? [{ text: t('windows.reviewTheCopyChangesCommits'), f: toReview }] : []),
     { text: t('windows.viewTheirProfile'), f: () => go({ type: 'card' }) },
-    // su aspecto se cambia en el probador de Chapa y Pintura (la Octocat es como es)
-    ...(!copy && h.type !== 'Octocat' ? [{ text: t('windows.changeTheirLook'), hint: t('world.bodyShop'), f: () => { exit(); juego.set({ panel: 'bodyshop', panelData: { who: h.id } }); } }] : []),
+    // their look is changed in the Body Shop's fitting room (the Octocat is as she is; a room with no dweller has none)
+    ...(!copy && h.id !== h.place && h.type !== 'Octocat' ? [{ text: t('windows.changeTheirLook'), hint: t('world.bodyShop'), f: () => { exit(); juego.set({ panel: 'bodyshop', panelData: { who: h.id } }); } }] : []),
     { text: t('menu.backToTheShelter'), hint: 'Esc', f: exit },
   ];
   const items = options;
@@ -188,7 +188,7 @@ export function Visitors({ h, goBack, resume }: { h: DwellerSummary; goBack: () 
 export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; resume?: HistoryElement; goBack: () => void }) {
   const p0 = prefs();
   const [text, setText0] = useState(p.draft ?? '');
-  const setText = (t: string | ((x: string) => string)) => setText0(x => { const n = typeof t === 'function' ? t(x) : t; setTab(h.id, p.id, { draft: n }); return n; });
+  const setText = (t: string | ((x: string) => string)) => setText0(x => { const n = typeof t === 'function' ? t(x) : t; setTab(h.place, p.id, { draft: n }); return n; });
   const [model, setModel] = useState<string>(p0.model ?? '');
   const [effort, setEffort] = useState<string>(p0.effort ?? '');
   // los permisos no se recuerdan: cada conversación nueva empieza en automático (lo demás se elige para esa)
@@ -221,10 +221,10 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
     if (!txt.trim() && !resume && !paths.length) { SFX.notAllowed(); return; }
     try { localStorage.setItem(PREFERENCES, JSON.stringify({ model, effort })); } catch {}
     setError('');
-    const hid = h.id, pid = p.id;
+    const hid = h.place, pid = p.id;
     setTab(hid, pid, { sessionWait: true });
     const inside = h.copy ? workIn : juego.get().workIn;
-    client.ask<string>({ t: 'start', dwellerId: h.copy?.authorId ?? hid, roomId: h.room, prompt: txt.trim(), attachments: paths, options: { model, effort, permissions, worktree: inside || !ofProject ? false : worktree, resume: resume?.claudeId, cwd: resume?.cwd ?? inside?.cwd } })
+    client.ask<string>({ t: 'start', roomId: h.room, prompt: txt.trim(), attachments: paths, options: { model, effort, permissions, worktree: inside || !ofProject ? false : worktree, resume: resume?.claudeId, cwd: resume?.cwd ?? inside?.cwd } })
       .then(sessionId => {
         update(hid, v => ({ known: [...v.known, sessionId], tabs: v.tabs.filter(x => x.id === pid || !(x.view.type === 'session' && x.view.sessionId === sessionId)).map(x => (x.id === pid ? { ...x, sessionWait: false, draft: undefined, attachments: undefined, view: { type: 'session', sessionId } } : x)) }));
         sync();
@@ -260,8 +260,8 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
     return true;
   }), [row, text, model, effort, permissions, worktree, !!workIn, ofProject, p.attachments]);
   const dictation = useDictation({ area, text, setText, onSend: send });
-  const [onTop, drop] = useDrop(f => attach(h.id, p.id, f));
-  const paste = usePaste(area, setText, (f, x) => attach(h.id, p.id, f, x));
+  const [onTop, drop] = useDrop(f => attach(h.place, p.id, f));
+  const paste = usePaste(area, setText, (f, x) => attach(h.place, p.id, f, x));
   return (
     <div className={'screen-console phosphor formulario' + (onTop ? ' dropping' : '')} {...drop}>
       {resume && (
@@ -283,15 +283,15 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
               physicsKey(e.nativeEvent);
               if (dictation.key(e)) return;
               if (paste.key(e)) return;
-              if (attachShortcut(e)) { e.preventDefault(); chooseFiles(f => attach(h.id, p.id, f)); return; }
+              if (attachShortcut(e)) { e.preventDefault(); chooseFiles(f => attach(h.place, p.id, f)); return; }
               if (e.key === 'Enter' && e.altKey) { e.preventDefault(); sendLater(); }
               else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
               else if (e.key === 'Escape') { e.preventDefault(); behind(); }
               else if (e.key === 'Tab' || (e.key === 'ArrowDown' && !text.includes('\n'))) { e.preventDefault(); setRow(1); area.current?.blur(); }
             }} />
-          <InputButtons attach={() => chooseFiles(f => attach(h.id, p.id, f))} dictation={dictation} />
+          <InputButtons attach={() => chooseFiles(f => attach(h.place, p.id, f))} dictation={dictation} />
         </div>
-        <AttachmentsTray list={p.attachments} remove={removeAttachment(h.id, p.id)} insert={a => { removeAttachment(h.id, p.id)(a.id); paste.insert(a.text!); }} />
+        <AttachmentsTray list={p.attachments} remove={removeAttachment(h.place, p.id)} insert={a => { removeAttachment(h.place, p.id)(a.id); paste.insert(a.text!); }} />
         <DictationStrip dictation={dictation} />
       </div>
       <div className="form-options">

@@ -2,6 +2,7 @@
 // galería de tiro, hidroponía, radio y generador; y el cuaderno de las conversaciones (R).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego, type Panel } from './gameState';
+import { interlocutor, sessionPlace } from './copies';
 import { t, tIs } from '@shared/language';
 import { live, client } from '../net/client';
 import { SFX, sound } from '../ui-core/audio';
@@ -329,13 +330,14 @@ function newPuzzle(): boolean[] {
 // ---------------------------------------------------------------- cuaderno: transcripción completa de una conversación
 function Log() {
   const sessions = live.use(e => e.sessions);
-  const dwellers = juego.use(e => e.dwellers);
+  const g = juego.use(e => e);
   const requested = juego.use(e => e.panelData?.sessionId);
-  // as listed: dweller, then title
-  const recency = (s: SessionSummary) => sessionRecency(s, `${dwellers.find(h => h.id === s.dwellerId)?.name ?? s.dwellerId} ${s.title ?? ''}`);
+  // as listed: who is drawn for its place, then title
+  const whose = (s: SessionSummary) => interlocutor(sessionPlace(s, g.copies), g)?.name ?? s.roomId;
+  const recency = (s: SessionSummary) => sessionRecency(s, `${whose(s)} ${s.title ?? ''}`);
   const list = Object.values(sessions).sort((a, b) => recentFirst(recency(a), recency(b)));
   const [sel, setSel] = useState<string | null>(requested ?? null);
-  const items = list.map(s => ({ text: <><b>{dwellers.find(h => h.id === s.dwellerId)?.name ?? s.dwellerId}</b> <span className="dim">· {s.title ?? t('panels.untitled')}</span></>, hint: tIs(s.state) }));
+  const items = list.map(s => ({ text: <><b>{whose(s)}</b> <span className="dim">· {s.title ?? t('panels.untitled')}</span></>, hint: tIs(s.state) }));
   const [i, setI] = useMenu(items.length, k => setSel(list[k].id), e => (sel ? false : undefined));
   if (sel) return <Transcript sessionId={sel} goBack={() => (requested ? closePanel() : setSel(null))} />;
   return (

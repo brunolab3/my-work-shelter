@@ -8,6 +8,7 @@ import { SFX } from '../ui-core/audio';
 import { t, tIs } from '@shared/language';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
+import { roomPlace } from './copies';
 import { openLink } from './Browsers';
 import { linkMenu } from './linkOptions';
 import { type PRBoard } from '@shared/board';
@@ -115,10 +116,9 @@ export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBa
   const preflight = (task: string, since?: Element | null) => { SFX.click(); openPreflight(task, since); };
   const selCard = () => sel && canvas.current?.querySelector(`[data-pr="${CSS.escape(sel.url)}"]`);
   const askPlan = () => {
-    if (!dweller) { setNotice(t('panels.roomHasNoDweller', { room: room?.name ?? t('panels.theRoom') })); SFX.notAllowed(); return; }
     if (!prs.some(p => p.state === 'open' || p.state === 'draft')) { setNotice(t('panels.youHaveNoPullRequests')); SFX.notAllowed(); return; }
-    client.send({ t: 'start', dwellerId: dweller.id, roomId, prompt: promptDeployment(prs, blockers), options: { permissions: 'plan' } });
-    SFX.shortSuccess(); closePanel(); goA(roomId, dweller.id, true);
+    client.send({ t: 'start', roomId, prompt: promptDeployment(prs, blockers), options: { permissions: 'plan' } });
+    SFX.shortSuccess(); closePanel(); goA(roomId, roomPlace(roomId), true);
   };
 
   useKeys(e => {

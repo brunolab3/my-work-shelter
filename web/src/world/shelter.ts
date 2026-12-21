@@ -28,7 +28,7 @@ import { buildSurface } from './surface';
 import { buildEnvironment } from './environment';
 import { Sky } from './sky';
 import { juego } from '../ui/gameState';
-import { isCopy, idCopy, branchCaption } from '../ui/copies';
+import { isWorktreePlace, worktreePlace, placeRoom, roomPlace, branchCaption } from '../ui/copies';
 import { mostUrgent, dwellerSummary } from '../ui/talkers';
 import { taskCaption } from '@shared/tasks';
 import type { TaskBoard, ShownRow } from './rooms/taskBoard';
@@ -121,19 +121,21 @@ export class Shelter {
       this.changeSupervisor(lookOf({ type: e.supervisor?.character ?? 'Protagonist_B', look: e.supervisor?.look }));
       this.dressDwellers();
     });
-    // viaje rápido desde el plano o la lista de ocupados; con `hablar`, abre el diálogo con ese habitante; with `stay`
+    // fast travel from the map or the busy list; with `place` and `talk` (ui/copies.ts), opens that place's intercom with
+    // whoever is drawn for it (a hologram, the room's dweller; a room with none, without a figure); with `stay`
     // (switching the intercom's conversation) only the chat changes: the Overseer and the camera stay where they are
     window.addEventListener('shelter:go', (ev: any) => {
-      const { roomId, dwellerId, talk, stay } = ev.detail ?? {};
-      if (isCopy(dwellerId)) { this.goACopy(dwellerId, talk, stay); return; }
-      if (stay) { const h = this.dwellers.find(x => x.id.id === dwellerId); if (h && talk) this.interact(h, false, true); return; }
-      this.goARoom(roomId);
-      const h = this.dwellers.find(x => x.id.id === dwellerId);
+      const { roomId, place, talk, stay } = ev.detail ?? {};
+      if (isWorktreePlace(place)) { this.goACopy(place, talk, stay); return; }
+      const room = placeRoom(place) ?? roomId;
+      const h = place ? this.dwellers.find(x => x.room.id === room) : undefined;
+      if (stay) { if (talk && h) this.interact(h, false, true); else if (talk && place) this.talkWithoutFigure(place); return; }
+      this.goARoom(room);
       if (h) {
         const sp = this.supervisor.root.position; sp.x = h.pos.x + (h.pos.x > (this.currentRoom?.group.position.x ?? 0) ? -1.3 : 1.3); sp.z = Math.min(1.6, h.pos.z + 0.6);
         this.camera.immediate();
         if (talk) this.interact(h);
-      }
+      } else if (talk && place) this.talkWithoutFigure(place);
     });
     live.subscribe(() => this.syncSessions());
     // clic: ir a un sitio; clic en un habitante: ir y hablar; clic en un aparato: ir y usarlo
@@ -558,7 +560,7 @@ export class Shelter {
   // con varios trabajos a la vez (pestañas del intercomunicador), el habitante enseña el más urgente
   private sessionOf(h: Dweller): SessionSummary | undefined {
     // lo que se hace dentro de un worktree lo enseña su copia holográfica, no el habitante
-    return mostUrgent(Object.values(live.get().sessions).filter(s => s.dwellerId === h.id.id && !this.holograms.inWorktree(s)));
+    return mostUrgent(Object.values(live.get().sessions).filter(s => s.roomId === h.room.id && !this.holograms.inWorktree(s)));
   }
   private signatures = new Map<string, string>();
   // each dweller's ✉ n (queuedMark): messages its conversations outside worktrees have not taken yet; and its ⚑
@@ -569,7 +571,7 @@ export class Shelter {
     let changed = false;
     const sessions = Object.values(live.get().sessions);
     for (const h of this.dwellers) {
-      const own = sessions.filter(s => s.dwellerId === h.id.id && !this.holograms.inWorktree(s));
+      const own = sessions.filter(s => s.roomId === h.room.id && !this.holograms.inWorktree(s));
       const q = queuedMark(own), fl = flaggedMark(own);
       if (q) this.queued.set(h.id.id, q); else this.queued.delete(h.id.id);
       if (fl) this.flagged.set(h.id.id, fl); else this.flagged.delete(h.id.id);
@@ -708,7 +710,7 @@ export class Shelter {
     this.portrait?.destroy(); this.portrait = new Portrait(h.p);
     (window as any).__portrait = this.portrait.canvas;
     Dweller.still = true;
-    juego.set({ talkingWith: h.id.id, hint: null });
+    juego.set({ talkingWith: roomPlace(h.room.id), hint: null });
     h.p.stop();
     if (stay) return;
     const sp = this.supervisor.root.position;
@@ -748,6 +750,13 @@ export class Shelter {
     this.goAPoint(target, () => { const sp = this.supervisor.root.position; this.supervisor.goalTurn = Math.atan2(watch.x - sp.x, watch.z - sp.z); });
   }
 
+  // a room with no dweller: its intercom opens with no figure to walk to nor portrait
+  private talkWithoutFigure(place: string) {
+    SFX.open(); this.dropChat();
+    this.portrait?.destroy(); this.portrait = null; (window as any).__portrait = undefined;
+    juego.set({ talkingWith: place, hint: null });
+  }
+
   // hablar con una copia holográfica: su propio intercomunicador, con su retrato en holograma
   interactCopy(f: Copy, walking = false, stay = false) {
     SFX.open();
@@ -762,7 +771,7 @@ export class Shelter {
     if (walking) this.goAChat(new THREE.Vector3(fp.x + sideC * 1.3, room.group.position.y, Math.min(1.7, Math.max(fp.z + 0.35, 1.2))), fp);
     else if (!stay && Math.abs(sp.y - fp.y) < 1) { this.supervisor.stop(); sp.x = fp.x + sideC * 1.3; sp.z = Math.min(1.7, Math.max(fp.z + 0.35, 1.2)); }
     this.holograms.startChat(f, sp);
-    if (stay) { juego.set({ talkingWith: idCopy(f.path), hint: null }); return; }
+    if (stay) { juego.set({ talkingWith: worktreePlace(f.path), hint: null }); return; }
     // los habitantes que estorban en el encuadre se apartan
     for (const o of this.dwellers) {
       if (o.room !== room || o.fixed || Math.abs(o.pos.x - fp.x) > 2.6) continue;
@@ -770,7 +779,7 @@ export class Shelter {
       o.p.goA(new THREE.Vector3(THREE.MathUtils.clamp(fp.x + side * 3.2, sx - measured, sx + measured), o.pos.y, Math.min(o.pos.z, 0.2)), false); o.waitingAfterChat = 8;
     }
     this.supervisor.goalTurn = Math.atan2(fp.x - sp.x, fp.z - sp.z);
-    juego.set({ talkingWith: idCopy(f.path), hint: null });
+    juego.set({ talkingWith: worktreePlace(f.path), hint: null });
     this.chatInView(fp);
   }
 
@@ -933,10 +942,10 @@ export class Shelter {
   }
   // a task board's row: its copy's hologram (or, without one, the room's dweller); the main copy, the room's dweller
   private talkFromBoard(room: Room, row: ShownRow) {
-    const f = row.main ? undefined : this.holograms.ofId(idCopy(row.path));
-    if (f) { this.goACopy(idCopy(row.path), true); return; }
+    const f = row.main ? undefined : this.holograms.ofId(worktreePlace(row.path));
+    if (f) { this.goACopy(worktreePlace(row.path), true); return; }
     const h = this.dwellers.find(x => x.room === room);
-    if (h) this.interact(h, true);
+    if (h) this.interact(h, true); else this.talkWithoutFigure(roomPlace(room.id));
   }
   // what a pointed row of a task board is called: its task and title, or the main copy with its dweller
   private rowCaption(room: Room, row: ShownRow) {

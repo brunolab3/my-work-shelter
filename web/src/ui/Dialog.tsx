@@ -38,7 +38,7 @@ import { tabInView, ModelUsage, IntercomActions, IntercomTab } from './intercom/
 export function Dialog() {
   const id = juego.use(e => e.talkingWith);
   const h = juego.use(e => interlocutor(e.talkingWith, e));
-  const v = intercoms.use(e => e.list.find(x => x.dwellerId === id));
+  const v = intercoms.use(e => e.list.find(x => x.place === id));
   useEffect(() => { if (id) openIntercom(id); else shownWith = null; }, [id]);
   if (!id || !h || !v) return null;
   return <Console key={id} h={h} v={v} />;
@@ -60,7 +60,9 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
   const repo = live.use(e => e.repos[h.room]);
   const copy = h.copy;
   const { p, s, view } = tabInView(v, sessions);
-  const hid = h.id;
+  const hid = h.place;
+  // a room with no dweller is talked to by its name, with no figure to portray
+  const figure = !!copy || h.id !== h.place;
   // the strip holds this intercom's own conversations, in the order they were opened; the others' are reached from the
   // selector and the bar, whose ⋯ N lists them all (ComTabs)
   const flags = useFlags();
@@ -106,7 +108,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
         <div className="console-body">
           <aside className="console-side">
             <WhoSelector h={h} />
-            <div className={'portrait-crt' + (copy ? ' holo' : '')}><LivePortrait /></div>
+            {figure && <div className={'portrait-crt' + (copy ? ' holo' : '')}><LivePortrait /></div>}
             {copy ? <>
               <div className="console-name">{copy.nameAuthor} <span className="mark-copy">◇</span></div>
               <div className="console-nickname">{t('windows.holographicCopy')}</div>
@@ -115,7 +117,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
               <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>
             </> : <>
               <div className="console-name">{h.name}</div>
-              <div className="console-nickname">«{tIs(h.nickname)}»</div>
+              {h.nickname && <div className="console-nickname">«{tIs(h.nickname)}»</div>}
               <StateChip s={s} />
               {repo?.branch && <div className="console-data">{t('windows.branch')} <b>{repo.branch}</b>{repo.changes ? ` · ${t('windows.nChanges', { n: repo.changes })}` : ''}</div>}
             </>}

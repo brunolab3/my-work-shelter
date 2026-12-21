@@ -25,14 +25,14 @@ console.log('Dweller:', h.name, '·', h.nameRoom, '| other:', other?.name ?? '�
 // a conversation started from outside the intercom, as the server does for room and scheduled messages
 const startOutside = d => pg.evaluate(d => window.__client.ask({ t: 'start', dwellerId: d.id, roomId: d.room, prompt: 'Reply only with: ok.', options: { model: 'haiku' } }), d);
 const state = () => pg.evaluate(() => {
-  const talking = window.__game.get().talkingWith, w = window.__intercoms.get().list.find(v => v.dwellerId === talking);
+  const talking = window.__game.get().talkingWith, w = window.__intercoms.get().list.find(v => v.place === talking);
   const a = document.activeElement;
   return { talking, active: w?.active, tabs: w?.tabs.length ?? 0, focused: a?.tagName === 'TEXTAREA' && !!a.closest('.console'), field: document.querySelector('.console textarea')?.value ?? null };
 });
 
 // one conversation of the dweller, in view, typing in it
 const first = await startOutside(h);
-await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: h.id, talk: true } })), h);
+await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), h);
 check(await until(async () => (await pg.$('.console .session')) !== null, 20000), 'the intercom shows the conversation');
 // a fresh shelter asks first whether to trust the folder's Claude Code setup: «No, work without it» (the last option)
 if (await until(async () => (await pg.$('.console .session textarea')) !== null, 5000) === false) {
@@ -61,7 +61,7 @@ if (other) {
   const typing2 = pg.keyboard.type(', and more', { delay: 40 });
   third = await startOutside(other);
   await typing2;
-  check(await until(() => pg.evaluate(sid => window.__intercoms.get().list.some(v => v.dwellerId !== window.__game.get().talkingWith && v.tabs.some(p => p.view.sessionId === sid)), third), 10000), 'the other dweller\'s conversation waits in its own intercom');
+  check(await until(() => pg.evaluate(sid => window.__intercoms.get().list.some(v => v.place !== window.__game.get().talkingWith && v.tabs.some(p => p.view.sessionId === sid)), third), 10000), 'the other dweller\'s conversation waits in its own intercom');
   now = await state();
   check(now.talking === before.talking && now.active === before.active && now.focused, 'the intercom in front, its tab and the focus stay');
   check(now.field?.endsWith('while things happen, and more'), 'and typing keeps landing there');

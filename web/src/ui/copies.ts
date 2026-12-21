@@ -1,16 +1,24 @@
 // Copias holográficas (worktrees) como interlocutores propios: cada copia tiene su intercomunicador, independiente
 // del de su autor, como un clon. Lo que se trabaja dentro de un worktree es de su copia; lo demás, del habitante.
+// Intercoms are keyed by place, never by dweller: a room's main copy (`room:<roomId>`) or a worktree (`wt:<path>`); the
+// figure drawn for a place is only its look (the room's dweller, a hologram of it)
 import type { InfoWorktree, ReviewCopy, SessionSummary } from '@shared/protocol';
 import { live } from '../net/client';
 import { t } from '@shared/language';
-import { juego, type DwellerState, type DwellerSummary } from './gameState';
+import { juego, type DwellerState, type DwellerSummary, type StateUI } from './gameState';
 import { taskCaption, taskKey, worktreeTask } from '@shared/tasks';
 import { taskTitle } from './tasks';
 
-const PREFIX = 'holo:';
-export const idCopy = (path: string) => PREFIX + path;
-export const isCopy = (id: string | null | undefined) => !!id?.startsWith(PREFIX);
-export const copyPath = (id: string) => id.slice(PREFIX.length);
+const ROOM = 'room:', WORKTREE = 'wt:';
+/** A room's main copy as a place */
+export const roomPlace = (roomId: string) => ROOM + roomId;
+/** A worktree (or a review's folder) as a place: also its holographic copy's id */
+export const worktreePlace = (path: string) => WORKTREE + path;
+export const isWorktreePlace = (id: string | null | undefined) => !!id?.startsWith(WORKTREE);
+export const placePath = (id: string) => id.slice(WORKTREE.length);
+/** The room of a main copy's place (undefined for a worktree's) */
+export const placeRoom = (id: string | null | undefined) => id?.startsWith(ROOM) ? id.slice(ROOM.length) : undefined;
+export const isPlace = (id: unknown): id is string => typeof id === 'string' && (id.startsWith(ROOM) || id.startsWith(WORKTREE));
 
 /** Ruta del worktree que contiene `cwd` (de los conocidos o, recién creado por Claude Code, por la forma de su ruta). */
 export function pathWorktree(cwd: string | undefined, known: InfoWorktree[]): string | undefined {
@@ -21,16 +29,33 @@ export function pathWorktree(cwd: string | undefined, known: InfoWorktree[]): st
 
 export const worktreesKnown = (): InfoWorktree[] => Object.values(live.get().repos ?? {}).flatMap(r => r?.worktrees ?? []).filter(w => !w.main);
 
-/** Whose a session is: the copy of the worktree it works in (if its hologram is in the shelter) or its dweller; '' for a
- *  room with no dweller (no intercom window until they are keyed by place) */
-export function sessionOwner(s: SessionSummary, copies = juego.get().copies): string {
-  const path = pathWorktree(s.cwd, worktreesKnown());
-  return path && copies.some(c => c.id === idCopy(path)) ? idCopy(path) : s.dwellerId ?? '';
+/** The place whose intercom a conversation in `roomId` and `cwd` belongs to: the worktree it works in, if its hologram
+ *  is in the shelter, else its room's main copy */
+export function placeOf(roomId: string, cwd: string | undefined, copies = juego.get().copies): string {
+  const path = pathWorktree(cwd, worktreesKnown());
+  return path && copies.some(c => c.id === worktreePlace(path)) ? worktreePlace(path) : roomPlace(roomId);
 }
+/** Whose intercom a session is in (placeOf) */
+export const sessionPlace = (s: SessionSummary, copies = juego.get().copies) => placeOf(s.roomId, s.cwd, copies);
 
-/** Habitante o copia holográfica con ese id. */
-export const interlocutor = (id: string | null | undefined, e = juego.get()): DwellerSummary | undefined =>
-  id ? e.dwellers.find(h => h.id === id) ?? e.copies.find(c => c.id === id) : undefined;
+/** Who is drawn for a place: a worktree's hologram, or the room's dweller (the first one living there); a room with no
+ *  dweller gets a nameless talker of its own (roomTalker) */
+export function interlocutor(id: string | null | undefined, e: Pick<StateUI, 'dwellers' | 'copies'> = juego.get()): DwellerSummary | undefined {
+  if (!id) return;
+  if (isWorktreePlace(id)) return e.copies.find(c => c.id === id);
+  const room = placeRoom(id); if (!room) return;
+  return e.dwellers.find(h => h.room === room) ?? roomTalker(room);
+}
+// the same object while the room doesn't change: the talker is read inside store selectors
+const nameless = new Map<string, DwellerSummary>();
+/** A room with no dweller as a talker: the room's name, no figure (its state comes from its conversations' tabs) */
+function roomTalker(roomId: string): DwellerSummary | undefined {
+  const r = (live.get().state?.rooms as any[] | undefined)?.find(x => x.id === roomId); if (!r) return;
+  const k = JSON.stringify([roomId, r.name, r.path, r.folder]);
+  let h = nameless.get(k);
+  if (!h) nameless.set(k, h = { id: roomPlace(roomId), place: roomPlace(roomId), name: r.name, nickname: '', type: '', bio: '', room: roomId, nameRoom: r.name, path: r.path, folder: r.folder ?? r.path, state: 'idle' });
+  return h;
+}
 
 export function branchCaption(branch: string) { return (branch || t('windows.noBranch')).replace(/^(worktree-)?(shelter|refugio)-/, '').slice(0, 18) || branch; }
 

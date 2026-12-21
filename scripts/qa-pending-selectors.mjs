@@ -33,8 +33,8 @@ await pg.evaluate(({ hs, copy }) => {
     sessions[id] = { id, claudeId: 'c' + i, dwellerId: h.id, roomId: h.room, cwd: '/tmp', state: i === 2 ? 'waiting' : 'idle', unread: false, title: 'Conversation ' + i, pending: 0, helpers: [], tools: 0, turns: 1, updated: now - i * 60000 };
   });
   sessions.qah = { id: 'qah', claudeId: 'ch', dwellerId: copy.id, roomId: copy.room, cwd: copy.path, state: 'idle', unread: false, title: 'Hologram', pending: 0, helpers: [], tools: 0, turns: 1, updated: now };
-  window.__intercoms.set({ list: [...hs.map((h, i) => ({ dwellerId: h.id, tabs: [{ id: 'qp' + i, view: { type: 'session', sessionId: 'qa' + i } }], active: 'qp' + i, maximized: false, z: i, known: [] })),
-    { dwellerId: copy.id, tabs: [{ id: 'qph', view: { type: 'session', sessionId: 'qah' } }], active: 'qph', maximized: false, z: 0, known: [] }] });
+  window.__intercoms.set({ list: [...hs.map((h, i) => ({ place: h.place, tabs: [{ id: 'qp' + i, view: { type: 'session', sessionId: 'qa' + i } }], active: 'qp' + i, maximized: false, z: i, known: [] })),
+    { place: copy.place, tabs: [{ id: 'qph', view: { type: 'session', sessionId: 'qah' } }], active: 'qph', maximized: false, z: 0, known: [] }] });
   window.__live.set(e => ({ ...e, sessions: { ...e.sessions, ...sessions }, state: { ...e.state, settings: { ...e.state?.settings, flaggedConversations: ['c1', 'c2', 'ch'] } } }));
 }, { hs, copy });
 await wait(500);
@@ -53,7 +53,7 @@ check(rows.find(r => r.pending)?.color === rgb(pendingColor) && rows.find(r => r
 await pg.screenshot({ path: `${dir}/qa-pendiente-asomo.png` });
 // the selector above the portrait, talking with room 2's dweller: the closed chip pending and the +1 tag in its colour
 await pg.mouse.move(400, 100); await wait(300);
-await pg.evaluate(id => window.__game.set({ talkingWith: id }), hs[0].id); await wait(800);
+await pg.evaluate(id => window.__game.set({ talkingWith: id }), hs[0].place); await wait(800);
 const who = await pg.evaluate(() => { const c = document.querySelector('.console-who > .chip-terminal'), a = c?.querySelector('.console-who-notice'); return c && { pending: c.classList.contains('pending'), urgent: c.classList.contains('urgent'), border: getComputedStyle(c).borderTopColor, tag: a?.className, tagBg: a && getComputedStyle(a).backgroundColor, title: c.title }; });
 check(who?.pending && !who.urgent && who.border === rgb(pendingColor), `closed selector chip: pending, outlined in its colour (${who?.border})`);
 check(who?.tag?.includes('pending') && who.tagBg === rgb(pendingColor), 'its +1 tag in the pending colour');

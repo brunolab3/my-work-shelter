@@ -24,14 +24,14 @@ export function ComTabs() {
   const open = comList.use(e => e.open);
   const flags = useFlags();
   const button = useRef<HTMLButtonElement>(null);
-  const current = list.find(w => w.dwellerId === talking);
+  const current = list.find(w => w.place === talking);
   const order = useRoomOrder();
   // by room, in the order the Overseer arranged them (new rooms after, where their first-opened tab is), and in it by
-  // whose they are (its dweller, each hologram), each where its first-opened tab is
+  // whose they are (its main copy, each hologram), each where its first-opened tab is
   const items = byRoomOrder(groupTabs(groupTabs(list.flatMap(w => {
-    const o = who(w.dwellerId); if (!o) return [];
+    const o = who(w.place); if (!o) return [];
     return w.tabs.filter(x => w === current || x.view.type === 'session' || x.sessionWait).map((x): ItemTab => ({ ...tabItem(x, o, sessions, flags),
-      group: o.id, who: talkerName(o) }));
+      group: o.place, who: talkerName(o) }));
   }).sort((a, b) => created(a.id) - created(b.id))), x => x.roomId ?? ''), x => x.roomId ?? '', order);
   // dragging a room's header (or ⇧↑↓ on it) moves the whole room; the drop goes to the room whose rows are under the pointer
   const [drag, setDrag] = useState<{ room: string; over?: string } | null>(null);
@@ -74,7 +74,7 @@ export function ComTabs() {
                 e.preventDefault(); e.stopPropagation(); refocus.current = p.roomId!;
                 move(p.roomId!, shown[shown.indexOf(p.roomId!) + step]);
               }}>{p.room}</div>}
-            {o && <div className={'vt-list-who' + (o.copy ? ' of-copy' : '') + (o.id === talking ? ' current' : '')}><TalkerBust x={o} /><b>{p.who}</b>{task && <TaskMark taskKey={task} />}</div>}
+            {o && <div className={'vt-list-who' + (o.copy ? ' of-copy' : '') + (o.place === talking ? ' current' : '')}><TalkerBust x={o} /><b>{p.who}</b>{task && <TaskMark taskKey={task} />}</div>}
           </>;
         }} />
       </div>, document.body)}

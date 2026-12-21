@@ -15,7 +15,7 @@ function setup(o: { sessions?: Partial<SessionSummary>[]; review?: (x: { file?: 
     review: async x => { asked.push(x); return o.review?.(x) ?? {}; },
     sessions: () => (o.sessions ?? []) as SessionSummary[],
     history: async folder => folder === '/r/web' ? [{ claudeId: 'c-old', title: 'Old', modified: 5, cwd: '/r/web' }] : [],
-    dwellerOf: folder => folder.startsWith('/r/web') ? 'h-web' : undefined,
+    roomOf: folder => folder.startsWith('/r/web') ? 'web' : undefined,
     compares,
   };
   const page = (name: string) => path.join(dir, name);
@@ -27,13 +27,13 @@ describe('pageConversation', () => {
   it('a compare page: the conversation that made it, open or to resume with its history in its room\'s dweller', async () => {
     const s = setup();
     s.record({ claudeId: 'c-old', ts: 1, file: s.page('web.html'), branch: 'b', head: 'h1', worktree: '/r/web' });
-    expect(await pageConversation(s.page('web.html'), s.ctx)).toEqual({ folder: '/r/web', resume: { claudeId: 'c-old', title: 'Old', modified: 5, cwd: '/r/web' }, dwellerId: 'h-web' });
+    expect(await pageConversation(s.page('web.html'), s.ctx)).toEqual({ folder: '/r/web', resume: { claudeId: 'c-old', title: 'Old', modified: 5, cwd: '/r/web' }, roomId: 'web' });
     // made again by another conversation, now open: that one
     s.record({ claudeId: 'c-new', ts: 2, file: s.page('web.html'), branch: 'b', head: 'h2', worktree: '/r/web' });
     const open = setup({ sessions: [{ id: 's9', claudeId: 'c-new', state: 'idle', cwd: '/r/web' }] });
     expect(await pageConversation(s.page('web.html'), { ...open.ctx, compares: s.ctx.compares })).toEqual({ folder: '/r/web', sessionId: 's9' });
     // not in its folder's history (a closed one): resumed by its id there
-    expect(await pageConversation(s.page('web.html'), s.ctx)).toEqual({ folder: '/r/web', resume: { claudeId: 'c-new', title: 'b', modified: 2, cwd: '/r/web' }, dwellerId: 'h-web' });
+    expect(await pageConversation(s.page('web.html'), s.ctx)).toEqual({ folder: '/r/web', resume: { claudeId: 'c-new', title: 'b', modified: 2, cwd: '/r/web' }, roomId: 'web' });
   });
 
   it('a review page: its review\'s conversation', async () => {

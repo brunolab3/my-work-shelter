@@ -30,12 +30,12 @@ const URGENCY: Record<string, number> = { waiting: 0, error: 1, working: 2, star
 
 // the intercoms grouped by room: one chip per room, opening the one with the most recent conversation (or the last
 // one in front), in the order the Overseer arranged them in the ⋯ N list (shared/roomOrder.ts); its hover list holds
-// one row per talker of the room (its dweller, each worktree's hologram)
+// one row per talker of the room (its main copy, each worktree's hologram)
 type Com = { v: WindowCom; h: DwellerSummary; sess: SessionSummary[] };
 export function comRooms(list: WindowCom[], sessions: Record<string, SessionSummary>, who: (id: string) => DwellerSummary | null | undefined, order = roomOrderOf(live.get().state?.settings)) {
   const rooms = new Map<string, { room: string; name: string; coms: Com[] }>();
   for (const v of list) {
-    const h = who(v.dwellerId); if (!h) continue;
+    const h = who(v.place); if (!h) continue;
     const sess = v.tabs.map(p => (p.view.type === 'session' ? sessions[p.view.sessionId] : undefined)).filter(Boolean) as SessionSummary[];
     const g = rooms.get(h.room) ?? { room: h.room, name: h.nameRoom, coms: [] };
     g.coms.push({ v, h, sess }); rooms.set(h.room, g);
@@ -46,7 +46,7 @@ export function comRooms(list: WindowCom[], sessions: Record<string, SessionSumm
     const sess = g.coms.flatMap(c => c.sess.map(s => ({ s, h: c.h }))).sort((a, b) => (URGENCY[a.s.state] ?? 5) - (URGENCY[b.s.state] ?? 5) || recentFirst(sessionRecency(a.s), sessionRecency(b.s)));
     // what a click opens: the conversation with something for you (waiting, failed, unread), on its tab; else the latest
     const aTi = sess.find(x => x.s.state === 'waiting' || x.s.state === 'error' || (x.s.state === 'finished' && x.s.unread));
-    return { ...g, latest, sess, aTi, open: () => (aTi ? openConversation(aTi.s.id) : restoreIntercom(latest.v.dwellerId)) };
+    return { ...g, latest, sess, aTi, open: () => (aTi ? openConversation(aTi.s.id) : restoreIntercom(latest.v.place)) };
   });
 }
 
@@ -70,15 +70,15 @@ function rows(): Item[][] {
   const ahead = visible.length ? visible.reduce((a, b) => (b.z > a.z ? b : a)).id : null;
   const { views, hidden } = comOrder(comRooms(intercoms.get().list, live.get().sessions, id => interlocutor(id)), comOutside.get().rooms);
   const coms: Item[] = [...views, ...hidden].map(g => {
-    const inRoom = g.coms.some(c => c.v.dwellerId === talking);
+    const inRoom = g.coms.some(c => c.v.place === talking);
     return {
       key: 'c:' + g.room, isOpen: inRoom,
       open: () => { if (!inRoom) g.open(); }, minimize: minimizeIntercom,
       // closes every intercom of the room; if one asks (something running), its question shows in its window
       close: () => {
-        for (const c of g.coms) closeIntercom(c.v.dwellerId);
-        const question = g.coms.find(c => intercoms.get().list.find(x => x.dwellerId === c.v.dwellerId)?.confirm);
-        if (question && talking !== question.v.dwellerId) restoreIntercom(question.v.dwellerId);
+        for (const c of g.coms) closeIntercom(c.v.place);
+        const question = g.coms.find(c => intercoms.get().list.find(x => x.place === c.v.place)?.confirm);
+        if (question && talking !== question.v.place) restoreIntercom(question.v.place);
       },
     };
   });
@@ -188,7 +188,7 @@ export function Bar({ testid }: { testid?: string } = {}) {
     const more = (m.querySelector('.barra-mas') as HTMLElement | null)?.offsetWidth ?? 0;
     // sticky: those out stay out and the rest in; only the one in front is swapped in, for the least relevant in view
     const before = comOutside.get().rooms.map(s => rooms.findIndex(g => g.room === s)).filter(i => i >= 0);
-    const front = rooms.findIndex(g => g.coms.some(c => c.v.dwellerId === talking));
+    const front = rooms.findIndex(g => g.coms.some(c => c.v.place === talking));
     const newer = overflowChips(ws.map(w => w + gap), rooms.map(roomRank), fits, more + gap, before, front).map(i => rooms[i].room);
     if (newer.join('\n') !== comOutside.get().rooms.join('\n')) comOutside.set({ rooms: newer });
   });
@@ -219,10 +219,10 @@ export function Bar({ testid }: { testid?: string } = {}) {
   // a room's chip: its pilot, the room, its most urgent conversation's state, how many it has open and its ⚑ pending ones
   // (who and what in its title); waiting goes before pending in its colour
   const chip = (g: (typeof rooms)[number], mark: boolean, measure = false) => {
-    const worst = g.sess[0], open = g.coms.some(c => c.v.dwellerId === talking), nFlagged = flaggedOf(g);
-    const h = g.coms.find(c => c.v.dwellerId === talking)?.h ?? g.aTi?.h ?? g.latest.h;
+    const worst = g.sess[0], open = g.coms.some(c => c.v.place === talking), nFlagged = flaggedOf(g);
+    const h = g.coms.find(c => c.v.place === talking)?.h ?? g.aTi?.h ?? g.latest.h;
     // something typed and not sent in one of its intercoms other than the one in front
-    const drafts = g.coms.filter(c => c.v.dwellerId !== talking && c.v.tabs.some(withText));
+    const drafts = g.coms.filter(c => c.v.place !== talking && c.v.tabs.some(withText));
     const kind = 'chip-terminal' + (h.copy ? ' of-copy' : '') + (open ? ' front' : ' minimized') + (worst?.s.state === 'waiting' ? ' urgent' : nFlagged ? ' pending' : '') + (mark ? ' marked' : '');
     const dragKind = (drag?.room === g.room ? ' dragging' : '') + dropMark(g.room);
     const body = <>
@@ -250,11 +250,11 @@ export function Bar({ testid }: { testid?: string } = {}) {
   // open now selected, or else the one its chip opens (the most important); a click brings that talker's intercom,
   // opening it if it had none
   const talkersOf = (g: (typeof rooms)[number]) => roomTalkers(g.room, dwellers, copies, coms, sessions, flags);
-  const isOpen = (g: (typeof rooms)[number]) => g.coms.some(c => c.v.dwellerId === talking);
-  const selected = (g: (typeof rooms)[number]) => isOpen(g) ? talking : (g.aTi?.h ?? g.latest.h).id;
+  const isOpen = (g: (typeof rooms)[number]) => g.coms.some(c => c.v.place === talking);
+  const selected = (g: (typeof rooms)[number]) => isOpen(g) ? talking : (g.aTi?.h ?? g.latest.h).place;
   const talkerRows = (g: (typeof rooms)[number], sel: boolean) => talkersOf(g).map(q => (
-    <TalkerRow key={q.x.id} q={q} current={q.x.id === talking} sel={sel && q.x.id === selected(g)}
-      onClick={() => { setPeek(null); if (q.x.id !== talking) restoreIntercom(q.x.id); }} />
+    <TalkerRow key={q.x.place} q={q} current={q.x.place === talking} sel={sel && q.x.place === selected(g)}
+      onClick={() => { setPeek(null); if (q.x.place !== talking) restoreIntercom(q.x.place); }} />
   ));
   return (
     <div ref={box} data-testid={testid && `${testid}-bar`} className={'bar-windows interactive' + (sel ? ' selecting' : '')}>

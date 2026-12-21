@@ -23,13 +23,14 @@ export function reviewPages(reviews: Pick<Review, 'prs'>[]): { url: string; pr: 
 }
 
 /** «💬 open conversation» (reviewConversation.ts): its open conversation, or the one to resume in the intercom of
- *  `holder` (its copy's hologram, else the dweller the server named, else the Review room's); false when it has none */
+ *  `holder` (its copy's place, else the main copy of the room the server named, else the Review room's); false when it
+ *  has none */
 export function openReviewConversationWith(c: ReviewConversation | undefined, go: { open(sessionId: string): void; resume(hid: string, el: HistoryElement): void },
-  holder: (folder: string, dwellerId?: string) => string | undefined): boolean {
+  holder: (folder: string, roomId?: string) => string | undefined): boolean {
   if (!c) return false;
   if ('sessionId' in c) { go.open(c.sessionId); return true; }
   if (!('resume' in c)) return false;
-  const hid = holder(c.folder, c.dwellerId);
+  const hid = holder(c.folder, c.roomId);
   if (!hid) return false;
   go.resume(hid, c.resume);
   return true;
@@ -37,10 +38,10 @@ export function openReviewConversationWith(c: ReviewConversation | undefined, go
 
 /** A page window's «💬 open conversation» (Browsers.tsx): the conversation that linked it while it is open, else the
  *  one the server finds by its file (page.conversation), else the linking one, closed, to resume; none: undefined */
-export function pageConversationOf(linked: Pick<SessionSummary, 'id' | 'state' | 'claudeId' | 'cwd' | 'worktree' | 'title' | 'dwellerId'> | undefined,
+export function pageConversationOf(linked: Pick<SessionSummary, 'id' | 'state' | 'claudeId' | 'cwd' | 'worktree' | 'title' | 'roomId'> | undefined,
   found: ReviewConversation | undefined): ReviewConversation | undefined {
   if (linked && linked.state !== 'closed') return { folder: linked.worktree ?? linked.cwd, sessionId: linked.id };
   if (found && 'folder' in found) return found;
-  if (linked?.claudeId) return { folder: linked.worktree ?? linked.cwd, resume: { claudeId: linked.claudeId, title: linked.title, modified: 0, cwd: linked.cwd }, dwellerId: linked.dwellerId };
+  if (linked?.claudeId) return { folder: linked.worktree ?? linked.cwd, resume: { claudeId: linked.claudeId, title: linked.title, modified: 0, cwd: linked.cwd }, roomId: linked.roomId };
   return undefined;
 }

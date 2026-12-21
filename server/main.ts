@@ -569,13 +569,11 @@ async function refreshRepos() {
   // the folder and its room exist, whatever happens to that room's dweller
   const owners = worktreeRoom();
   if (dropStaleWorktreeRooms(owners, store.state.rooms.map(r => r.id), existsSync)) store.save();
-  const dwellerOf = (roomId?: string) => roomId ? store.state.dwellers.find(h => h.roomId === roomId)?.id : undefined;
   for (const info of Object.values(repos)) for (const w of info.worktrees) {
     const s = sessions.list().find(x => x.state !== 'closed' && (x.cwd === w.path || x.cwd.startsWith(w.path + path.sep)));
     w.busy = s?.roomId;
-    // a review's hologram keeps the look reviewCopies gave it; `author`: that room's dweller, the client's look until
-    // its holograms go by room
-    if (!w.main && !w.review) { w.room = owners[w.path] ?? s?.roomId; w.author = dwellerOf(w.room) ?? s?.dwellerId; }
+    // the client draws it as its room's dweller; a review's hologram keeps the look reviewCopies gave it
+    if (!w.main && !w.review) w.room = owners[w.path] ?? s?.roomId;
   }
   broadcast({ t: 'repos', repos });
 }
@@ -1370,15 +1368,13 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       const wts = new Map(await Promise.all(rooms.map(async s => [s.id, (await worktreeList(s.path!)).filter(w => !w.main).map(w => w.path)] as const)));
       const v = visitors(wts); broadcast({ t: 'visitors', visitors: v }); return v;
     }
-    // el buscador (⌘K): las últimas conversaciones de cada sala con habitante, juntas y de la más reciente a la más vieja
+    // the search (⌘K): the latest conversations of every room, together and from the newest to the oldest
     case 'conversations.recent': {
       const outside = outsideOpen();
       const lists = await Promise.all(e.rooms.map(async s => {
-        const h = e.dwellers.find(x => x.roomId === s.id);
-        if (!h) return [];
         const dir = folderOf(s);
         if (!existsSync(dir)) return [];
-        try { return (await sessions.history(dir, 6)).map(x => ({ ...x, roomId: s.id, dwellerId: h.id, outside: outside.has(x.claudeId.toLowerCase()) && !x.inProgress })); } catch { return []; }
+        try { return (await sessions.history(dir, 6)).map(x => ({ ...x, roomId: s.id, outside: outside.has(x.claudeId.toLowerCase()) && !x.inProgress })); } catch { return []; }
       }));
       return lists.flat().sort((a, b) => b.modified - a.modified).slice(0, Math.min(40, Number(d.limit) || 20));
     }
@@ -1462,7 +1458,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       review: reviewConversation,
       sessions: () => sessions.list(),
       history: folder => sessions.history(path.resolve(folder)),
-      dwellerOf: folder => { const r = pathRoom(path.resolve(folder)); return r ? store.state.dwellers.find(h => h.roomId === r)?.id : undefined; },
+      roomOf: folder => pathRoom(path.resolve(folder)),
     });
     // the review page's buttons (server/reviewPage.ts): a comment switched, an answer (a long paste, as a snippet file), the
     // answers or the post asked for
@@ -1473,13 +1469,13 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'ladder.verify': {
       const room = workLog.digestRoom();
       const id = await startWork(undefined, { t: 'start', roomId: room, prompt: workLog.verifyPrompt(), options: { permissions: 'auto' } });
-      return { id, roomId: room, dwellerId: sessions.get(id)?.r.dwellerId };
+      return { id, roomId: room };
     }
     // «Draft my career ladder»: the same dweller, in plan mode (nothing is written until the Overseer approves the plan)
     case 'ladder.draft': {
       const room = workLog.digestRoom();
       const id = await startWork(undefined, { t: 'start', roomId: room, prompt: workLog.draftPrompt(), options: { permissions: 'plan' } });
-      return { id, roomId: room, dwellerId: sessions.get(id)?.r.dwellerId };
+      return { id, roomId: room };
     }
     case 'medal.decide': return workLog.decideMedal(String(d.id ?? ''), d.accept === true) ?? null;
     case 'medal.add': { const r = workLog.enterMedal({ award: String(d.award ?? ''), text: String(d.text ?? ''), evidence: [String(d.evidence ?? '')] }); if (!r.ok) throw new Error(r.error); return r.medal; }

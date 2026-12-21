@@ -4,7 +4,9 @@ import { GAME_NAME } from '@shared/protocol';
 
 export type DwellerState = 'sleeping' | 'idle' | 'thinking' | 'working' | 'waiting' | 'finished' | 'error';
 
-export interface DwellerSummary { id: string; name: string; nickname: string; type: string; bio: string; room: string; nameRoom: string; path?: string; folder?: string; state: DwellerState; detail?: string; sessionId?: string; robot?: boolean; copy?: CopyData }
+// a talker: who is drawn for a place (`place`, the intercom's key: copies.ts); `id` is its figure's (a dweller's id, a
+// hologram's place)
+export interface DwellerSummary { id: string; place: string; name: string; nickname: string; type: string; bio: string; room: string; nameRoom: string; path?: string; folder?: string; state: DwellerState; detail?: string; sessionId?: string; robot?: boolean; copy?: CopyData }
 
 // una copia holográfica (worktree) habla con su propio intercomunicador; trabaja como su autor, dentro del worktree
 import type { ReviewCopy } from '@shared/protocol';
@@ -14,12 +16,12 @@ export interface StateUI {
   shelter: string;
   scrap: number;
   dwellers: DwellerSummary[];
-  copies: DwellerSummary[];     // copias holográficas (worktrees): interlocutores propios, con id «holo:<ruta>»
+  copies: DwellerSummary[];     // holographic copies (worktrees): talkers of their own, with id and place «wt:<path>»
   unseenNotifications: number;
   hint: { key: string; text: string } | null;
   currentRoom: string;
   demo: boolean;
-  talkingWith: string | null;     // id del habitante (o de la copia holográfica) con el que hay un diálogo abierto
+  talkingWith: string | null;     // the place (copies.ts) whose intercom is open
   panel: Panel | null;            // aparato abierto (plano, ocupados, ayuda, opciones, salir, cámara acorazada, puerta…)
   panelData: any;
   workIn: { cwd: string; branch: string } | null;   // empezar el próximo trabajo dentro de un worktree

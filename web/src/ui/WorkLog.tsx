@@ -6,6 +6,7 @@ import { client } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
+import { roomPlace } from './copies';
 import { openLink } from './Browsers';
 import { linkMenu } from './linkOptions';
 import { openPreflight } from './Preflight';
@@ -17,9 +18,9 @@ import type { CareerState, LadderProgress } from '@shared/trophies';
 export interface WorkLogData { ledger: Ledger; demo: boolean; ladder: { source: 'local' | 'example' | 'none'; file: string; local: string; errors: string[] }; career: CareerState; progress?: LadderProgress }
 export const readWorkLog = () => client.action<WorkLogData>('workLog.read', {});
 /** The Overseer asks for the ladder's verification: a conversation with Planning's dweller, opened to follow it */
-export const verifyLadder = () => client.action<{ roomId: string; dwellerId?: string }>('ladder.verify', {}).then(r => { SFX.shortSuccess(); closePanel(); goA(r.roomId, r.dwellerId, true); });
+export const verifyLadder = () => client.action<{ roomId: string }>('ladder.verify', {}).then(r => { SFX.shortSuccess(); closePanel(); goA(r.roomId, roomPlace(r.roomId), true); });
 // a plan-mode conversation with that dweller: it asks for the Overseer's instructions and proposes the ladder as a plan
-export const draftLadder = () => client.action<{ roomId: string; dwellerId?: string }>('ladder.draft', {}).then(r => { SFX.shortSuccess(); closePanel(); goA(r.roomId, r.dwellerId, true); });
+export const draftLadder = () => client.action<{ roomId: string }>('ladder.draft', {}).then(r => { SFX.shortSuccess(); closePanel(); goA(r.roomId, roomPlace(r.roomId), true); });
 
 const day = (ts: number) => new Date(ts).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 const RANGE_TEXT: Record<LogRange, string> = { day: 'worklog.range.day', week: 'worklog.range.week', twoWeeks: 'worklog.range.twoWeeks', month: 'worklog.range.month', all: 'worklog.range.all' };

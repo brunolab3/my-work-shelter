@@ -217,7 +217,7 @@ try {
     check(await pg.isVisible(`${convo} ${id('plain-convo-start')}`) && await pg.$eval(`${convo} ${id('plain-convo-tab')}.selected`, x => x.textContent).catch(() => '') !== '', '«+» opens a tab on the start (the untouched one to resume goes, as in the game)');
     // ⌘T another tab on the start, ⌘W closes it (nothing in it: no question)
     const qaHid = await pg.evaluate(() => window.__game.get().talkingWith);
-    const activeTab = () => pg.evaluate(h => { const w = window.__intercoms.get().list.find(c => c.dwellerId === h); return w && { active: w.active, ids: w.tabs.map(x => x.id), type: w.tabs.find(x => x.id === w.active)?.view.type }; }, qaHid);
+    const activeTab = () => pg.evaluate(h => { const w = window.__intercoms.get().list.find(c => c.place === h); return w && { active: w.active, ids: w.tabs.map(x => x.id), type: w.tabs.find(x => x.id === w.active)?.view.type }; }, qaHid);
     const was = await activeTab();
     await pg.click(`${convo} ${id('plain-convo-start')} h3`); await pg.keyboard.press('Meta+t'); await sleep(300);
     const opened = await activeTab();
@@ -309,7 +309,7 @@ try {
     check(landed && (await current()).includes('qa-alpha'), 'and the room shows its main copy\'s conversation');
     // «go to» a dweller to talk (a COM chip, ⌘K, a notice): its room's conversation, from any section
     await pg.click(id('plain-tab-board')); await sleep(200);
-    await pg.evaluate(hid => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { dwellerId: hid, talk: true } })), hid);
+    await pg.evaluate(() => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { place: 'room:qa-alpha', talk: true } })));
     await sleep(400);
     check(await pg.isVisible(convo) && (await current()).includes('qa-alpha') && await pg.$eval(`${convo} ${id('plain-convo-tab')}.selected`, x => x.textContent).catch(() => '') !== '', 'talking to a dweller from the Board opens its room\'s conversation');
     // (and the server's notices that the made-up conversation doesn't exist)

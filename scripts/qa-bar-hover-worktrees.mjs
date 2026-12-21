@@ -36,8 +36,8 @@ try {
   const standing = await pg.waitForFunction(ids => ids.every(id => window.__shelter.holograms.ofId(id)?.ready), holos, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
   check(standing, 'every hologram is assembled');
   // only the owner's intercom is open: the holograms have no panel
-  await pg.evaluate(id => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'bridge', dwellerId: id, talk: true } })), owner.id);
-  await pg.waitForFunction(id => window.__game.get().talkingWith === id, owner.id, { timeout: 30000 });
+  await pg.evaluate(id => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'bridge', place: id, talk: true } })), owner.place);
+  await pg.waitForFunction(id => window.__game.get().talkingWith === id, owner.place, { timeout: 30000 });
   const CHIP = '.bar-row.com > .chip-terminal:not(.barra-mas)', ROWS = '.peek-bar .bar-peek-row';
   check(await pg.waitForSelector(CHIP, { timeout: 15000 }).then(() => true, () => false), 'the bar shows the Command Bridge chip');
   await pg.hover(CHIP); await sleep(400);

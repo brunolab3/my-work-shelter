@@ -105,7 +105,7 @@ try {
     }
     await pg.click(sel); await sleep(200);
   }
-  await pg.evaluate(() => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.dwellerId === hid ? { ...v, maximized: true } : v) })); });
+  await pg.evaluate(() => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.place === hid ? { ...v, maximized: true } : v) })); });
   await sleep(800); await side('5-max');
   await pg.click('.pages-main > .console-x'); await sleep(400); check(await spot() === 'debajo', 'maximized: right below its button'); await side('6-max-paginas'); await pg.click('.pages-main > .console-x');
   await pg.click('.scheduled-session > .console-x'); await sleep(400); check(await spot() === 'debajo', 'maximized: the scheduled list right below its button'); await side('7-max-programados'); await pg.click('.scheduled-session > .console-x');
@@ -140,7 +140,7 @@ try {
     return bad;
   });
   for (const [w, h, n, max] of [[1400, 640, 'a-bajo'], [1600, 1000, 'b-normal'], [1000, 560, 'c-pequeño'], [1400, 640, 'd-max-bajo', true], [1600, 1000, 'e-max', true]]) {
-    await pg.evaluate(max => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.dwellerId === hid ? { ...v, maximized: max } : v) })); }, !!max);
+    await pg.evaluate(max => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.place === hid ? { ...v, maximized: max } : v) })); }, !!max);
     await pg.setViewportSize({ width: w, height: h }); await sleep(800);
     await pg.click('.scheduled-session > .console-x'); await sleep(400);
     await pg.$eval('.pages-list', u => { u.scrollTop = 0; });
@@ -158,7 +158,7 @@ try {
     const now = Date.now(), to = (id, h, target) => ({ id, created: now, when: now + h * 3600e3, requested: '', message: 'Mensaje ' + id, origin: { roomId: holo.room }, target });
     window.__live.set(e => ({ ...e, sessions: {}, scheduled: [to('w1', 1, { type: 'conversation', roomId: holo.room, cwd: wt }), to('m1', 2, { type: 'room', room: holo.room }),
       to('g1', 3, { type: 'conversation', roomId: holo.room, cwd: wt.replace(/qa-7$/, 'gone-1') }), to('w2', 4, { type: 'room', room: holo.room, key: 'QA-7' })] }));
-    window.__game.set({ talkingWith: holo.copy.authorId });
+    window.__game.set({ talkingWith: 'room:' + holo.room });
   }, [holo, wt]);
   await sleep(1500);
   await pg.click('.scheduled-session > .console-x'); await sleep(400);

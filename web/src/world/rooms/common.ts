@@ -794,7 +794,7 @@ export function screenReal(ctx: Context, screen: PhosphorScreen, what: ScreenCon
     const v = live.get() as any;
     const r = v.repos[ctx.room.id];
     const sess = Object.values(v.sessions).filter((s: any) => s.roomId === ctx.room.id && s.state !== 'closed').sort((a: any, b: any) => b.updated - a.updated)[0] as any;
-    const who = sess ? (v.state?.dwellers ?? []).find((h: any) => h.id === sess.dwellerId)?.name ?? t('world.screen.someone') : '';
+    const who = sess ? (v.state?.dwellers ?? []).find((h: any) => h.roomId === sess.roomId)?.name ?? t('world.screen.someone') : '';
     const ago = (ms: number) => { const h = Math.round((Date.now() - ms) / 3600_000); return h < 1 ? t('world.screen.aWhileAgo') : h < 48 ? t('windows.nHAgo', { n: h }) : t('windows.nDaysAgo', { n: Math.round(h / 24) }); };
     let lines: string[];
     if (!r) lines = [t('world.screen.readingRepo')];

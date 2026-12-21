@@ -101,7 +101,7 @@ export const PLAIN: Record<string, LocalizedText> = {
   'plain.convo.terminal': { es: 'Terminal', en: 'Terminal' },
   'plain.convo.terminalHint': { es: 'Terminal en esta copia (t)', en: 'Terminal in this copy (t)' },
   'plain.convo.merge': { es: 'Integrar y limpiar', en: 'Merge and clean' },
-  'plain.convo.mergeHint': { es: '{name} fusiona la rama en la principal y limpia la copia, con sus permisos, en una conversación nueva en la copia principal', en: '{name} merges the branch into the main one and cleans up the copy, with their permissions, in a new conversation in the main copy' },
+  'plain.convo.mergeHint': { es: 'Fusiona la rama en la principal y limpia la copia, en una conversación nueva en la copia principal de {name}', en: 'Merges the branch into the main one and cleans up the copy, in a new conversation in the main copy of {name}' },
   'plain.convo.discard': { es: 'Desechar…', en: 'Discard…' },
   'plain.convo.discardHint': { es: 'Elimina el worktree y su rama (pregunta antes)', en: 'Deletes the worktree and its branch (asks first)' },
   'plain.convo.discardAsk': { es: '¿Eliminar el worktree y su rama?', en: 'Delete the worktree and its branch?' },

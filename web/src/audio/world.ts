@@ -12,7 +12,7 @@ import { world, FLOOR, FRAME, type Room } from '../world/rooms/common';
 import { baseStock } from '@shared/decor';
 import { client, live } from '../net/client';
 import { juego } from '../ui/gameState';
-import { sessionOwner, isCopy, copyPath } from '../ui/copies';
+import { sessionPlace, isWorktreePlace, placePath, placeRoom, roomPlace } from '../ui/copies';
 import { sound, SFX } from './sound';
 import { mix, activeProfiles, type Listen } from './ambience';
 import { Voice, snore, type Species, type Exclamation } from './voices';
@@ -126,18 +126,21 @@ const speaks = new Map<string, { since: number; pause: number }>();   // por hab
 function speciesOf(h: any): Species { return h.id?.type === 'Octocat' ? 'cat' : h.p?.look?.especie === 'robot' ? 'robot' : 'human'; }
 const dweller = (id: string) => world.dwellers().find((h: any) => h.id.id === id);
 
-/** El que habla con ese id: un habitante o una copia holográfica (con la voz de su autor) */
+/** Who speaks for an id: a dweller, a holographic copy (with its author's voice) or a place (ui/copies.ts): a
+ *  worktree's is its hologram, a room's main copy its dweller */
 function speaker(id: string): Speaker | null {
+  const room0 = placeRoom(id);
+  if (room0) { const h = world.dwellers().find((x: any) => x.room?.id === room0); return h ? speaker(h.id.id) : null; }
   const already = speakers.get(id); if (already && !already.voice.dead) return already;
   const ctx = sound.ctx; if (!ctx || !currentView) return null;
-  let pos: () => THREE.Vector3 | null, room: () => Room | null, h: any;
-  if (isCopy(id)) {
-    const f = currentView.holograms.figures.get(copyPath(id)); if (!f) return null;
-    h = dweller(f.authorId); pos = () => f.p.root.position; room = () => f.room;
-  } else { h = dweller(id); if (!h) return null; pos = () => h.pos; room = () => h.room; }
+  let pos: () => THREE.Vector3 | null, room: () => Room | null, h: any, place: string;
+  if (isWorktreePlace(id)) {
+    const f = currentView.holograms.figures.get(placePath(id)); if (!f) return null;
+    h = dweller(f.authorId); pos = () => f.p.root.position; room = () => f.room; place = id;
+  } else { h = dweller(id); if (!h) return null; pos = () => h.pos; room = () => h.room; place = roomPlace(h.room.id); }
   if (!h) return null;
   const voice = new Voice(ctx, { f0: h.id.voice || 140, especie: speciesOf(h), seed: id }, sound.output('voces'), sound.echo);
-  const newer: Speaker = { voice, pos, room, foreground: () => juego.get().talkingWith === id };
+  const newer: Speaker = { voice, pos, room, foreground: () => juego.get().talkingWith === place };
   speakers.set(id, newer); placeVoice(newer, true);
   return newer;
 }
@@ -174,7 +177,7 @@ function onText(sessionId: string, delta: string) {
   // lo que llega se junta y se dice cuando acaba lo anterior: frases enteras, no sílabas sueltas a trompicones
   t.accumulated = (t.accumulated + spoken).slice(-400); txt = t.accumulated; if (!txt.trim()) return;
 
-  const id = sessionOwner(s);
+  const id = sessionPlace(s);
   const now = performance.now() / 1000;
   const fr = speaks.get(id) ?? { since: 0, pause: 0 }; speaks.set(id, fr);
   if (now < fr.pause) return;

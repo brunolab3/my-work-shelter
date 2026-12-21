@@ -11,7 +11,6 @@
 .plain-convo-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* the tabs and, in a room with several dwellers, whom to talk to */
-.plain-convo-who { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; }
 .plain-convo-tabs { display: flex; align-items: stretch; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .plain-convo-tab { display: flex; align-items: center; max-width: 240px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--dim); }
 .plain-convo-tab:hover { background: #20242b; }

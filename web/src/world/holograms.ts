@@ -26,7 +26,7 @@ import type { InfoWorktree, SessionSummary } from '@shared/protocol';
 import { taskColor, hasTaskColor, assignedEpics, NO_TASK_COLOR } from '@shared/tasks';
 import { jiraBoard, knowTasks, taskEpic, verificationMark, versionColors } from '../ui/tasks';
 import type { DwellerState, DwellerSummary } from '../ui/gameState';
-import { idCopy, branchCaption, copyCaption, copyTask, pathWorktree, stateOf } from '../ui/copies';
+import { worktreePlace, branchCaption, copyCaption, copyTask, pathWorktree, stateOf } from '../ui/copies';
 import { talkerWorktrees, shownWorktrees, authorOf, sessionIn, copySummary } from '../ui/talkers';
 import { epicOrder, holoSlot } from './copySpot';
 
@@ -149,7 +149,7 @@ export class Holograms {
 
   private authorOf(w: InfoWorktree, room: Room) {
     const hs = this.r.dwellers;
-    return authorOf(w, hs, hs.filter(h => h.room === room), h => h.id.id);
+    return authorOf(w, hs, hs.filter(h => h.room === room), h => h.id.id, h => h.room.id);
   }
 
   sync() {
@@ -485,7 +485,7 @@ export class Holograms {
     }
     return best;
   }
-  ofId(id: string) { for (const f of this.figures.values()) if (idCopy(f.path) === id) return f; }
+  ofId(id: string) { for (const f of this.figures.values()) if (worktreePlace(f.path) === id) return f; }
   ofSession(id: string) { for (const f of this.figures.values()) if (f.sessionId === id) return f; }
   ofPath(path: string) { const r = path.replace(/\/+$/, ''); for (const f of this.figures.values()) if (f.path.replace(/\/+$/, '') === r) return f; }
 

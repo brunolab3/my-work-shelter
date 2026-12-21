@@ -29,7 +29,7 @@ await pg.evaluate(hs => {
     sessions[id] = { id, dwellerId: h.id, roomId: h.room, cwd: '/tmp', state: i === hs.length - 1 ? 'waiting' : 'idle', unread: false, title: 'Conversation ' + i, pending: 0, helpers: [], tools: 0, turns: 1, updated: now - i * 60000 };
   });
   window.__live.set(e => ({ ...e, sessions: { ...e.sessions, ...sessions } }));
-  window.__intercoms.set({ list: hs.map((h, i) => ({ dwellerId: h.id, tabs: [{ id: 'qp' + i, view: { type: 'session', sessionId: 'qa' + i } }], active: 'qp' + i, maximized: false, z: i, known: [] })) });
+  window.__intercoms.set({ list: hs.map((h, i) => ({ place: h.place, tabs: [{ id: 'qp' + i, view: { type: 'session', sessionId: 'qa' + i } }], active: 'qp' + i, maximized: false, z: i, known: [] })) });
 }, hs);
 await wait(500);
 const cs = await chips();
@@ -73,15 +73,15 @@ await pg.screenshot({ path: `${dir}/qa-barra-com-teclado.png` });
 await pg.keyboard.press('Escape');
 // a hologram in a hidden room: its own row in «+N», and its own header with its task in the ⋯ N list
 await wait(300);
-const hidden = await pg.evaluate(() => { const v = new Set([...document.querySelectorAll('.bar-row.com > .chip-terminal:not(.barra-mas)')].map(x => x.title.split(':')[0])); return window.__game.get().dwellers.find(h => !h.robot && !v.has(h.nameRoom) && window.__intercoms.get().list.some(w => w.dwellerId === h.id)); });
+const hidden = await pg.evaluate(() => { const v = new Set([...document.querySelectorAll('.bar-row.com > .chip-terminal:not(.barra-mas)')].map(x => x.title.split(':')[0])); return window.__game.get().dwellers.find(h => !h.robot && !v.has(h.nameRoom) && window.__intercoms.get().list.some(w => w.place === h.id)); });
 check(!!hidden, 'a hidden room to give a hologram');
 if (hidden) {
-  const copyOf = { ...hidden, id: 'holo:/tmp/shelter-qa-task--x1', copy: { path: '/tmp/shelter-qa-task--x1', branch: 'qa-task', authorId: hidden.id, nameAuthor: hidden.name, nicknameAuthor: hidden.nickname, changes: 0, advanced: 0 } };
+  const copyOf = { ...hidden, id: 'wt:/tmp/shelter-qa-task--x1', place: 'wt:/tmp/shelter-qa-task--x1', copy: { path: '/tmp/shelter-qa-task--x1', branch: 'qa-task', authorId: hidden.id, nameAuthor: hidden.name, nicknameAuthor: hidden.nickname, changes: 0, advanced: 0 } };
   await pg.evaluate(([h, copy]) => {
     const id = copy.id;
     window.__game.set(e => ({ ...e, copies: [...e.copies, copy] }));
     // its intercom before its session, or the game opens one for it first
-    window.__intercoms.set(e => ({ list: [...e.list, { dwellerId: id, tabs: [{ id: 'qph', view: { type: 'session', sessionId: 'qah' } }], active: 'qph', maximized: false, z: 99, known: [] }] }));
+    window.__intercoms.set(e => ({ list: [...e.list, { place: id, tabs: [{ id: 'qph', view: { type: 'session', sessionId: 'qah' } }], active: 'qph', maximized: false, z: 99, known: [] }] }));
     window.__live.set(e => ({ ...e, sessions: { ...e.sessions, qah: { id: 'qah', dwellerId: id, roomId: h.room, cwd: '/tmp/shelter-qa-task--x1', state: 'waiting', unread: false, title: 'Hologram', pending: 0, helpers: [], tools: 0, turns: 1, updated: Date.now() } } }));
   }, [hidden, copyOf]);
   await wait(300);
@@ -98,7 +98,7 @@ if (hidden) {
   // with the dweller's intercom open, not the room's most urgent talker (the waiting hologram): the open one is marked,
   // in its room's chip hover and in the selector above the portrait, also once the rows re-sort
   await pg.keyboard.press('Escape'); await pg.mouse.move(400, 100); await wait(300);
-  await pg.evaluate(id => window.__game.set({ talkingWith: id }), hidden.id); await wait(500);
+  await pg.evaluate(id => window.__game.set({ talkingWith: id }), hidden.place); await wait(500);
   const chip = await pg.evaluate(n => [...document.querySelectorAll('.bar-row.com > .chip-terminal:not(.barra-mas)')].findIndex(x => x.title.startsWith(n + ':')), hidden.nameRoom);
   await pg.hover(chip >= 0 ? `.bar-row.com > .chip-terminal:not(.barra-mas) >> nth=${chip}` : '.bar-row.com > .barra-mas'); await wait(400);
   const peek = await pg.evaluate(() => [...document.querySelectorAll('.peek-bar .bar-peek-row')].filter(x => x.classList.contains('sel') || x.classList.contains('current')).map(x => ({ name: x.querySelector('b')?.textContent, sel: x.classList.contains('sel'), current: x.classList.contains('current') })));
@@ -110,10 +110,10 @@ if (hidden) {
   check(w0.length === 2 && w0.findIndex(x => x.sel) === w0.findIndex(x => x.current) && w0.find(x => x.sel)?.name === hidden.name, `the who selector marks the open one: ${JSON.stringify(w0)}`);
   // the dweller's conversation turns waiting and newest, so it sorts first (the made-up hologram is given back if a refresh dropped it)
   await pg.evaluate(([id, copy]) => {
-    const sid = window.__intercoms.get().list.find(w => w.dwellerId === id).tabs[0].view.sessionId;
+    const sid = window.__intercoms.get().list.find(w => w.place === id).tabs[0].view.sessionId;
     window.__live.set(e => ({ ...e, sessions: { ...e.sessions, [sid]: { ...e.sessions[sid], state: 'waiting', updated: Date.now() + 1000 } } }));
     if (!window.__game.get().copies.some(c => c.id === copy.id)) window.__game.set(e => ({ ...e, copies: [...e.copies, copy] }));
-  }, [hidden.id, copyOf]);
+  }, [hidden.place, copyOf]);
   await wait(300);
   const w1 = await marked();
   check(w1.length === 2 && w1[0].name === hidden.name && w1[0].sel && !w1[1].sel, `and keeps it marked when the rows re-sort: ${JSON.stringify(w1)}`);

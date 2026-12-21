@@ -12,8 +12,8 @@ export interface CtxPageConversation {
   sessions(): SessionSummary[];
   /** the conversations of a folder, to resume one with its title */
   history(folder: string): Promise<HistoryElement[]>;
-  /** the dweller of the room a folder belongs to: whose intercom resumes it */
-  dwellerOf(folder: string): string | undefined;
+  /** the room a folder belongs to: whose intercom resumes it */
+  roomOf(folder: string): string | undefined;
   compares?: string;   // the compare history (tests)
 }
 
@@ -28,8 +28,8 @@ export async function pageConversation(file: string, ctx: CtxPageConversation): 
     const open = ctx.sessions().find(s => s.claudeId === made.claudeId && s.state !== 'closed');
     if (open) return { folder: open.worktree ?? open.cwd, sessionId: open.id };
     const el = (await ctx.history(folder).catch(() => [])).find(x => x.claudeId === made.claudeId);
-    const dwellerId = ctx.dwellerOf(folder);
-    return { folder, resume: el ? { ...el, cwd: el.cwd ?? folder } : { claudeId: made.claudeId, title: made.branch, modified: made.ts, cwd: folder }, ...dwellerId ? { dwellerId } : {} };
+    const roomId = ctx.roomOf(folder);
+    return { folder, resume: el ? { ...el, cwd: el.cwd ?? folder } : { claudeId: made.claudeId, title: made.branch, modified: made.ts, cwd: folder }, ...roomId ? { roomId } : {} };
   }
   const pr = (await readSidecar(f))?.pr;
   return pr ? ctx.review({ url: pr.url }) : {};

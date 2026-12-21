@@ -6,7 +6,7 @@ import { t } from '@shared/language';
 import { juego, type DwellerSummary } from '../gameState';
 import { live } from '../../net/client';
 import { DraftMark, FlagMark, PILOT, stateLabel, type TabState } from '../windows';
-import { branchCaption, copyCaption, copyTask } from '../copies';
+import { branchCaption, copyCaption, copyTask, interlocutor, roomPlace } from '../copies';
 import { taskColor } from '@shared/tasks';
 import { lookOf, lookSignature } from '@shared/appearance';
 import { thumbnail } from '../../ui-core/portraits';
@@ -40,8 +40,9 @@ export function TalkerBust({ x }: { x: DwellerSummary }) {
   return <span className={'console-who-photo' + (x.copy ? ' holo' : '')} style={tone ? { '--tone': tone } as React.CSSProperties : undefined} aria-hidden>{url && <img src={url} alt="" draggable={false} />}</span>;
 }
 
-// The room's talkers (its dwellers, robot-looking ones too, and its worktrees' holographic copies; by state, then last
-// seen first (talkerFirst), those never seen last, dwellers before holograms), each with its intercom panel's open
+// The room's talkers (its main copy, drawn as its dweller, robot-looking ones too, or nameless without one, and its
+// worktrees' holographic copies; by state, then last seen first (talkerFirst), those never seen last, the main copy
+// before holograms), one per place, each with its intercom panel's open
 // conversations and the most urgent one: the selector above the portrait and the bar's hover lists (Bar.tsx) show one row
 // each, with its most urgent conversation's state and when it was last seen, and how many of them are marked as pending
 // (⚑, flags: shared/flagged.ts); the conversations themselves are the tabs
@@ -51,14 +52,15 @@ export const talkerName = (x: DwellerSummary) => x.copy ? `◇ ${copyCaption(x.c
  *  resume's `modified`), or, a hologram without any, when its worktree's HEAD last moved */
 export type Talker = { x: DwellerSummary; sess: SessionSummary[]; first?: SessionSummary; state?: TabState; name: string; draft: boolean; flagged: number; last?: number };
 export function roomTalkers(room: string, dwellers: DwellerSummary[], copies: DwellerSummary[], list: WindowCom[], sessions: Record<string, SessionSummary>, flags: Set<string>): Talker[] {
-  return [...dwellers.filter(x => x.room === room), ...copies.filter(c => talksIn(c, room, REVIEW_ROOM))].map(x => {
-    const tabs = list.find(w => w.dwellerId === x.id)?.tabs ?? [];
+  const main = interlocutor(roomPlace(room), { dwellers, copies });
+  return [...main ? [main] : [], ...copies.filter(c => talksIn(c, room, REVIEW_ROOM))].map(x => {
+    const tabs = list.find(w => w.place === x.place)?.tabs ?? [];
     const sess = tabs.map(p => p.view.type === 'session' ? sessions[p.view.sessionId] : undefined).filter(Boolean) as SessionSummary[];
     const first = [...sess].sort((a, b) => urgency(a) - urgency(b) || b.updated - a.updated)[0];
     const name = talkerName(x);
     const last = lastUsed(sess, tabs) || x.copy?.moved;
     return { x, sess, first, state: tabState(first), name, draft: tabs.some(withText), flagged: flaggedInIntercom(tabs, sessions, flags), last: last || undefined };
-  }).map(q => ({ q, r: { state: q.state, when: q.last ?? 0, name: q.name, id: q.x.id } }))
+  }).map(q => ({ q, r: { state: q.state, when: q.last ?? 0, name: q.name, id: q.x.place } }))
     .sort((a, b) => talkerFirst(a.r, b.r))
     .map(y => y.q);
 }
@@ -83,7 +85,7 @@ export function TalkerRow({ q, current, sel, option, onClick, onMouseEnter }: { 
   );
 }
 
-// Above the portrait, by the tabs: whom else to talk to in the room (its dwellers and its worktrees' holographic copies),
+// Above the portrait, by the tabs: whom else to talk to in the room (its main copy and its worktrees' holographic copies),
 // shown even when the room's own dweller is its only talker (Planning, with no holograms), so it always opens on a row.
 // Closed, a chip like the bar's, lit by the most urgent conversation of who you talk to; open, one row per talker as the
 // bar's hover list (TalkerRow). Picking one brings their intercom to the front on their most urgent conversation; their
@@ -115,8 +117,8 @@ export function WhoSelector({ h }: { h: DwellerSummary }) {
   }, [open, selId]);
   const talkers = roomTalkers(h.room, dwellers, copies, list, sessions, flags);
   if (!talkers.length) return null;
-  const me = talkers.find(q => q.x.id === h.id) ?? talkers[0];
-  const sel = Math.max(0, talkers.findIndex(q => q.x.id === (selId ?? me.x.id)));
+  const me = talkers.find(q => q.x.place === h.place) ?? talkers[0];
+  const sel = Math.max(0, talkers.findIndex(q => q.x.place === (selId ?? me.x.place)));
   // the others with something for you (waiting, unread, failed or marked as pending), most urgent first, pending after
   // waiting: the chip says so while closed, in the colour of the first
   const toReview = talkers.filter(q => q !== me && (q.state === 'waiting' || q.state === 'unread' || q.state === 'error' || q.flagged))
@@ -127,15 +129,15 @@ export function WhoSelector({ h }: { h: DwellerSummary }) {
   const pick = (q: Talker) => {
     setOpen(false);
     if (q === me) return;
-    const pid = q.first && list.find(w => w.dwellerId === q.x.id)?.tabs.find(p => p.view.type === 'session' && p.view.sessionId === q.first!.id)?.id;
-    if (pid) goTab(pid); else restoreIntercom(q.x.id);
+    const pid = q.first && list.find(w => w.place === q.x.place)?.tabs.find(p => p.view.type === 'session' && p.view.sessionId === q.first!.id)?.id;
+    if (pid) goTab(pid); else restoreIntercom(q.x.place);
   };
   const openTarget = () => { setSelId(null); setOpen(x => !x); };
   const key = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (!open) return;
     if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); byKey.current = true; setSelId(talkers[(sel + (e.key === 'ArrowDown' ? 1 : -1) + talkers.length) % talkers.length].x.id); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); byKey.current = true; setSelId(talkers[(sel + (e.key === 'ArrowDown' ? 1 : -1) + talkers.length) % talkers.length].x.place); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(talkers[sel]); }
   };
   return (
@@ -153,7 +155,7 @@ export function WhoSelector({ h }: { h: DwellerSummary }) {
       {open && !list.some(w => w.confirm) && (
         <div className="peek-bar console-who-list" ref={listRef} role="listbox" aria-label={t('windows.talkToSomeoneElse')}
           style={{ '--gap': `${room(box.current)}px`, maxHeight: below(box.current) } as React.CSSProperties}>
-          {talkers.map(q => <TalkerRow key={q.x.id} q={q} current={q === me} sel={talkers[sel] === q} option onClick={() => pick(q)} onMouseEnter={() => setSelId(q.x.id)} />)}
+          {talkers.map(q => <TalkerRow key={q.x.place} q={q} current={q === me} sel={talkers[sel] === q} option onClick={() => pick(q)} onMouseEnter={() => setSelId(q.x.place)} />)}
         </div>
       )}
     </div>

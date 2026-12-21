@@ -46,7 +46,7 @@ export function IntercomActions({ h, s, view, flags, openBoard }: { h: DwellerSu
       <FlagButton c={conversation} flags={flags} />
       <ReviewPR roomId={h.room} s={s} copy={copy} />
       {copy?.review?.page ? <ReviewerPage path={copy.review.page} /> : null}
-      {copy ? <WorktreePRs copy={copy} roomId={h.room} hid={h.id} openBoard={openBoard} /> : null}
+      {copy ? <WorktreePRs copy={copy} roomId={h.room} hid={h.place} openBoard={openBoard} /> : null}
       {copy ? <PreflightButton copy={copy} /> : null}
       {/* with `key`: each conversation with its own list (nothing from the previous tab while its own arrives) */}
       <ScheduledMenu key={'p' + (s?.id ?? (view.type === 'new' ? view.resume?.claudeId : '') ?? '')} h={h} s={s} resume={view.type === 'new' ? view.resume?.claudeId : undefined} />
@@ -67,7 +67,7 @@ export function resumeInTab(hid: string, v: WindowCom, pid: string, el: HistoryE
 export function IntercomTab({ h, v, p, s, view, onExit, frameKeys }: { h: DwellerSummary; v: WindowCom; p: TabCom; s?: SessionSummary; view: View; onExit?: () => void; frameKeys?: (e: KeyboardEvent) => boolean }) {
   const connected = live.use(e => e.connected);
   const claudeOk = live.use(e => e.claudeOk);
-  const hid = h.id;
+  const hid = h.place;
   const exitHere = onExit ?? (() => exit(hid));
   const go = (view: View) => goView(hid, p.id, view);
   const onMenu = () => go({ type: 'menu' });

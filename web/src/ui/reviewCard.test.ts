@@ -28,7 +28,7 @@ describe('aiReviewAction', () => {
 });
 
 describe('openReviewConversationWith', () => {
-  const run = (c: Parameters<typeof openReviewConversationWith>[0], holder: (f: string) => string | undefined = f => 'holo:' + f) => {
+  const run = (c: Parameters<typeof openReviewConversationWith>[0], holder: (f: string) => string | undefined = f => 'wt:' + f) => {
     const did: unknown[] = [];
     const ok = openReviewConversationWith(c, { open: id => did.push(['open', id]), resume: (hid, el) => did.push(['resume', hid, el.claudeId]) }, holder);
     return { ok, did };
@@ -37,12 +37,12 @@ describe('openReviewConversationWith', () => {
     expect(run({ folder: '/r/web-1', sessionId: 's1' })).toEqual({ ok: true, did: [['open', 's1']] });
   });
   it('resumes a closed one in the intercom of its copy\'s hologram', () => {
-    expect(run({ folder: '/r/web-1', resume: { claudeId: 'c1', title: 'x', modified: 1, cwd: '/r/web-1' } })).toEqual({ ok: true, did: [['resume', 'holo:/r/web-1', 'c1']] });
+    expect(run({ folder: '/r/web-1', resume: { claudeId: 'c1', title: 'x', modified: 1, cwd: '/r/web-1' } })).toEqual({ ok: true, did: [['resume', 'wt:/r/web-1', 'c1']] });
     expect(run({ folder: '/r/web-1', resume: { claudeId: 'c1', title: 'x', modified: 1 } }, () => undefined)).toEqual({ ok: false, did: [] });
   });
-  it('resumes in the dweller the server named when its folder has no hologram', () => {
-    const holder = (f: string, d?: string) => d;
-    expect(run({ folder: '/r/web', resume: { claudeId: 'c1', title: 'x', modified: 1 }, dwellerId: 'h-web' }, holder)).toEqual({ ok: true, did: [['resume', 'h-web', 'c1']] });
+  it('resumes in the main copy of the room the server named when its folder has no hologram', () => {
+    const holder = (f: string, r?: string) => r && 'room:' + r;
+    expect(run({ folder: '/r/web', resume: { claudeId: 'c1', title: 'x', modified: 1 }, roomId: 'web' }, holder)).toEqual({ ok: true, did: [['resume', 'room:web', 'c1']] });
   });
   it('does nothing when it has none', () => {
     expect(run({})).toEqual({ ok: false, did: [] });
@@ -51,14 +51,14 @@ describe('openReviewConversationWith', () => {
 });
 
 describe('pageConversationOf', () => {
-  const linked = { id: 's1', state: 'idle' as const, claudeId: 'c1', cwd: '/r/web/sub', worktree: '/r/web', title: 'T', dwellerId: 'h1' };
+  const linked = { id: 's1', state: 'idle' as const, claudeId: 'c1', cwd: '/r/web/sub', worktree: '/r/web', title: 'T', roomId: 'web' };
   it('the conversation that linked the page while it is open, before the server\'s', () => {
     expect(pageConversationOf(linked, { folder: '/x', sessionId: 's2' })).toEqual({ folder: '/r/web', sessionId: 's1' });
   });
   it('closed: the one the server found by the file, else the linking one to resume', () => {
     const closed = { ...linked, state: 'closed' as const };
     expect(pageConversationOf(closed, { folder: '/x', sessionId: 's2' })).toEqual({ folder: '/x', sessionId: 's2' });
-    expect(pageConversationOf(closed, {})).toEqual({ folder: '/r/web', resume: { claudeId: 'c1', title: 'T', modified: 0, cwd: '/r/web/sub' }, dwellerId: 'h1' });
+    expect(pageConversationOf(closed, {})).toEqual({ folder: '/r/web', resume: { claudeId: 'c1', title: 'T', modified: 0, cwd: '/r/web/sub' }, roomId: 'web' });
   });
   it('none: hidden', () => {
     expect(pageConversationOf(undefined, {})).toBeUndefined();

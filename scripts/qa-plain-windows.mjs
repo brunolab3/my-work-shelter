@@ -72,7 +72,7 @@ check((await pg.evaluate(() => window.__windows.browsers.get().list.map(v => v.m
 
 // a stand-in dweller (plain-panels' world.ts publishes the real ones): talking to them opens their room's conversation,
 // docked in the page, not a floating intercom
-await pg.evaluate(r => { window.__game.set({ dwellers: [{ id: 'qa-dweller', name: 'QA', nickname: 'QA', type: 'qa', bio: '', room: r.id, nameRoom: r.name, path: r.folder, state: 'idle' }] }); window.dispatchEvent(new CustomEvent('shelter:go', { detail: { dwellerId: 'qa-dweller', talk: true } })); }, room); await wait(1000);
+await pg.evaluate(r => { window.__game.set({ dwellers: [{ id: 'qa-dweller', place: 'room:' + r.id, name: 'QA', nickname: 'QA', type: 'qa', bio: '', room: r.id, nameRoom: r.name, path: r.folder, state: 'idle' }] }); window.dispatchEvent(new CustomEvent('shelter:go', { detail: { place: 'room:' + r.id, talk: true } })); }, room); await wait(1000);
 const convo = pg.locator('[data-testid=plain-panel-conversation] [data-testid=plain-convo]');
 check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'talking to a dweller shows their room\'s conversation, no intercom window');
 await switcherFrom('the conversation', () => convo.locator('button').first().focus());
@@ -84,7 +84,7 @@ const com = pg.locator(`[data-testid=plain-com-${room.id}]`);
 check(await com.count() === 1, `its COM chip plain-com-${room.id} is on the bar`);
 await shot('windows');
 // (something written keeps its tab when left, as in the game, and so its chip)
-await pg.evaluate(() => window.__intercoms.set(e => ({ list: e.list.map(w => w.dwellerId === 'qa-dweller' ? { ...w, tabs: w.tabs.map(x => ({ ...x, draft: 'QA' })) } : w) })));
+await pg.evaluate(id => window.__intercoms.set(e => ({ list: e.list.map(w => w.place === 'room:' + id ? { ...w, tabs: w.tabs.map(x => ({ ...x, draft: 'QA' })) } : w) })), room.id);
 await pg.click('[data-testid=plain-tab-board]'); await wait(300);
 await com.click(); await wait(500);
 check(await convo.count() === 1 && await pg.locator('.console').count() === 0, 'its COM chip goes back to the room\'s conversation');

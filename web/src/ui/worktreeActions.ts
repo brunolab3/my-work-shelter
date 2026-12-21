@@ -10,15 +10,10 @@ export interface WorktreeInfo { path: string; branch: string; base: string; stat
 
 export const inspectWorktree = (path: string) => client.action<WorktreeInfo>('worktree.inspect', { path });
 
-/** Who merges a copy: its author if they are in the room, else whoever is free, else anyone in it */
-export function mergerOf<H extends { id: string; state: string }>(dwellers: H[], authorId?: string): H | undefined {
-  return dwellers.find(h => h.id === authorId) ?? dwellers.find(h => h.state === 'idle' || h.state === 'sleeping' || h.state === 'finished') ?? dwellers[0];
-}
-
-/** Has `dwellerId` merge the copy's branch into its base and clean up, in a new conversation with their permissions */
-export async function mergeAndClean(roomId: string, path: string, dwellerId: string) {
+/** Merges the copy's branch into its base and cleans up, in a new conversation in its room's main copy */
+export async function mergeAndClean(roomId: string, path: string) {
   const prompt = await client.action<string>('worktree.integratePrompt', { path });
-  client.send({ t: 'start', dwellerId, roomId, prompt, options: {} });
+  client.send({ t: 'start', roomId, prompt, options: {} });
 }
 
 /** Removes the copy and its branch (forced when something would be lost: the caller has asked first); throws the

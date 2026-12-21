@@ -112,7 +112,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
   const [loadingOlder, setLoadingOlder] = useState(false);
   const partial = live.use(e => e.partial[s.id]) ?? '';
   const [text, setText0] = useState(p.draft ?? '');
-  const setText = (t: string | ((x: string) => string)) => setText0(x => { const n = typeof t === 'function' ? t(x) : t; setTab(h.id, p.id, { draft: n }); return n; });
+  const setText = (t: string | ((x: string) => string)) => setText0(x => { const n = typeof t === 'function' ? t(x) : t; setTab(h.place, p.id, { draft: n }); return n; });
   const [commands, setCommands] = useState<Command[]>([]);
   const [selCmd, setSelCmd] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
@@ -158,7 +158,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
     if (uploading(p.attachments)) { SFX.notAllowed(); return; }
     const paths = listsPaths(p.attachments);
     if (!t && !paths.length) return;
-    if (paths.length && (!t || !t.startsWith('/'))) { client.send({ t: 'send', sessionId: s.id, text: t, attachments: paths }); setTab(h.id, p.id, { attachments: undefined }); }
+    if (paths.length && (!t || !t.startsWith('/'))) { client.send({ t: 'send', sessionId: s.id, text: t, attachments: paths }); setTab(h.place, p.id, { attachments: undefined }); }
     else if (t === '/stop' || t === '/parar') client.send({ t: 'interrupt', sessionId: s.id });
     else if (t.startsWith('/btw ')) client.send({ t: 'sideQuestion', sessionId: s.id, question: t.slice(5) });
     else if (t === '/cuaderno') window.dispatchEvent(new CustomEvent('shelter:log', { detail: { sessionId: s.id } }));
@@ -187,8 +187,8 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
   const [modeOpen, setModeOpen] = useState(false);
   const dictation = useDictation({ area, text, setText, onSend: send });
   const esc = useEscDouble();
-  const [onTop, drop] = useDrop(f => attach(h.id, p.id, f));
-  const paste = usePaste(area, setText, (f, x) => attach(h.id, p.id, f, x));
+  const [onTop, drop] = useDrop(f => attach(h.place, p.id, f));
+  const paste = usePaste(area, setText, (f, x) => attach(h.place, p.id, f, x));
   const lineState = s.state === 'starting' ? t('windows.gettingReady') : s.activity ? s.activity.text : workingLive && s.background ? t('windows.waitingNInBackground', { n: s.background }) : workingLive ? t('windows.thinking') : '';
   const helpers = s.helpers.filter(a => a.state === 'working').length;
   return (
@@ -198,7 +198,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
         {entries.length > 0 && <div className="ent system dim notebook-start">{older ? (loadingOlder ? t('windows.log.loadingOlder') : t('windows.log.scrollForOlder')) : t('windows.log.start')}</div>}
         {(s.pending ? entries.filter((e, i) => !(e.type === 'system' && e.text.startsWith('❓')) && !(e.type === 'tool' && i >= entries.length - 3)) : entries).map(e => <Entry key={e.id} e={e} base={folderOf(s)} sessionId={s.id} />)}
         {partial && workingLive && <div className="ent asistente partial" dangerouslySetInnerHTML={{ __html: markdown(partial, folderOf(s)) + '<span class="cursor-typing">▌</span>' }} />}
-        {s.pending && <Pending s={s} p={s.pending} tab={p} hid={h.id} exit={exit} />}
+        {s.pending && <Pending s={s} p={s.pending} tab={p} hid={h.place} exit={exit} />}
         {s.state === 'error' && s.error && <div className="ent error">⚠ {s.error}</div>}
         {s.limit && !workingLive && <div className="ent system">⏳ {limitLine(s.limit)}</div>}
         {s.handoff === 'offered' && !workingLive && <div className="ent system notice-handover">
@@ -210,7 +210,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
       {!!s.queue?.length && <Queued s={s} edit={m => {
         // back to the composer, after whatever is being written, with its attachments
         setText(x => x.trim() ? `${x}\n${m.text}` : m.text);
-        if (m.attachments?.length) changeAttachments(h.id, p.id, l => [...l, ...m.attachments!.map(a => ({ id: `cola-${m.id}-${a.path}`, name: a.name, image: a.image, path: a.path }))]);
+        if (m.attachments?.length) changeAttachments(h.place, p.id, l => [...l, ...m.attachments!.map(a => ({ id: `cola-${m.id}-${a.path}`, name: a.name, image: a.image, path: a.path }))]);
         area.current?.focus();
       }} />}
       {!s.pending && <div className={'line-state' + (modeOpen ? ' mode-open' : '')}>
@@ -232,7 +232,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
               physicsKey(e.nativeEvent);
               if (dictation.key(e)) return;
               if (paste.key(e)) return;
-              if (attachShortcut(e)) { e.preventDefault(); chooseFiles(f => attach(h.id, p.id, f)); return; }
+              if (attachShortcut(e)) { e.preventDefault(); chooseFiles(f => attach(h.place, p.id, f)); return; }
               if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setSelCmd(k => (k + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length); return; }
               if (suggestions.length && e.key === 'Tab') { e.preventDefault(); setText('/' + suggestions[selCmd].name + ' '); return; }
               if (e.key === 'Tab' && e.shiftKey && modeChangeable(s)) { e.preventDefault(); setModeOpen(true); return; }
@@ -243,10 +243,10 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
               if ((e.ctrlKey && (e.key === 'ArrowDown' || e.key === 's')) || e.key === 'PageDown') { e.preventDefault(); scroll(1); return; }
               if (e.key === 'c' && e.ctrlKey && !text) { e.preventDefault(); interrupt(); return; }
             }} />
-          <InputButtons attach={() => chooseFiles(f => attach(h.id, p.id, f))} dictation={dictation} />
+          <InputButtons attach={() => chooseFiles(f => attach(h.place, p.id, f))} dictation={dictation} />
         </div>
       )}
-      {!s.pending && <AttachmentsTray list={p.attachments} remove={removeAttachment(h.id, p.id)} insert={a => { removeAttachment(h.id, p.id)(a.id); paste.insert(a.text!); }} />}
+      {!s.pending && <AttachmentsTray list={p.attachments} remove={removeAttachment(h.place, p.id)} insert={a => { removeAttachment(h.place, p.id)(a.id); paste.insert(a.text!); }} />}
       {!s.pending && <DictationStrip dictation={dictation} />}
       <ComposerHelp send={t('windows.send')} shortcuts={t('windows.shortcutsHint', { cmd: CMD }) + '\n' + t('windows.mode.shortcut')} sendLater={sendLater} armed={esc.armed && t('windows.againDeleteWhatYouWrote')} afterTurn />
     </div>

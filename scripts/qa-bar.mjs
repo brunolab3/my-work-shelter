@@ -20,7 +20,7 @@ const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if 
 const row = c => pg.evaluate(c => [...document.querySelectorAll(`.bar-windows .${c} .chip-terminal`)].map(x => x.textContent.trim()), c);
 const marked = () => pg.evaluate(() => { const m = document.querySelector('.bar-windows .chip-terminal.marked'); return m ? (m.closest('.com') ? 'com:' : 'term:') + m.textContent.trim() : null; });
 const covers = (x, y, sel) => pg.evaluate(([x, y, sel]) => !!document.elementFromPoint(x, y)?.closest(sel), [x, y, sel]);
-const goTalk = h => pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, dwellerId: h.id, talk: true } })), h);
+const goTalk = h => pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), h);
 const hs = await pg.evaluate(() => window.__game.get().dwellers.map(h => ({ id: h.id, room: h.room, path: h.path, name: h.name })));
 const withFolder = hs.filter(h => h.path && h.room !== 'bridge'), withoutRepo = hs.find(h => !h.path);
 const rooms = [...new Set(hs.filter(h => h.path).map(h => h.room))].slice(0, 2);
@@ -51,7 +51,7 @@ check(await pg.isVisible('.bar-windows.selecting') && (await marked())?.startsWi
 await pg.keyboard.press('Escape'); await wait(300);
 check(!(await pg.isVisible('.bar-windows.selecting')) && await pg.evaluate(() => !!document.activeElement?.closest('.window-terminal')), 'Esc sale y el foco vuelve a la terminal (no le llega el Esc)');
 await pg.keyboard.press('Meta+b'); await pg.keyboard.press('ArrowUp'); await pg.keyboard.press('Enter'); await wait(1500);
-check(await pg.isVisible('.console') && await pg.evaluate(id => window.__game.get().talkingWith === id, withFolder[0].id), '↑ e Intro vuelven con el habitante del intercomunicador');
+check(await pg.isVisible('.console') && await pg.evaluate(id => window.__game.get().talkingWith === id, withFolder[0].place), '↑ e Intro vuelven con el habitante del intercomunicador');
 
 // pantalla completa de verdad
 await pg.keyboard.press('Meta+ArrowUp'); await wait(500);

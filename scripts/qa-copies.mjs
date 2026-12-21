@@ -31,7 +31,7 @@ await steps(5);
 // en los primeros segundos tras cargar, las copias aparecen ya en su sitio: se espera
 await new Promise(r => setTimeout(r, 9000));
 const { author, path } = await session('qa_a', { cwd: 'WT:shelter-qa-a', state: 'waiting', pending: { id: 'p1', type: 'permission', title: 'permiso: git push' } });
-const idA = 'holo:' + path + '/.claude/worktrees/shelter-qa-a';
+const idA = 'wt:' + path + '/.claude/worktrees/shelter-qa-a';
 console.log('autor', author, 'room', path);
 // el bucle va a mano: se avanza hasta que la copia llega a su sitio
 const thatUntil = async (f, arg, max = 600) => { for (let i = 0; i < max; i++) { if (await pg.evaluate(f, arg)) return true; await steps(2); await new Promise(r => setTimeout(r, 20)); } return false; };
@@ -40,7 +40,7 @@ await steps(4);
 console.log('1) la copia tiene su propio intercomunicador');
 let e = await pg.evaluate(([id, author]) => {
   const j = window.__game.get();
-  return { copies: j.copies.map(c => c.id), windows: window.__intercoms?.get().list.map(v => [v.dwellerId, v.tabs.length]), strip: j.copies.find(c => c.id === id)?.state, stateAuthor: j.dwellers.find(h => h.id === author)?.state };
+  return { copies: j.copies.map(c => c.id), windows: window.__intercoms?.get().list.map(v => [v.place, v.tabs.length]), strip: j.copies.find(c => c.id === id)?.state, stateAuthor: j.dwellers.find(h => h.id === author)?.state };
 }, [idA, author]);
 console.log('   ', JSON.stringify(e));
 check(e.copies.includes(idA), 'la copia sale en juego.copias');
@@ -72,14 +72,14 @@ await pg.evaluate(author => { window.__shelter.dwellers.find(x => x.id.id === au
 console.log('3) un trabajo del habitante que se muda a un worktree: la conversación sigue con la copia');
 await session('qa_b', { cwd: path, state: 'working' });
 await steps(2);
-await pg.evaluate(author => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: window.__shelter.currentRoom.id, dwellerId: author, talk: true } })), author);
+await pg.evaluate(author => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: window.__shelter.currentRoom.id, place: 'room:' + window.__shelter.currentRoom.id, talk: true } })), author);
 await steps(10);
-check(await pg.evaluate(author => window.__game.get().talkingWith === author, author), 'hablando con el autor');
+check(await pg.evaluate(() => window.__game.get().talkingWith === 'room:' + window.__shelter.currentRoom.id), 'hablando con el autor');
 await session('qa_b', { cwd: 'WT:shelter-qa-b' });
-const idB = 'holo:' + path + '/.claude/worktrees/shelter-qa-b';
+const idB = 'wt:' + path + '/.claude/worktrees/shelter-qa-b';
 await thatUntil(id => window.__game.get().talkingWith === id, idB);
 await steps(20);
-e = await pg.evaluate(([idB, author]) => ({ talking: window.__game.get().talkingWith, windows: window.__intercoms?.get().list.map(v => [v.dwellerId.split('/').pop(), v.tabs.map(p => p.view.sessionId ?? p.view.type)]) }), [idB, author]);
+e = await pg.evaluate(([idB, author]) => ({ talking: window.__game.get().talkingWith, windows: window.__intercoms?.get().list.map(v => [v.place.split('/').pop(), v.tabs.map(p => p.view.sessionId ?? p.view.type)]) }), [idB, author]);
 console.log('   ', JSON.stringify(e));
 check(e.talking === idB, 'el intercomunicador pasa a la copia nueva');
 check(!e.windows.some(([id, ps]) => id === author && ps.includes('qa_b')), 'la pestaña ya no está en la ventana del autor');

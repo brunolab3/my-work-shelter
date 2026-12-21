@@ -73,7 +73,7 @@ try {
     const one = (id, wt, title) => ({ id, dwellerId: h.id.id, roomId: s, cwd: r + '/.claude/worktrees/' + wt, state: 'working', activity: { mode: 'write', text: 'editing src/app.ts' }, unread: false, title, pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now });
     window.__live.set(e => ({ sessions: { ...e.sessions, qa_epic: one('qa_epica', 'shelter-REF-236', 'Persistent sessions'), qa_without: one('qa_sin', 'shelter-REF-244', 'Terminal tools') } }));
   }, [s, repo]);
-  const idA = 'holo:' + repo + '/.claude/worktrees/shelter-REF-236';
+  const idA = 'wt:' + repo + '/.claude/worktrees/shelter-REF-236';
   check(await until(() => pg.evaluate(id => !!window.__shelter.holograms.ofId(id)?.ready, idA), 30000), 'the copies materialise');
   await pg.waitForTimeout(1500);
   const labels = await pg.evaluate(() => [...document.querySelectorAll('.label.with-task')].map(e => ({ name: e.textContent, epic: getComputedStyle(e.querySelector('.epic-mark')).display !== 'none' ? e.querySelector('.epic-mark').title : null })));
@@ -106,7 +106,7 @@ try {
   await pg.screenshot({ path: path.join(dir, 'epicas-fila.png') });
 
   // ---- its intercom: tab and ⋯ N list
-  await pg.evaluate(id => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { dwellerId: id, talk: true } })), idA);
+  await pg.evaluate(id => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { place: id, talk: true } })), idA);
   check(await until(async () => !!(await pg.$('.vt-tab .epic-mark'))), 'the tab of the REF-236 conversation has the diamond');
   check(/REF-200/.test(await pg.getAttribute('.vt-tab .epic-mark', 'title').catch(() => '')), 'its tooltip names the epic');
   await pg.waitForTimeout(400); await pg.screenshot({ path: path.join(dir, 'epicas-pestana.png') });

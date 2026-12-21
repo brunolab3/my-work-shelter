@@ -111,12 +111,12 @@ try {
       { path: folder.replace(/web-12$/, 'web-13'), branch: '', main: false, changes: 0, advanced: 0, review: { key: 'acme/web#13', task: 'QA-7', title: 'Cart totals, part 2', repos: ['acme/web'] } }] } } }));
   }, [board(true), FOLDER, waiting]);
   await publish();
-  const copy = () => pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'holo:' + f), FOLDER);
+  const copy = () => pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'wt:' + f), FOLDER);
   check(await until(async () => { await publish(); return !!(await copy()); }), 'the started review gets its hologram');
   const c = await copy();
   check(c?.room === 'review', `it stands in the Review room (${c?.room})`);
   check(/QA-7 #12/.test(c?.name ?? '') && /web/.test(c?.name ?? ''), `its tag names the task, its PR and its repo (${c?.name})`);
-  const sibling = await pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'holo:' + f.replace(/web-12$/, 'web-13')), FOLDER);
+  const sibling = await pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'wt:' + f.replace(/web-12$/, 'web-13')), FOLDER);
   check(/QA-7 #13/.test(sibling?.name ?? ''), `a stacked PR of the same task has its own hologram, named by its PR (${sibling?.name})`);
   const webRoom = await pg.evaluate(() => window.__live.get().state.rooms.find(s => s.type === 'repo')?.id);
   check(!(await pg.evaluate(id => window.__game.get().copies.some(x => x.room === id), webRoom)), 'no hologram for it in the repo room');
@@ -219,7 +219,7 @@ try {
     await pg.evaluate(() => { window.__browsers.browsers.set({ list: [] }); window.__intercoms.set({ list: [] }); window.__game.set({ talkingWith: null, panel: null, panelData: null }); });
     await pg.evaluate(([file, session]) => window.__browsers.openPage('about:blank', 'QA compare', session, file), [file, session]);
   };
-  const tabsOf = () => pg.evaluate(() => window.__intercoms.get().list.flatMap(w => w.tabs.map(x => ({ who: w.dwellerId, ...x.view }))));
+  const tabsOf = () => pg.evaluate(() => window.__intercoms.get().list.flatMap(w => w.tabs.map(x => ({ who: w.place, ...x.view }))));
   // from an open conversation (openPage's session): the button opens it
   await pg.evaluate(([cwd, h, roomId]) => { const now = Date.now(); window.__live.set(e => ({ sessions: { ...e.sessions, qa_p: { id: 'qa_p', claudeId: 'qa_pc', dwellerId: h, roomId, cwd, state: 'idle', activity: null, unread: false, title: 'Web work', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now } } })); }, [repo, webDweller, webRoomId]);
   await openAs(COMPARE, 'qa_p');

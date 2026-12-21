@@ -6,14 +6,11 @@ import { t } from '@shared/language';
 import { addNotice } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { juego } from './gameState';
-import { idCopy } from './copies';
+import { worktreePlace, roomPlace } from './copies';
 import { openConversation, resumeConversation } from './intercom/state';
 import { openReviewConversationWith } from './reviewCard';
 
-const holder = (folder: string, dwellerId?: string) => {
-  const j = juego.get();
-  return j.copies.find(c => c.id === idCopy(folder))?.id ?? j.dwellers.find(h => h.id === dwellerId)?.id ?? j.dwellers.find(h => h.room === 'review')?.id;
-};
+const holder = (folder: string, roomId?: string) => juego.get().copies.find(c => c.id === worktreePlace(folder))?.place ?? roomPlace(roomId ?? 'review');
 
 const leavePanel = () => { if (juego.get().panel) juego.set({ panel: null, panelData: null }); };
 

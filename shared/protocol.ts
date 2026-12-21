@@ -104,7 +104,7 @@ export interface SessionSummary {
 /** The sender of a notice that repeats (its finished ones pack into one line with a count in the Bridge) */
 export type NoticeGroup = 'reward' | 'review' | 'ci' | 'scheduled' | 'cleanup';
 export interface HistoryElement { claudeId: string; title: string; firstPrompt?: string; modified: number; branch?: string; cwd?: string; inProgress?: string; outside?: boolean; fork?: boolean }   // fuera: sigue abierta en una terminal de tu escritorio; fork: a read-only fork older versions made (room messages), never resumed
-export interface RecentConversation extends HistoryElement { roomId: string; dwellerId: string }   // las del buscador (⌘K), de todas las salas
+export interface RecentConversation extends HistoryElement { roomId: string }   // the search's (⌘K), from every room
 export interface Command { name: string; description?: string; hint?: string }
 
 export interface InfoRepo {
@@ -116,8 +116,9 @@ export interface InfoRepo {
   subrepos?: string[];           // carpeta con varios repos: ala con sala de coordinación
   example?: boolean;             // copia de un repo de ejemplo del refugio de serie (la clona el juego: al retirarla va a la papelera)
 }
-// room: whose task it is (the room of its first conversation; a compare reviewer's copy, the room it reviews for);
-// author: that room's dweller, only a look for the client (its hologram); busy: the room of a conversation working inside
+// room: whose task it is (the room of its first conversation; a compare reviewer's copy, the room it reviews for): the
+// client draws its hologram as that room's dweller; author: a started review's look only (reviewLook, a dweller's id);
+// busy: the room of a conversation working inside
 // moved: when its HEAD last moved (a commit, checkout or rebase there; ms), the time its hologram shows without a conversation
 export interface InfoWorktree { path: string; branch: string; main: boolean; changes: number; advanced: number; moved?: number; busy?: string; external?: boolean; room?: string; author?: string; review?: ReviewCopy }
 /** A started review's hologram in the Review room (shared/reviews.ts): its folder stands in for a worktree. `key`: the

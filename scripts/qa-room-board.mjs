@@ -82,12 +82,12 @@ const pointOf = k => pg.evaluate(([id, k]) => {
   p.project(window.__engine.camera); const r = window.__engine.renderer.domElement.getBoundingClientRect();
   return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
 }, [room.id, k]);
-const ready = await pg.evaluate(path => !!window.__shelter.holograms.ofId('holo:' + path)?.ready, a);
+const ready = await pg.evaluate(path => !!window.__shelter.holograms.ofId('wt:' + path)?.ready, a);
 check(ready, 'the copy\'s hologram is in the room');
 let pt = await pointOf(f.findIndex(r => r.session === 'waiting'));
 await pg.mouse.move(pt.x, pt.y); await steps(3); await pg.mouse.down(); await pg.mouse.up(); await steps(10);
 let talking = await pg.evaluate(() => window.__game.get().talkingWith);
-check(talking === 'holo:' + a, `clicking the waiting row talks to its copy (${talking})`);
+check(talking === 'wt:' + a, `clicking the waiting row talks to its copy (${talking})`);
 await pg.evaluate(() => window.__game.set({ talkingWith: null })); await steps(10);
 pt = await pointOf(0);
 await pg.mouse.move(pt.x, pt.y); await steps(3); await pg.mouse.down(); await pg.mouse.up(); await steps(10);

@@ -24,3 +24,28 @@ try {
   localStorage.setItem(MARKER, String(Math.max(done, MIGRATION_STEP)));
   localStorage.removeItem(OLD_MARKER);
 } catch {}
+
+/** The saved intercoms (`shelter.intercoms`, intercomSync.ts) from before they were keyed by place: each window's
+ *  `dwellerId` becomes its place, a hologram's `holo:<path>` its worktree's `wt:<path>` and a dweller's its room's
+ *  `room:<roomId>` (through `dwellerRoom`, from the server's state: intercom/state.ts runs it again on the welcome).
+ *  Windows that land on the same place join their tabs (a conversation's once). Without `dwellerRoom` (no state yet) a
+ *  dweller's window waits in `pending`, under its old id; with it, one of a dweller no longer in the shelter goes. */
+export function intercomsByPlace(saved: unknown, dwellerRoom?: (id: string) => string | undefined): { list: any[]; pending: any[] } {
+  const list: any[] = [], pending: any[] = [];
+  for (const v of Array.isArray(saved) ? saved : []) {
+    if (!v || typeof v !== 'object') continue;
+    if (typeof v.place === 'string') { list.push(v); continue; }
+    const id = typeof v.dwellerId === 'string' ? v.dwellerId : '';
+    const room = id.startsWith('holo:') ? undefined : dwellerRoom?.(id);
+    const place = id.startsWith('holo:') ? 'wt:' + id.slice('holo:'.length) : room ? 'room:' + room : '';
+    if (!place) { if (id && !dwellerRoom) pending.push(v); continue; }
+    const { dwellerId, ...rest } = v, w = { ...rest, place };
+    const same = list.find(x => x.place === place);
+    if (!same) { list.push(w); continue; }
+    const sessionOf = (p: any) => p?.view?.type === 'session' ? p.view.sessionId : undefined;
+    const tabs = (w.tabs ?? []).filter((p: any) => !sessionOf(p) || !(same.tabs ?? []).some((q: any) => sessionOf(q) === sessionOf(p)));
+    same.tabs = [...same.tabs ?? [], ...tabs];
+    same.known = [...new Set([...same.known ?? [], ...w.known ?? []])];
+  }
+  return { list, pending };
+}

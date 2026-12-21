@@ -79,9 +79,9 @@ export function reviewOfIntercom(reviews: Review[], roomId: string, s?: { roomId
 
 /** A review's conversation, for «💬 open conversation» (server/prAiReview.ts `conversation`): the one open now, or the
  *  last one in its folder to resume with its history; `{}` when it has none */
-/** A conversation to open (review.conversation, page.conversation): open, or to resume in `dwellerId`'s intercom (else
- *  its folder's copy, else the Review room's dweller); none: `{}` */
-export type ReviewConversation = { folder: string; sessionId: string } | { folder: string; resume: HistoryElement; dwellerId?: string } | Record<string, never>;
+/** A conversation to open (review.conversation, page.conversation): open, or to resume in its folder's copy's intercom
+ *  (else `roomId`'s main copy, else the Review room's); none: `{}` */
+export type ReviewConversation = { folder: string; sessionId: string } | { folder: string; resume: HistoryElement; roomId?: string } | Record<string, never>;
 
 /** PRs read from GitHub's GraphQL answer to REVIEW_ROOM_QUERY (server/reviewRoom.ts): requested ones and reviewed ones,
  *  without repeats and without the Overseer's own */
