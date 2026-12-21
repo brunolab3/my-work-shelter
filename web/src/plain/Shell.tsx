@@ -120,7 +120,7 @@ type Item = { place: Match; row?: undefined } | { row: Row; place?: undefined };
 function Switcher({ rooms }: { rooms: PlainRoom[] }) {
   const [query, setQuery] = useState(''), [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null), ul = useRef<HTMLUListElement>(null);
-  const { rows } = useFinderRows(query);
+  const { rows } = useFinderRows(query, true);
   // the rooms and tasks first, then the finder's in its order
   const list = useMemo<Item[]>(() => [...matches(rooms, query).slice(0, 50).map(place => ({ place })),
     ...rows.filter(r => !r.id.startsWith('room:') && !GAME_ONLY.has(r.id)).map(row => ({ row }))], [rooms, query, rows]);

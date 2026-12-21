@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { talkers, authorOf, mostUrgent, shownWorktrees, MAX_COPIES_BY_ROOM } from './talkers';
-import { stateOf, copyTask, copyCaption } from './copies';
+import { stateOf, copyTask, copyCaption, talkerPlace, asPlace } from './copies';
 
 const state = { rooms: [{ id: 'r1', name: 'Repo', path: '/r1' }, { id: 'r2', name: 'Other', path: '/r2' }], dwellers: [{ id: 'a', name: 'Ann', roomId: 'r1' }, { id: 'b', name: 'Bo', roomId: 'r2' }] };
 const wt = (path: string, room?: string) => ({ path, branch: 'feat', main: false, changes: 2, advanced: 0, ...(room ? { room } : {}) });
@@ -15,6 +15,16 @@ describe('talkers (what the world and the plain client publish)', () => {
     expect(dwellers.find(h => h.id === 'b')).toMatchObject({ place: 'room:r2', sessionId: 's4' });
     expect(copies).toHaveLength(1);
     expect(copies[0]).toMatchObject({ id: 'wt:/r1/.claude/worktrees/x', place: 'wt:/r1/.claude/worktrees/x', room: 'r1', state: 'error', sessionId: 's3', copy: { authorId: 'a', changes: 2 } });
+  });
+
+  it('outside the 3D world a talker goes by its place, never its dweller (plain publishes them so)', () => {
+    const repos: any = { r1: { worktrees: [{ ...wt('/r1/.claude/worktrees/ABC-12'), branch: 'x' }, wt('/r1/.claude/worktrees/zz', 'r1')] } };
+    const { dwellers, copies } = talkers(state, repos, {});
+    const ann = dwellers.find(h => h.id === 'a')!, [task, branch] = copies;
+    expect([talkerPlace(ann), talkerPlace(task), talkerPlace(branch)]).toEqual(['Repo', 'Repo · ABC-12', 'Repo · feat']);
+    expect(asPlace(ann)).toMatchObject({ id: 'a', place: 'room:r1', name: 'Repo', nickname: '' });
+    expect(asPlace(task)).toMatchObject({ name: 'Repo · ABC-12', copy: { nameAuthor: 'Repo', nicknameAuthor: '', authorId: 'a' } });
+    expect(JSON.stringify([...dwellers, ...copies].map(asPlace).map(h => [h.name, h.copy?.nameAuthor]))).not.toMatch(/Ann|Bo/);
   });
 
   it('a worktree whose task is another room\'s looks like that room\'s dweller', () => {

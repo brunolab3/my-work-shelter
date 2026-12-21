@@ -407,7 +407,6 @@ export const WINDOWS: Record<string, LocalizedText> = {
   // the queue of a busy conversation (shared/messageQueue.ts): above the composer, and its count on tabs and tags
   'windows.queue.title': { es: 'En cola ({n})', en: 'Queued ({n})' },
   'windows.queue.hint': { es: 'Los cogerá al acabar la herramienta en curso o el turno', en: 'It takes them when the current tool call or turn ends' },
-  'windows.queue.fromRoomDweller': { es: '{room} ({dweller})', en: '{room} ({dweller})' },
   'windows.queue.scheduled': { es: 'PROGRAMADO', en: 'SCHEDULED' },
   'windows.queue.game': { es: 'EL JUEGO', en: 'THE GAME' },
   'windows.queue.withdraw': { es: 'Retirar', en: 'Withdraw' },

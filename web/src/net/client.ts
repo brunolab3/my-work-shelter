@@ -41,7 +41,11 @@ export const live = new Store<LiveData>({ connected: false, attempts: 0, restart
 // Notices stay until read (the older ones folded into one group: Avisos in web/src/ui/Bridge.tsx), up to the latest
 // MAX_NOTICES; questions don't count and stay until answered
 const MAX_NOTICES = 30;
+/** Notice groups this page doesn't show: the plain client has no economy, so no reward toasts (they name a dweller) */
+export const hiddenNoticeGroups = new Set<string>();
+
 export function addNotice(level: string, text: string, question?: NoticeQuestion, group?: string) {
+  if (group && hiddenNoticeGroups.has(group)) return;
   live.set(e => {
     const l = [...e.notices, { id: Date.now() + Math.random(), level, text, question, group }];
     let excess = l.filter(a => !a.question).length - MAX_NOTICES;

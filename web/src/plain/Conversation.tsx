@@ -163,7 +163,7 @@ function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSum
   const copy = h.copy;
   return (
     <div className="plain-rail-body">
-      <div className="plain-rail-who"><b>{copy ? `◇ ${copy.branch || t('windows.noBranch')}` : h.name}</b><span className="plain-dim">{h.nameRoom}</span></div>
+      <div className="plain-rail-who"><b>{copy ? `◇ ${copy.branch || t('windows.noBranch')}` : t('plain.mainCopy')}</b><span className="plain-dim">{h.nameRoom}</span></div>
       <PlaceActions {...place} />
       <StateChip s={s} />
       {copy ? <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>

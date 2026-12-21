@@ -31,10 +31,10 @@ export const QUEUE_FAILURE: Record<Exclude<QueueOutcome, 'ok'>, string> = { take
 /** Only what the Overseer typed can be withdrawn or edited: another room's message is not theirs to change */
 export const withdrawable = (m: QueuedMessage) => m.origin.kind === 'overseer';
 
-/** Who sent it, as the intercom shows it before the message */
+/** Who sent it, as the intercom shows it before the message: another room goes by its name, never its dweller's */
 export function originLabel(o: MessageOrigin | undefined): string {
   if (!o || o.kind === 'overseer') return t('windows.you');
-  if (o.kind === 'room') return o.dweller ? t('windows.queue.fromRoomDweller', { room: o.room, dweller: o.dweller }) : o.room;
+  if (o.kind === 'room') return o.room;
   return t(o.kind === 'scheduled' ? 'windows.queue.scheduled' : 'windows.queue.game');
 }
 

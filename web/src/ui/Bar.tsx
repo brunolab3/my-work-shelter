@@ -19,7 +19,7 @@ import { Store } from './store';
 import { writing } from '../ui-core/keyboard';
 import { SFX } from '../ui-core/audio';
 import { MAC, CMD, FlagMark } from './windows';
-import { interlocutor } from './copies';
+import { interlocutor, talkerPlace } from './copies';
 import { overflowChips } from './tabOrder';
 import { browsers, SPOTS, pageTitle, onFront as navOnFront, minimize as navMinimize, close as navClose } from './Browsers';
 import { windowGit, onFrontGit, minimizeGit, closeGit } from './git/window';
@@ -213,7 +213,8 @@ export function Bar({ testid }: { testid?: string } = {}) {
   });
   // the «+N» list opens on hover or click, and by itself while the keyboard is on one of the rooms behind it
   const inHidden = !!sel && validRow(fs, sel.row) === 0 && Math.min(sel.i, fs[0].length - 1) >= views.length;
-  const whoIs = (h: DwellerSummary) => h.copy ? t('windows.authorSHolographicCopyBranch', { author: h.copy.nameAuthor, branch: h.copy.branch }) : h.name;
+  // a talker in the chip's title goes by its place (`Room`, `Room · KEY`), never its dweller's name
+  const whoIs = (h: DwellerSummary) => talkerPlace(h);
   // how many of a room's conversations in its intercoms are marked as pending (⚑, shared/flagged.ts), closed ones too
   const flaggedOf = (g: (typeof rooms)[number]) => flaggedInIntercom(g.coms.flatMap(c => c.v.tabs), sessions, flags);
   // a room's chip: its pilot, the room, its most urgent conversation's state, how many it has open and its ⚑ pending ones
@@ -240,7 +241,7 @@ export function Bar({ testid }: { testid?: string } = {}) {
           e.preventDefault(); e.stopPropagation(); refocus.current = g.room;
           moveChip(g.room, step);
         }}
-        title={`${g.name}: ${g.coms.map(c => whoIs(c.h)).join(', ')}\n${worst ? `${whoIs(worst.h)} · ${STATE_TEXT[worst.s.state] ?? worst.s.state} · ${worst.s.title || t('windows.conversation')}\n` : ''}${nFlagged ? t(nFlagged > 1 ? 'windows.flag.marksTitle' : 'windows.flag.markTitle', { n: nFlagged }) + '\n' : ''}${drafts.length ? t('windows.unsentDraftWith', { who: drafts.map(c => whoIs(c.h)).join(', ') }) + '\n' : ''}${open ? t('windows.clickToMinimize') : t('windows.clickToGoBackTo', { name: whoIs(g.aTi?.h ?? g.latest.h) })}\n${t('windows.moveChip')}`}>
+        title={`${g.coms.map(c => whoIs(c.h)).join(', ')}\n${worst ? `${whoIs(worst.h)} · ${STATE_TEXT[worst.s.state] ?? worst.s.state} · ${worst.s.title || t('windows.conversation')}\n` : ''}${nFlagged ? t(nFlagged > 1 ? 'windows.flag.marksTitle' : 'windows.flag.markTitle', { n: nFlagged }) + '\n' : ''}${drafts.length ? t('windows.unsentDraftWith', { who: drafts.map(c => whoIs(c.h)).join(', ') }) + '\n' : ''}${open ? t('windows.clickToMinimize') : t('windows.clickToGoBackTo', { name: whoIs(g.aTi?.h ?? g.latest.h) })}\n${t('windows.moveChip')}`}>
         {body}
       </button>
     );

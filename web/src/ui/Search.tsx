@@ -17,7 +17,7 @@ import { openPanel, goA, busy, openGitOfRoom } from './Panels';
 import { minimizeIntercom, openConversation, resumeConversation, ago, sessionInView } from './intercom/state';
 import { toClaudeApp, takeASurface } from './surface';
 import { reloadView } from '../ui-core/view';
-import { sessionPlace, placeOf, interlocutor, roomPlace } from './copies';
+import { sessionPlace, placeOf, interlocutor, roomPlace, talkerPlace } from './copies';
 import { openBrowser } from './Browsers';
 import { openGit } from './git/window';
 import { musicShortcut } from './Disco';
@@ -156,8 +156,9 @@ export function Search() {
 }
 
 /** The finder's results for what is typed: open and recent conversations, scheduled messages, actions (PR lists and
- *  pre-flights among them) and, typing, dwellers and rooms; also the plain client's switcher's (web/src/plain/Shell.tsx) */
-export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversation[] | null } {
+ *  pre-flights among them) and, typing, dwellers and rooms; also the plain client's switcher's (web/src/plain/Shell.tsx),
+ *  with no dwellers (`places`: it lists rooms and tasks itself). Conversations go by their place, never a dweller */
+export function useFinderRows(q: string, places = false): { rows: Row[]; recent: RecentConversation[] | null } {
   const [recent, setRecent] = useState<RecentConversation[] | null>(recentLast);
   const sessions = live.use(e => e.sessions);
   const dwellers = juego.use(e => e.dwellers);
@@ -170,13 +171,14 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
     const words = normal(q).split(/\s+/).filter(Boolean);
     const searching = words.length > 0;
     const nameOf = (place: string) => interlocutor(place, { dwellers, copies });
+    const label = (h: ReturnType<typeof nameOf>) => h ? talkerPlace(h) : '?';
     const out: Row[] = [];
     // conversaciones abiertas: las que te esperan, delante
     const openSessions = Object.values(sessions).filter(s => s.state !== 'closed').sort((a, b) => (STATE_ORDER[a.state] ?? 5) - (STATE_ORDER[b.state] ?? 5) || recentFirst(sessionRecency(a), sessionRecency(b)));
     for (const s of openSessions as SessionSummary[]) {
       const h = nameOf(sessionPlace(s, copies));
       const p = score(words, s.title, `${h?.name ?? ''} ${h?.nameRoom ?? ''} conversacion chat`);
-      if (p) out.push({ id: 'sess:' + s.id, section: t('panels.searchOpenConversations'), text: s.title || t('windows.conversation'), hint: `${h?.name ?? '?'} · ${h?.nameRoom ?? ''}`, state: s.state, f: () => openConversation(s.id, true), p: p + 2 });
+      if (p) out.push({ id: 'sess:' + s.id, section: t('panels.searchOpenConversations'), text: s.title || t('windows.conversation'), hint: label(h), state: s.state, f: () => openConversation(s.id, true), p: p + 2 });
     }
     // recientes del archivo (las que no están abiertas ya)
     const liveIds = new Set(openSessions.map(s => s.claudeId).filter(Boolean));
@@ -187,7 +189,7 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
       const p = score(words, r.title, `${h?.name ?? ''} ${h?.nameRoom ?? ''} ${r.branch ?? ''} conversacion chat reciente`);
       if (!p || (!searching && n >= 6)) continue;
       n++;
-      out.push({ id: 'rec:' + r.claudeId, section: t('panels.searchRecentConversations'), text: r.title, hint: `${h?.name ?? ''} · ${h?.nameRoom ?? ''} · ${ago(r.modified)}${r.outside ? ' · ' + t('windows.openOnYourDesktop') : ''}`,
+      out.push({ id: 'rec:' + r.claudeId, section: t('panels.searchRecentConversations'), text: r.title, hint: `${label(h)} · ${ago(r.modified)}${r.outside ? ' · ' + t('windows.openOnYourDesktop') : ''}`,
         f: () => { if (r.outside) { SFX.notAllowed(); addNotice('warning', t('panels.thatConversationIsStillOpen')); return; } onShelter(); resumeConversation(place, r, true); }, p });
     }
     // mensajes programados (server/scheduled.ts): cuándo, quién y a dónde; Enter abre la conversación que lo
@@ -198,7 +200,7 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
       if (!p) continue;
       const open = Object.values(sessions).find(y => y.state !== 'closed' && ((x.origin.claudeId && y.claudeId === x.origin.claudeId) || y.id === x.origin.sessionId));
       out.push({ id: 'prog:' + x.id, section: t('panels.scheduledMessages'), text: x.message.replace(/\s+/g, ' ').slice(0, 140),
-        hint: t('panels.scheduledFor', { when: describeWhenShort(x.when), dweller: h?.name ?? '?', room: room?.name ?? x.origin.roomId }) + (x.target.type === 'room' ? ' ' + t('panels.scheduledToRoom', { room: x.target.room }) : ''),
+        hint: t('panels.scheduledFor', { when: describeWhenShort(x.when), room: room?.name ?? x.origin.roomId }) + (x.target.type === 'room' ? ' ' + t('panels.scheduledToRoom', { room: x.target.room }) : ''),
         f: () => { if (open) openConversation(open.id, true); else { onShelter(); goA(x.origin.roomId, roomPlace(x.origin.roomId), true); } }, p: p + 1 });
     }
     // acciones: sin escribir, las recurrentes (las que más usas) delante
@@ -210,7 +212,7 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
     const typed = words.find(w => /^[a-z][a-z0-9]+-\d+$/.test(w))?.toUpperCase();
     if (typed && taskHasPRs(typed, jiraBoard.get().prs) && !out.some(f => f.id === 'preflight:' + typed)) { const a = preflightAction(typed); out.push({ id: a.id, section: t('windows.actions'), text: a.text, hint: a.hint, f: a.f, p: 4 }); }
     if (searching) {
-      for (const h of dwellers) { const p = score(words, t('windows.talkToName', { name: h.name }), `${h.nickname} ${h.nameRoom} habitante`); if (p) out.push({ id: 'dweller:' + h.id, section: t('panels.dwellers'), text: t('windows.talkToName', { name: h.name }), hint: h.nameRoom, f: () => { onShelter(); goA(h.room, h.place, true); }, p }); }
+      if (!places) for (const h of dwellers) { const p = score(words, t('windows.talkToName', { name: h.name }), `${h.nickname} ${h.nameRoom} habitante`); if (p) out.push({ id: 'dweller:' + h.id, section: t('panels.dwellers'), text: t('windows.talkToName', { name: h.name }), hint: h.nameRoom, f: () => { onShelter(); goA(h.room, h.place, true); }, p }); }
       for (const s of rooms) { const p = score(words, t('panels.goToRoom', { room: s.name }), `${s.type} sala`); if (p) out.push({ id: 'room:' + s.id, section: t('panels.searchRooms'), text: t('panels.goToRoom', { room: s.name }), hint: s.path ? s.path.replace(/^\/Users\/[^/]+/, '~') : undefined, f: () => { onShelter(); goA(s.id); }, p }); }
     }
     // con algo escrito, por secciones en el orden de la mejor de cada una
@@ -218,7 +220,7 @@ export function useFinderRows(q: string): { rows: Row[]; recent: RecentConversat
     const best = new Map<string, number>();
     for (const f of out) best.set(f.section, Math.max(best.get(f.section) ?? 0, f.p));
     return out.sort((a, b) => (best.get(b.section)! - best.get(a.section)!) || (a.section === b.section ? b.p - a.p : a.section.localeCompare(b.section))).slice(0, 40);
-  }, [q, sessions, recent, dwellers, copies, rooms, scheduled]);
+  }, [q, places, sessions, recent, dwellers, copies, rooms, scheduled]);
   return { rows, recent };
 }
 

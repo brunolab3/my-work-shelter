@@ -33,8 +33,8 @@ describe('the queue of a busy conversation', () => {
   it("only the Overseer's own messages can be withdrawn or edited", () => {
     expect(queue.map(withdrawable)).toEqual([true, false, false]);
   });
-  it('says who sent each one', () => {
-    expect(queue.map(m => originLabel(m.origin))).toEqual(['TÚ', 'Command Bridge (Néstor)', 'PROGRAMADO']);
+  it('says who sent each one: a room by its name, never its dweller', () => {
+    expect(queue.map(m => originLabel(m.origin))).toEqual(['TÚ', 'Command Bridge', 'PROGRAMADO']);
     expect(originLabel({ kind: 'room', roomId: 'git', room: 'Control de Versiones' })).toBe('Control de Versiones');
     expect(originLabel(undefined)).toBe('TÚ');
   });

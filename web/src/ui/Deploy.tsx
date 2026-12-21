@@ -57,7 +57,6 @@ const blocks = (list: PRBoard[]) => list.reduce<{ task: string; prs: PRBoard[] }
 // with `task`, that task's board: only its own PRs (a blocker from another task shows only as a line on its card)
 export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBack: () => void; task?: string }) {
   const room = live.use(e => e.state?.rooms?.find((s: any) => s.id === roomId));
-  const dweller = live.use(e => (e.state?.dwellers ?? []).find((h: any) => h.roomId === roomId));
   live.use(e => e.verifications);   // the merged cards' 🔭 mark follows the verification
   const [gh, setGh] = useState<DataGH | null>(memory.gh ?? null);
   const [manual, setManual] = useState<BlockerManual[]>(memory.manual ?? []);
@@ -134,7 +133,7 @@ export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBa
     else if (e.code === 'KeyR') { load(); SFX.click(); }
     else if (e.code === 'KeyP' && !task) askPlan();
     else if (e.code === 'KeyF' && sel) preflight(pRTask(sel), selCard());
-  }, [columns, col, i, sel, marking, manual, prs, blockers, dweller]);
+  }, [columns, col, i, sel, marking, manual, prs, blockers]);
 
   // flechas: del PR que bloquea al que espera, medidas sobre las fichas ya pintadas
   const canvas = useRef<HTMLDivElement>(null);
@@ -229,7 +228,7 @@ export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBa
       <div className="button-bar">
         <button className="button-workshop" onClick={toggleCompact}>{compact ? t('panels.normalView') : t('panels.compactView')}</button>
         {sel && <button className="button-workshop" onClick={e => preflight(pRTask(sel), e.currentTarget)} title={t('preflight.actionHint')}>{t('preflight.keyF', { key: pRTask(sel) })}</button>}
-        {!task && <button className="button-workshop" onClick={askPlan} title={t('panels.handsTheBoardToWho', { who: dweller?.name ?? t('panels.theRoomSDweller') })}>{dweller ? t('panels.pAskNameForThe', { name: dweller.name }) : t('panels.pAskForTheDeployment')}</button>}
+        {!task && <button className="button-workshop" onClick={askPlan} title={t('panels.handsTheBoardToWho', { room: room?.name ?? roomId })}>{t('panels.pAskForTheDeployment')}</button>}
       </div>
       <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.pr')} <kbd>Enter</kbd>{marking ? t('panels.waitsForThisOne') : t('panels.openThePr')} <kbd>B</kbd>{t('panels.markWhichOneItWaits')} <kbd>X</kbd>{t('panels.removeTheMarked')} <kbd>C</kbd>{compact ? t('panels.normalView') : t('panels.compactView')} <kbd>H</kbd>{showMerged ? t('panels.hideMerged') : t('panels.showMerged')} {!task && <><kbd>P</kbd>{t('panels.deploymentPlan')} </>}<kbd>F</kbd>{t('preflight.title')} <kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{marking ? t('panels.cancel') : t('menu.back')}</Keys>
     </Device>

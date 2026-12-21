@@ -57,6 +57,15 @@ function roomTalker(roomId: string): DwellerSummary | undefined {
   return h;
 }
 
+/** The name a talker's place goes by outside the 3D world (lists, ⌘K, tooltips, the plain client): its room, or
+ *  `Room · KEY` for a worktree (its task, else its branch); never a dweller's (as placeLabel, shared/tasks.ts) */
+export const talkerPlace = (h: Pick<DwellerSummary, 'nameRoom' | 'copy'>) =>
+  h.copy ? `${h.nameRoom} · ${copyTask(h.copy) ?? branchCaption(h.copy.branch)}` : h.nameRoom;
+
+/** A talker as the plain client publishes it: named by its place, with no nickname (a hologram's author by its room) */
+export const asPlace = (h: DwellerSummary): DwellerSummary =>
+  ({ ...h, name: talkerPlace(h), nickname: '', ...h.copy ? { copy: { ...h.copy, nameAuthor: h.nameRoom, nicknameAuthor: '' } } : {} });
+
 export function branchCaption(branch: string) { return (branch || t('windows.noBranch')).replace(/^(worktree-)?(shelter|refugio)-/, '').slice(0, 18) || branch; }
 
 /** A copy's task: its worktree's or, for a review's hologram (the Review room), its PR's (a lone PR's has none): its

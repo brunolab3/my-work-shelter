@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { t } from '@shared/language';
 import { formatMb, memoryLight, RUNNING_REFRESH_MS, type DevServer, type GamePart, type ProcessInfo, type RunningSnapshot } from '@shared/runningThings';
 import { client, live, addNotice } from '../net/client';
-import { interlocutor, sessionPlace } from './copies';
+import { interlocutor, sessionPlace, talkerPlace } from './copies';
 import { intercoms } from './intercom/state';
 import { memoryReloadButton, reloadForMemory, windowMemory } from './memoryReload';
 import { formatAge, groupKey, groupRows, groupTree, memoryThreshold, pollWhileOpen, shortCommand, type GroupedTree, type ProcessGroup } from './runningList';
@@ -22,14 +22,14 @@ const PART: Record<GamePart, string> = {
   renderer: t('panels.running.part.renderer'), gpu: t('panels.running.part.gpu'), terminals: t('panels.running.part.terminals'), helper: '',
 };
 
-function dwellerName(sessionId: string) {
+function placeName(sessionId: string) {
   if (!sessionId) return t('panels.running.unknownConversation');
-  const s = live.get().sessions[sessionId];
-  return (s && interlocutor(sessionPlace(s))?.name) ?? s?.title ?? sessionId;
+  const s = live.get().sessions[sessionId], h = s && interlocutor(sessionPlace(s));
+  return (h && talkerPlace(h)) ?? s?.title ?? sessionId;
 }
-// the dweller and its conversation: «Néstor · Running things indicator»
+// the place and its conversation: «work-shelter · ABC-1 · Running things indicator»
 function who(sessionId: string) {
-  const name = dwellerName(sessionId), title = live.get().sessions[sessionId]?.title;
+  const name = placeName(sessionId), title = live.get().sessions[sessionId]?.title;
   return title && title !== name ? `${name} · ${title}` : name;
 }
 

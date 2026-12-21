@@ -2,7 +2,7 @@
 // here may import web/src/engine/, web/src/world/ or three (guarded by imports.test.ts beside it).
 import '../migrateStorage';
 import { createRoot } from 'react-dom/client';
-import { client, live } from '../net/client';
+import { client, live, hiddenNoticeGroups } from '../net/client';
 import { watchFirstMap } from '../ui-core/focus';
 import { wireWindow } from '../ui/appWindow';
 import { language, t } from '@shared/language';
@@ -12,6 +12,7 @@ import './panels';
 import { Windows, qaWindows } from './windows';
 import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx): the page's look wins over the game's
 
+hiddenNoticeGroups.add('reward');   // the economy is the game's: no «Néstor has finished: +n scrap» here
 document.documentElement.lang = language();
 document.title = t('plain.title');
 createRoot(document.getElementById('plain')!).render(<><Windows /><Shell /></>);   // the windows first: windows.tsx

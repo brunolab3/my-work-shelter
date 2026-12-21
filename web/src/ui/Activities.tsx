@@ -2,7 +2,7 @@
 // galería de tiro, hidroponía, radio y generador; y el cuaderno de las conversaciones (R).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego, type Panel } from './gameState';
-import { interlocutor, sessionPlace } from './copies';
+import { interlocutor, sessionPlace, talkerPlace } from './copies';
 import { t, tIs } from '@shared/language';
 import { live, client } from '../net/client';
 import { SFX, sound } from '../ui-core/audio';
@@ -332,8 +332,8 @@ function Log() {
   const sessions = live.use(e => e.sessions);
   const g = juego.use(e => e);
   const requested = juego.use(e => e.panelData?.sessionId);
-  // as listed: who is drawn for its place, then title
-  const whose = (s: SessionSummary) => interlocutor(sessionPlace(s, g.copies), g)?.name ?? s.roomId;
+  // as listed: its place (room, task), then title
+  const whose = (s: SessionSummary) => { const h = interlocutor(sessionPlace(s, g.copies), g); return h ? talkerPlace(h) : s.roomId; };
   const recency = (s: SessionSummary) => sessionRecency(s, `${whose(s)} ${s.title ?? ''}`);
   const list = Object.values(sessions).sort((a, b) => recentFirst(recency(a), recency(b)));
   const [sel, setSel] = useState<string | null>(requested ?? null);

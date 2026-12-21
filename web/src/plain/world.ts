@@ -4,14 +4,15 @@
 import { live } from '../net/client';
 import { juego } from '../ui/gameState';
 import { talkers } from '../ui/talkers';
-import { interlocutor, isWorktreePlace, placePath } from '../ui/copies';
+import { interlocutor, isWorktreePlace, placePath, asPlace } from '../ui/copies';
 import { view, go, showPanel, currentRoom } from './view';
 import { sectionOf, taskId, placeOfView } from './model';
 
 let signature = '';
 const publish = () => {
   const { state, repos, sessions } = live.get();
-  const { dwellers, copies } = talkers(state, repos, sessions);
+  // plain shows places, never dwellers (asPlace)
+  const all = talkers(state, repos, sessions), dwellers = all.dwellers.map(asPlace), copies = all.copies.map(asPlace);
   const next = JSON.stringify([dwellers, copies]);
   if (next !== signature) { signature = next; juego.set({ dwellers, copies }); }
   const room = currentRoom(view.get()) ?? '';

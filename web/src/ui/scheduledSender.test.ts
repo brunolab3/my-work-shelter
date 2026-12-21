@@ -8,8 +8,8 @@ const origin = { roomId: 'bridge' };
 
 describe('scheduledSender', () => {
   beforeAll(() => setLanguage('en'));
-  it('names another room and its dweller', () => {
-    expect(scheduledSender({ origin, from: { kind: 'room', roomId: 'git', room: 'Version Control', dweller: 'Ana' } }, name)).toBe('from Version Control (Ana)');
+  it('names another room, never its dweller', () => {
+    expect(scheduledSender({ origin, from: { kind: 'room', roomId: 'git', room: 'Version Control', dweller: 'Ana' } }, name)).toBe('from Version Control');
     expect(scheduledSender({ origin, from: { kind: 'room', roomId: 'git', room: 'Version Control' } }, name)).toBe('from Version Control');
   });
   it('names the Overseer, by sender or by the overseer flag', () => {
