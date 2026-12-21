@@ -1,12 +1,12 @@
-// QA del intercomunicador como ventana, con teclado real (Playwright) y sesiones reales de Claude Code (Haiku, dos
-// trabajos cortos; el primero pide permiso para crear un archivo y se queda esperando: nunca se aprueba): Esc y ← son «atrás» en los menús; un habitante lleva dos trabajos a la vez en dos pestañas (⌘T);
-// ⌘↓ minimiza a la barra y desde la barra se vuelve con lo mismo (también lo escrito sin enviar); ⌘↑ amplía; Esc
-// arriba del todo vuelve al refugio sin parar nada; ⌘W con un trabajo en marcha pregunta (Esc cancela, Intro cierra);
-// × sin nada en marcha cierra sin preguntar.
-// Uso: node scripts/qa-intercom.mjs [url] [carpeta-capturas]   (servidor en marcha; SHELTER_DATOS para el token;
-// mejor con un refugio de pruebas: SHELTER_DATOS=/tmp/x npm run dev)
-// Ojo: lanza sesiones reales de Claude Code (gastan de tu plan) y puede aprobar permisos: úsalo contra un refugio de
-// pruebas (arranca el juego con SHELTER_DATOS=/ruta/temporal), nunca contra el tuyo.
+// QA of the intercom as a window, with a real keyboard (Playwright) and real Claude Code sessions (Haiku, two short jobs;
+// the first, with «Ask me» permissions, asks to create a file and waits: it is never approved): Esc and ← are «back» in
+// the menus; one place runs two jobs at once in two tabs (⌘T); ⌘↓ minimizes to the bar and the bar brings it back as it
+// was (what was typed and not sent too); ⌘↑ maximizes; Esc at the top goes back to the shelter without stopping
+// anything; ⌘W with a job running asks (Esc cancels, Enter closes); × with nothing running closes without asking.
+// Sessions are found by place (their room and `place.kind === 'main'`), never by dweller.
+// Usage: node scripts/qa-intercom.mjs [url] [screenshots-folder]   (server running; SHELTER_DATOS for the token)
+// Careful: it starts real Claude Code sessions (they spend your plan): run it against a test shelter (start the game
+// with SHELTER_DATOS=/temporary/path), never against yours.
 import { chromium } from 'playwright';
 import { withToken } from './token.mjs';
 const [url0 = 'http://127.0.0.1:3778', dir = '_capturas'] = process.argv.slice(2);
@@ -19,106 +19,117 @@ await pg.waitForFunction(() => typeof window.__ready === 'function', null, { tim
 await pg.evaluate(async () => { await window.__ready(); window.__game.set({ panel: null, panelData: null }); });
 const wait = ms => pg.waitForTimeout(ms);
 let failures = 0;
-const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if (!ok) failures++; };
+const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FAIL ') + text); if (!ok) failures++; };
 const tabs = () => pg.evaluate(() => [...document.querySelectorAll('.console .vt-tab')].map(p => p.textContent.replace('×', '').trim()));
 const options = () => pg.evaluate(() => [...document.querySelectorAll('.console .options-console li')].map(l => l.textContent.replace('▶', '').trim()));
 const until = async (f, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await wait(300); } return false; };
-const sessionsOf = hid => pg.evaluate(id => Object.values(window.__live.get().sessions).filter(s => s.dwellerId === id && s.state !== 'closed').map(s => s.state), hid);
+const sessionsOf = roomId => pg.evaluate(r => Object.values(window.__live.get().sessions).filter(s => s.roomId === r && s.place?.kind === 'main' && s.state !== 'closed').map(s => s.state), roomId);
 const chooseMenu = async text => { const i = (await options()).findIndex(o => o.startsWith(text)); for (let k = 0; k < i; k++) await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); await wait(400); };
+// in the new-job form: the chip that is on in a row of chips («Model», «Permissions»)
+const chipOn = row => pg.evaluate(r => [...document.querySelectorAll('.console .row-chips')].find(x => x.querySelector('.lbl')?.textContent === r)?.querySelector('.chip.on')?.textContent, row);
+// Tab to the chips, ← to Haiku (the last model) and, with `ask`, ↓↓ and ← until the permissions are «Ask me»
+const haiku = async ask => {
+  await pg.keyboard.press('Tab'); await pg.keyboard.press('ArrowLeft');
+  if (!ask) return;
+  await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowDown');
+  for (let k = 0; k < 5 && (await chipOn('Permissions')) !== 'Ask me'; k++) await pg.keyboard.press('ArrowLeft');
+};
 
-// un habitante de una sala con carpeta, sin trabajos
-const h = await pg.evaluate(() => { const hs = window.__game.get().dwellers; const vs = Object.values(window.__live.get().sessions); return hs.find(h => h.path && h.room !== 'bridge' && !h.robot && !vs.some(s => s.dwellerId === h.id && s.state !== 'closed')) ?? hs.find(h => h.path); });
-console.log('Habitante:', h.name, '·', h.nameRoom);
+// a repo room's dweller, with no jobs in its main copy
+const h = await pg.evaluate(() => { const g = window.__game.get(), vs = Object.values(window.__live.get().sessions); const repos = window.__shelter.rooms.filter(r => r.type === 'repo' && r.id !== 'bridge').map(r => r.id); return g.dwellers.find(h => h.path && repos.includes(h.room) && !h.robot && !vs.some(s => s.roomId === h.room && s.place?.kind === 'main' && s.state !== 'closed')) ?? g.dwellers.find(h => h.path && repos.includes(h.room)); });
+console.log('Dweller:', h.name, '·', h.nameRoom);
 await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), h);
 await pg.waitForSelector('.console .options-console');
-check((await tabs()).length === 1, 'al hablar se abre el intercomunicador con una pestaña');
+check((await tabs()).length === 1, 'talking opens the intercom with one tab');
 
-// ---- atrás sin bajar a «Volver»
-await chooseMenu('Ver su ficha');
-check(await pg.isVisible('.console .card'), 'abre la ficha');
+// ---- back without going down to «Back»
+await chooseMenu('View their profile');
+check(await pg.isVisible('.console .card'), 'it opens the profile');
 await pg.keyboard.press('Escape'); await wait(300);
-check(await pg.isVisible('.console') && (await options())[0]?.startsWith('Empezar'), 'Esc en la ficha vuelve al menú (no cierra)');
-await chooseMenu('Retomar');
-await until(async () => !(await pg.textContent('.console .voice'))?.includes('Buscando'), 8000);
+check(await pg.isVisible('.console') && (await options())[0]?.startsWith('Start a new job'), 'Esc in the profile goes back to the menu (does not close)');
+await chooseMenu('Resume a previous job');
+await until(async () => !/Searching|Looking for/.test(await pg.textContent('.console .voice') ?? ''), 8000);
 await pg.keyboard.press('ArrowLeft'); await wait(300);
-check((await options())[0]?.startsWith('Empezar'), '← en el archivo vuelve al menú');
+check((await options())[0]?.startsWith('Start a new job'), '← in the archive goes back to the menu');
 
-// ---- primer trabajo (pedirá permiso para escribir: queda «te espera», en marcha; nunca se aprueba)
-await chooseMenu('Empezar');
-await pg.keyboard.type('Crea con la herramienta Write el archivo qa-intercom-borrar.txt con el texto hola. No hagas nada más.', { delay: 2 });
-await pg.keyboard.press('Tab'); await pg.keyboard.press('ArrowLeft');   // modelo: Haiku (el último)
+// ---- first job (asks permission to write: it stays «waiting», running; never approved)
+await chooseMenu('Start a new job');
+await pg.keyboard.type('Use the Write tool to create the file qa-intercom-delete.txt with the text hello. Do nothing else.', { delay: 2 });
+await haiku(true);
+check(await chipOn('Model') === 'Haiku' && await chipOn('Permissions') === 'Ask me', 'Haiku with «Ask me» permissions');
 await pg.keyboard.press('Enter');
-check(await until(async () => (await sessionsOf(h.id)).length === 1, 15000), 'el primer trabajo arranca');
-check(await until(async () => (await pg.$('.console .session')) !== null, 8000), 'y la pestaña pasa a la conversación');
-// ---- segundo trabajo a la vez, en otra pestaña
+check(await until(async () => (await sessionsOf(h.room)).length === 1, 15000), 'the first job starts');
+check(await until(async () => (await pg.$('.console .session')) !== null, 8000), 'and the tab turns into the conversation');
+// ---- a second job at once, in another tab
 await pg.keyboard.press('Meta+t'); await wait(500);
-check((await tabs()).length === 2 && (await options())[0]?.startsWith('Empezar'), '⌘T abre una pestaña con el menú');
-await chooseMenu('Empezar');
-await pg.keyboard.type('Responde solo: hola dos.', { delay: 2 });
-await pg.keyboard.press('Tab'); await pg.keyboard.press('ArrowLeft');
+check((await tabs()).length === 2 && (await options())[0]?.startsWith('Start a new job'), '⌘T opens a tab with the menu');
+await chooseMenu('Start a new job');
+await pg.keyboard.type('Reply only: hello two.', { delay: 2 });
+await haiku(false);
 await pg.keyboard.press('Enter');
-check(await until(async () => (await sessionsOf(h.id)).length === 2, 15000), 'el mismo habitante lleva dos trabajos a la vez (el servidor ya no lo rechaza)');
-check(!(await pg.isVisible('.teletype.error')), 'sin avisos de error');
-await until(async () => (await sessionsOf(h.id)).some(e => e === 'waiting'), 40000);
-await pg.screenshot({ path: `${dir}/qa-intercom-pestanas.png` });
-check((await sessionsOf(h.id)).includes('waiting'), 'el primero te espera (permiso) mientras el otro va a lo suyo: ' + (await sessionsOf(h.id)).join(', '));
+check(await until(async () => (await sessionsOf(h.room)).length === 2, 15000), 'the same place runs two jobs at once');
+check(!(await pg.isVisible('.teletype.error')), 'no error notices');
+await until(async () => (await sessionsOf(h.room)).some(e => e === 'waiting'), 40000);
+await pg.screenshot({ path: `${dir}/qa-intercom-tabs.png` });
+check((await sessionsOf(h.room)).includes('waiting'), 'the first one waits for you (permission) while the other gets on with its own: ' + (await sessionsOf(h.room)).join(', '));
 
-// ---- minimizar y volver: lo mismo que antes, con lo escrito
+// ---- minimize and come back: as it was, with what was typed
 await pg.keyboard.press('Meta+1'); await wait(500);
-await pg.click('.console .request .options-console li:last-child').catch(() => {});   // «No, y te digo por qué…» deja escribir
+await pg.click('.console .request .options-console li:last-child').catch(() => {});   // «No, and I'll tell you why…» lets you type
 await wait(300);
-await pg.keyboard.type('borrador sin enviar', { delay: 2 });
+await pg.keyboard.type('unsent draft', { delay: 2 });
 await pg.keyboard.press('Meta+ArrowDown'); await wait(600);
-check(!(await pg.isVisible('.console')) && await pg.isVisible('.bar-windows .com .chip-terminal'), '⌘↓ minimiza: vuelves al refugio y queda en la barra');
-check(await pg.evaluate(() => window.__game.get().talkingWith === null), 'el refugio vuelve a tener el mando (se puede andar)');
+check(!(await pg.isVisible('.console')) && await pg.isVisible('.bar-windows .com .chip-terminal'), '⌘↓ minimizes: back to the shelter, and it stays in the bar');
+check(await pg.evaluate(() => window.__game.get().talkingWith === null), 'the shelter has the controls again (you can walk)');
 const chip = await pg.textContent('.bar-windows .com .chip-terminal');
-check(/te espera/.test(chip) && /\(2\)/.test(chip), 'la barra dice cómo va lo más urgente y que hay dos trabajos: ' + chip.trim());
+check(/waiting/.test(chip) && /\(2\)/.test(chip), 'the bar says how the most urgent one is doing and that there are two jobs: ' + chip.trim());
 await pg.click('.bar-windows .com .chip-terminal'); await wait(1500);
-check(await pg.isVisible('.console') && (await tabs()).length === 2, 'desde la barra se vuelve con el habitante, con sus dos pestañas');
+check(await pg.isVisible('.console') && (await tabs()).length === 2, 'the bar brings the intercom back, with its two tabs');
 const written = await pg.evaluate(() => document.querySelector('.console textarea')?.value ?? '');
-check(written === 'borrador sin enviar', 'y con lo que estaba escrito sin enviar');
+check(written === 'unsent draft', 'and with what was typed and not sent');
 
-// ---- ampliar y restaurar
+// ---- maximize and restore
 await pg.keyboard.press('Meta+ArrowUp'); await wait(400);
 const width = await pg.evaluate(() => document.querySelector('.console')?.getBoundingClientRect().width);
-check(await pg.isVisible('.console.maximized') && width > 1400, '⌘↑ amplía a toda la pantalla');
-await pg.screenshot({ path: `${dir}/qa-intercom-ampliado.png` });
+check(await pg.isVisible('.console.maximized') && width > 1400, '⌘↑ maximizes to the whole screen');
+await pg.screenshot({ path: `${dir}/qa-intercom-maximized.png` });
 await pg.keyboard.press('Meta+ArrowDown'); await wait(400);
-check(await pg.isVisible('.console') && !(await pg.isVisible('.console.maximized')), '⌘↓ restaura sin minimizar');
+check(await pg.isVisible('.console') && !(await pg.isVisible('.console.maximized')), '⌘↓ restores without minimizing');
 
-// ---- cerrar con algo en marcha: pregunta
+// ---- closing with something running: it asks
 await pg.keyboard.press('Meta+w'); await wait(400);
-check(await pg.isVisible('.console .vt-confirm'), '⌘W con un trabajo en marcha pide confirmación');
-await pg.screenshot({ path: `${dir}/qa-intercom-confirmar.png` });
+check(await pg.isVisible('.console .vt-confirm'), '⌘W with a job running asks for confirmation');
+await pg.screenshot({ path: `${dir}/qa-intercom-confirm.png` });
 await pg.keyboard.press('Escape'); await wait(300);
-check(!(await pg.isVisible('.vt-confirm')) && (await tabs()).length === 2 && await pg.isVisible('.console'), 'Esc cancela y no cierra nada');
+check(!(await pg.isVisible('.vt-confirm')) && (await tabs()).length === 2 && await pg.isVisible('.console'), 'Esc cancels and closes nothing');
 await pg.keyboard.press('Meta+w'); await wait(300); await pg.keyboard.press('Enter');
-check(await until(async () => (await sessionsOf(h.id)).length === 1, 8000) && (await tabs()).length === 1, 'Intro cierra esa conversación y solo esa');
-// ---- Esc arriba del todo: al refugio, sin parar nada
-await until(async () => (await sessionsOf(h.id))[0] === 'finished' || (await sessionsOf(h.id))[0] === 'idle', 60000);
+check(await until(async () => (await sessionsOf(h.room)).length === 1, 8000) && (await tabs()).length === 1, 'Enter closes that conversation and only that one');
+// ---- Esc at the top: to the shelter, without stopping anything
+await until(async () => (await sessionsOf(h.room))[0] === 'finished' || (await sessionsOf(h.room))[0] === 'idle', 60000);
 await pg.evaluate(() => document.querySelector('.console textarea')?.focus());
 await pg.keyboard.press('Escape'); await wait(500);
-check(!(await pg.isVisible('.console')) && (await sessionsOf(h.id)).length === 1, 'Esc en la conversación vuelve al refugio y la conversación sigue abierta');
+check(!(await pg.isVisible('.console')) && (await sessionsOf(h.room)).length === 1, 'Esc in the conversation goes back to the shelter and the conversation stays open');
 await pg.click('.bar-windows .com .chip-terminal'); await wait(1500);
 await pg.click('.console .buttons-window button:last-child'); await wait(600);
-check(!(await pg.isVisible('.console')) && !(await pg.isVisible('.vt-confirm')) && !(await pg.isVisible('.bar-windows .com .chip-terminal')), '× sin nada en marcha cierra sin preguntar y se va de la barra');
-check(await until(async () => (await sessionsOf(h.id)).length === 0, 8000), 'y la conversación queda cerrada (en el archivo)');
-// ---- una sala especial (Logística) también trabaja: en su carpeta propia, sin opción de worktree
+check(!(await pg.isVisible('.console')) && !(await pg.isVisible('.vt-confirm')) && !(await pg.isVisible('.bar-windows .com .chip-terminal')), '× with nothing running closes without asking and leaves the bar');
+check(await until(async () => (await sessionsOf(h.room)).length === 0, 8000), 'and the conversation is closed (in the archive)');
+// ---- a special room (Planning) works too: in its own folder, with no worktree option
 const lg = await pg.evaluate(() => window.__game.get().dwellers.find(h => h.room === 'logistics'));
 if (lg) {
   await pg.evaluate(h => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: h.room, place: h.place, talk: true } })), lg);
   await pg.waitForSelector('.console .options-console');
-  await chooseMenu('Empezar');
-  check(!(await pg.evaluate(() => [...document.querySelectorAll('.console .row-chips .lbl')].some(x => x.textContent === 'Worktree'))), `${lg.name} (Logística): sin opción de worktree`);
-  await pg.keyboard.type('Responde solo: hola desde logística.', { delay: 2 });
-  await pg.keyboard.press('Tab'); await pg.keyboard.press('ArrowLeft'); await pg.keyboard.press('Enter');
-  check(await until(async () => (await sessionsOf(lg.id)).length === 1, 15000) && !(await pg.isVisible('.teletype.error')), `${lg.name} empieza un trabajo (antes: «Esta sala no tiene carpeta»)`);
-  const cwd = await pg.evaluate(id => Object.values(window.__live.get().sessions).find(s => s.dwellerId === id && s.state !== 'closed')?.cwd, lg.id);
-  check(/\/salas\/logistica$/.test(cwd ?? ''), 'en la carpeta propia de la sala: ' + cwd);
-  check(await until(async () => ['finished', 'idle'].includes((await sessionsOf(lg.id))[0]), 60000), 'y termina');
+  await chooseMenu('Start a new job');
+  check(!(await pg.evaluate(() => [...document.querySelectorAll('.console .row-chips .lbl')].some(x => x.textContent === 'Worktree'))), `${lg.name} (Planning): no worktree option`);
+  await pg.keyboard.type('Reply only: hello from planning.', { delay: 2 });
+  await haiku(false); await pg.keyboard.press('Enter');
+  check(await until(async () => (await sessionsOf(lg.room)).length === 1, 15000) && !(await pg.isVisible('.teletype.error')), `${lg.name} starts a job (it used to say «This room has no folder»)`);
+  const cwd = await pg.evaluate(r => Object.values(window.__live.get().sessions).find(s => s.roomId === r && s.state !== 'closed')?.cwd, lg.room);
+  check(/\/salas\/logistics$/.test(cwd ?? ''), 'in the room\'s own folder: ' + cwd);
+  check(await until(async () => ['finished', 'idle'].includes((await sessionsOf(lg.room))[0]), 60000), 'and it finishes');
   await pg.click('.console .buttons-window button:last-child'); await wait(600);
-  await until(async () => (await sessionsOf(lg.id)).length === 0, 8000);
+  await until(async () => (await sessionsOf(lg.room)).length === 0, 8000);
 }
-check(!errors.length, 'sin errores en la página' + (errors.length ? ': ' + errors.join(' | ') : ''));
+check(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await b.close();
+console.log(failures ? `\n${failures} FAILED` : '\nAll OK');
 process.exit(failures ? 1 : 0);

@@ -104,7 +104,7 @@ function actions(): Action[] {
     ...reviewPages(live.get().reviews.reviews).map(p => ({ id: 'review-page:' + p.url, text: t('reviews.page.action', { pr: p.pr }), hint: p.title, keys: `revision review pagina page borrador draft pr ${p.pr}`, f: () => { onShelter(); openReviewPage(p.page); } })),
     { id: 'review-room', text: t('reviews.goToRoom'), hint: t('world.prsAwaitingYourReview'), keys: 'revision review sala hologramas', f: () => { onShelter(); goA('review'); } },
     { id: 'logistics', text: t('world.planning'), hint: t('panels.jiraBoard'), key: 'L', keys: 'jira linear tareas issues tablero', f: () => { onShelter(); goA('logistics'); } },
-    { id: 'log', text: t('worklog.menu'), hint: t('world.planning'), keys: 'sync update su bitacora log diario standup hecho tareas pr worktrees', f: () => { onShelter(); goA('logistics'); openPanel('logistics', { view: 'log' }); } },
+    { id: 'worklog', text: t('worklog.menu'), hint: t('world.planning'), keys: 'sync update su bitacora log diario standup hecho tareas pr worktrees', f: () => { onShelter(); goA('logistics'); openPanel('logistics', { view: 'log' }); } },
     { id: 'verify-ladder', text: t('trophies.verify.menu'), hint: t('trophies.verify.hint'), keys: 'verificar escalera carrera nivel career ladder level verify', f: () => { onShelter(); verifyLadder().catch(() => SFX.notAllowed()); } },
     { id: 'trophies', text: t('trophies.menu'), hint: t('panels.planning'), keys: 'trofeos logros carrera escalera career ladder trophies achievements', f: () => { onShelter(); goA('logistics'); openPanel('logistics', { view: 'trophies' }); } },
     ...(coordination ? [{ id: 'assignment', text: t('panels.planTasksInRoom', { room: coordination.name }), hint: t('panels.analyzeAJiraTaskWith'), keys: 'jira tareas planificar planificacion plan repartir reparto coordinacion worktrees salas', f: () => { onShelter(); goA(coordination.id); openPanel('room', { roomId: coordination.id, view: 'assignment' }); } },
@@ -258,7 +258,7 @@ function Window() {
           {rows.map((f, k) => (
             <div key={f.id}>
               {(k === 0 || rows[k - 1].section !== f.section) && <div className="section-search">{f.section}{f.section === t('panels.searchRecentConversations') && recent === null ? ' · ' + t('panels.searching') : ''}</div>}
-              <div className={'row-search' + (k === i ? ' active' : '')} onMouseMove={() => { if (k !== i) setI(k); }} onClick={() => pick(k)}>
+              <div className={'row-search' + (k === i ? ' active' : '')} data-testid={'search-' + f.id} onMouseMove={() => { if (k !== i) setI(k); }} onClick={() => pick(k)}>
                 {f.state && <span className={'pilot ' + (f.state === 'waiting' ? 'waiting' : f.state === 'error' ? 'error' : f.state === 'working' || f.state === 'starting' ? 'working' : 'idle')} />}
                 <span className="txt">{f.text}</span>
                 {f.hint && <span className="hint">{f.hint}{f.state ? ` · ${tIs(TXT_STATE[f.state] ?? f.state)}` : ''}</span>}
