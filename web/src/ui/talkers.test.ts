@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { talkers, authorOf, mostUrgent, shownWorktrees, MAX_COPIES_BY_ROOM } from './talkers';
-import { stateOf } from './copies';
+import { stateOf, copyTask, copyCaption } from './copies';
 
 const state = { rooms: [{ id: 'r1', name: 'Repo', path: '/r1' }, { id: 'r2', name: 'Other', path: '/r2' }], dwellers: [{ id: 'a', name: 'Ann', roomId: 'r1' }, { id: 'b', name: 'Bo', roomId: 'r2' }] };
 const wt = (path: string, author?: string) => ({ path, branch: 'feat', main: false, changes: 2, advanced: 0, ...(author ? { author } : {}) });
@@ -52,5 +52,17 @@ describe('talkers (what the world and the plain client publish)', () => {
   it(`up to ${MAX_COPIES_BY_ROOM} copies per room`, () => {
     const list = [...Array(MAX_COPIES_BY_ROOM + 2)].map((_, i) => ({ room: 'r1', i })).concat({ room: 'r2', i: 99 });
     expect(shownWorktrees(list).map(x => x.i)).toEqual([...Array(MAX_COPIES_BY_ROOM).keys(), 99]);
+  });
+
+  it('reviews of stacked PRs of one task: one hologram each, the task\'s colour, the PR number in the caption', () => {
+    const review = (n: number) => ({ path: `/rv/web-${n}`, branch: '', main: false, changes: 0, advanced: 0, author: 'a', review: { key: `acme/web#${n}`, task: 'MUSIC-1053', title: `MUSIC-1053 part ${n}`, repos: ['acme/web'] } });
+    const repos: any = { review: { worktrees: [review(93), review(94)] } };
+    const { copies } = talkers({ ...state, rooms: [...state.rooms, { id: 'review', name: 'Review', path: '/rv' }] }, repos, {});
+    expect(copies.map(c => c.id)).toEqual(['holo:/rv/web-93', 'holo:/rv/web-94']);
+    expect([review(93), review(94)].map(copyTask)).toEqual(['MUSIC-1053', 'MUSIC-1053']);
+    expect(copyCaption(review(94))).toBe('MUSIC-1053 #94 · MUSIC-1053 part 94 · web');
+    // a lone PR (no task): the PR itself; a compare reviewer: no task
+    expect(copyCaption({ ...review(5), review: { key: 'acme/web#5', title: 'Fix', repos: ['acme/web'] } })).toBe('web#5 · Fix · web');
+    expect(copyTask({ path: '/rv/reviewer-web', review: { key: 'reviewer:web', title: 'Web', repos: ['acme/web'] } })).toBeUndefined();
   });
 });

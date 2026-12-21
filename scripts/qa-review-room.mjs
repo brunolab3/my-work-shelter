@@ -7,7 +7,7 @@
 // - ⌘K «PRs to review (n)» opens the board: three columns, the cards, the buttons; Enter on a card asks the server to
 //   open that review (`revision.abrir`, captured), X is only offered once started;
 // - a started review's hologram (the server publishes it as the Review room's worktree) stands in the Review room, its
-//   tag with the task, title and repos, and none appears in the repo's room; while its AI review (in that same copy and
+//   tag with the task, its PR number, title and repos (a stacked PR of the same task, its own), and none appears in the repo's room; while its AI review (in that same copy and
 //   conversation, server/prAiReview.ts) waits for the Overseer, that one hologram shows ⏳;
 // - its conversation's intercom shows the PR and «Compare», and «📝 review page» (opening the draft's page) only once
 //   its review has a page (`page`, AI or plain), and with no conversation open there the same buttons, from its copy's
@@ -106,14 +106,18 @@ try {
   let waiting = false;
   const publish = async () => pg.evaluate(([bd, folder, waiting]) => {
     window.__live.set({ reviews: bd });
-    window.__live.set(e => ({ repos: { ...e.repos, review: { path: folder.replace(/\/web-12$/, ''), exists: true, isGit: false, changes: 0, type: 'generic', worktrees: [{ path: folder, branch: '', main: false, changes: 0, advanced: 0, review: { key: 'QA-7', title: 'Cart totals with taxes', repos: ['acme/web'], ...waiting ? { waiting: true } : {} } }] } } }));
+    window.__live.set(e => ({ repos: { ...e.repos, review: { path: folder.replace(/\/web-12$/, ''), exists: true, isGit: false, changes: 0, type: 'generic', worktrees: [{ path: folder, branch: '', main: false, changes: 0, advanced: 0, review: { key: 'acme/web#12', task: 'QA-7', title: 'Cart totals with taxes', repos: ['acme/web'], ...waiting ? { waiting: true } : {} } },
+      // a stacked PR of the same task: a hologram of its own
+      { path: folder.replace(/web-12$/, 'web-13'), branch: '', main: false, changes: 0, advanced: 0, review: { key: 'acme/web#13', task: 'QA-7', title: 'Cart totals, part 2', repos: ['acme/web'] } }] } } }));
   }, [board(true), FOLDER, waiting]);
   await publish();
   const copy = () => pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'holo:' + f), FOLDER);
   check(await until(async () => { await publish(); return !!(await copy()); }), 'the started review gets its hologram');
   const c = await copy();
   check(c?.room === 'review', `it stands in the Review room (${c?.room})`);
-  check(/QA-7/.test(c?.name ?? '') && /web/.test(c?.name ?? ''), `its tag names the task and its repo (${c?.name})`);
+  check(/QA-7 #12/.test(c?.name ?? '') && /web/.test(c?.name ?? ''), `its tag names the task, its PR and its repo (${c?.name})`);
+  const sibling = await pg.evaluate(f => window.__game.get().copies.find(c => c.id === 'holo:' + f.replace(/web-12$/, 'web-13')), FOLDER);
+  check(/QA-7 #13/.test(sibling?.name ?? ''), `a stacked PR of the same task has its own hologram, named by its PR (${sibling?.name})`);
   const webRoom = await pg.evaluate(() => window.__live.get().state.rooms.find(s => s.type === 'repo')?.id);
   check(!(await pg.evaluate(id => window.__game.get().copies.some(x => x.room === id), webRoom)), 'no hologram for it in the repo room');
   // the room itself, opened straight on it (?sala=review), with the screen and the hologram
@@ -130,7 +134,7 @@ try {
   const mark = async () => { await publish(); return pg.evaluate(f => { window.__shelter.syncHolograms(); return !!window.__shelter.holograms.figures.get(f)?.w.review?.waiting; }, FOLDER); };
   check(await until(mark), "a waiting AI review marks the review's own hologram (⏳)");
   await publish();
-  check(await pg.evaluate(f => { window.__shelter.syncHolograms(); return [...window.__shelter.holograms.figures.values()].filter(x => x.room.id === 'review' && !x.leaving).map(x => x.path).join() === f; }, FOLDER), 'one hologram for the PR');
+  check(await pg.evaluate(f => { window.__shelter.syncHolograms(); return [...window.__shelter.holograms.figures.values()].filter(x => x.room.id === 'review' && !x.leaving && x.path === f).length === 1; }, FOLDER), 'one hologram for the PR');
   await pg.screenshot({ path: path.join(dir, 'review-room.png'), animations: 'disabled', timeout: 15000 }).catch(() => console.log('(no room screenshot: timed out)'));
 
   // ---- the review's conversation: its intercom has the PR and «Compare», and «📝 review page» only once it has a draft

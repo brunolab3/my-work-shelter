@@ -34,15 +34,16 @@ export const interlocutor = (id: string | null | undefined, e = juego.get()): Dw
 
 export function branchCaption(branch: string) { return (branch || t('windows.noBranch')).replace(/^(worktree-)?(shelter|refugio)-/, '').slice(0, 18) || branch; }
 
-/** A copy's task: its worktree's or, for a review's hologram (the Review room), its review's (a lone PR's has none) */
-export const copyTask = (w: { path: string; branch?: string; review?: ReviewCopy }) => w.review ? taskKey(w.review.key) : worktreeTask(w);
+/** A copy's task: its worktree's or, for a review's hologram (the Review room), its PR's (a lone PR's has none): its
+ *  colour and grouping, never whose it is (stacked PRs share it) */
+export const copyTask = (w: { path: string; branch?: string; review?: ReviewCopy }) => w.review ? taskKey(w.review.task) : worktreeTask(w);
 
 /** A copy's caption: its task with the title when known (Jira board), otherwise `otherwise` (the key, or its branch); a
- *  review's, its key (or PR) and title, then its repos */
+ *  review's, its task and PR number (`ABC-1 #12`, or the PR alone) and title, then its repos */
 export function copyCaption(w: { path: string; branch: string; review?: ReviewCopy }, otherwise = branchCaption(w.branch)) {
   if (w.review) {
-    const k = w.review.key, task = copyTask(w);
-    return `${taskCaption(task ?? k.split('/').pop()!, taskTitle(task) ?? w.review.title)} · ${w.review.repos.map(r => r.split('/').pop()).join(' ')}`;
+    const k = w.review.key, task = copyTask(w), pr = /#\d+$/.exec(k)?.[0];
+    return `${taskCaption(task ? (pr ? `${task} ${pr}` : task) : k.split('/').pop()!, taskTitle(task) ?? w.review.title)} · ${w.review.repos.map(r => r.split('/').pop()).join(' ')}`;
   }
   const key = worktreeTask(w), title = taskTitle(key);
   return key && title ? taskCaption(key, title) : otherwise;

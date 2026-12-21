@@ -301,6 +301,21 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(reviews.pageOf(pr.url)).toBe(page);
   });
 
+  it('stacked PRs of one task: each page\'s notes go to its own PR\'s review conversation, never the other\'s', async () => {
+    const { room, head, g } = origin();
+    g('update-ref', 'refs/pull/2/head', head);
+    const { reviews, ctx, plain, open } = setup(room);
+    const a = prOf(head), b = { ...prOf(head), number: 2, url: 'https://github.com/acme/web/pull/2', title: 'PROJ-7 the thing, 2/2' };
+    const folders = [await ctx.prepare(a), await ctx.prepare(b)];
+    plain.push({ pr: a, folder: folders[0] }, { pr: b, folder: folders[1] });
+    for (const f of folders) await reviews.saveDraft(f, { event: 'COMMENT', body: 'Ok', comments: [] });
+    expect(reviews.owner(reviews.pageOf(a.url))).toBeUndefined();   // no conversation open: none, not the other's
+    open.push({ id: 'conv-b', state: 'finished', cwd: folders[1] } as SessionSummary, { id: 'conv-a', state: 'finished', cwd: folders[0] } as SessionSummary);
+    expect(reviews.owner(reviews.pageOf(a.url))).toBe('conv-a');
+    expect(reviews.owner(reviews.pageOf(b.url))).toBe('conv-b');
+    expect(reviews.owner('/elsewhere/page.html')).toBeUndefined();
+  });
+
   it('a plain review of a repo with no room (a plain folder, reviewed from the diff) saves its page at the PR\'s head', async () => {
     const { reviews, plain, root } = setup(mkdtempSync(path.join(os.tmpdir(), 'no-room-')));
     const pr = { ...prOf('abc123def4567890'), repo: 'acme/other', url: 'https://github.com/acme/other/pull/1' };

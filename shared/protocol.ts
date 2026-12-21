@@ -114,8 +114,10 @@ export interface InfoRepo {
 // autor: el habitante que lo creó (su holograma es una copia de él); sin autor conocido, el refugio elige uno de la sala
 // moved: when its HEAD last moved (a commit, checkout or rebase there; ms), the time its hologram shows without a conversation
 export interface InfoWorktree { path: string; branch: string; main: boolean; changes: number; advanced: number; moved?: number; busy?: string; external?: boolean; author?: string; review?: ReviewCopy }
-/** A started review's hologram in the Review room (shared/reviews.ts): its folder stands in for a worktree */
-export interface ReviewCopy { key: string; title: string; repos: string[];
+/** A started review's hologram in the Review room (shared/reviews.ts): its folder stands in for a worktree. `key`: the
+ *  review's own, one per PR (reviewKey, `owner/repo#12`; a compare reviewer's `reviewer:<room>`); `task`: its PR's task,
+ *  for its colour and grouping only (stacked PRs share it) */
+export interface ReviewCopy { key: string; task?: string; title: string; repos: string[];
   waiting?: boolean;   // a PR's AI review waiting for the Overseer (server/prAiReview.ts)
   page?: string }      // the compare page a repo room's reviewer reviews or last reviewed (server/compareReview.ts)
 

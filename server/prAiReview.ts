@@ -315,6 +315,15 @@ export class PRAiReviews {
   /** Whether a conversation's review has a draft not posted yet: then nothing gets posted but its list (`reviewGate`) */
   pendingDraft(cwd: string) { const d = this.ofFolder(cwd)?.draft; return !!d && !d.posted; }
   private ofPage(file: unknown) { const f = path.resolve(String(file ?? '')); return Object.values(this.list_).find(e => e.draftFile && path.resolve(e.draftFile) === f); }
+  /** Where a PR's page (its review page or compare page, or its PR `url`) sends the Overseer's notes: its review's
+   *  conversation, open, in that PR's folder; never another review's of the same task (stacked PRs) */
+  owner(file: unknown, url?: string): string | undefined {
+    const f = path.resolve(String(file ?? ''));
+    const e = (url ? this.list_[url] : undefined) ?? Object.values(this.list_).find(x => [x.draftFile, x.file].some(p => p && path.resolve(p) === f));
+    if (!e || ownCopy(e)) return undefined;
+    const own = e.sessionId ? this.ctx.session(e.sessionId) : undefined;
+    return own && own.state !== 'closed' ? own.id : this.conversationsIn(e)[0]?.id;
+  }
 
   /** `save_review_draft`: the draft over the one before (the Overseer's switches and answers stay), each comment with
    *  its code at the head and whether it is in the PR's diff (one outside starts «kept here»); then its page. From the

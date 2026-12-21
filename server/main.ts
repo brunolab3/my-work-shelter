@@ -983,7 +983,7 @@ function reviewCopies() {
     worktrees: [
       // ⏳ while its AI review waits for the Overseer's notes (prAiReview.ts, in that review's conversation)
       ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.folder, r.repos),
-        review: { key: r.task ?? r.key, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
+        review: { key: r.key, ...r.task ? { task: r.task } : {}, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo], ...r.file && existsSync(r.file) ? { page: r.file } : {} } })),
@@ -1472,7 +1472,11 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'medal.add': { const r = workLog.enterMedal({ award: String(d.award ?? ''), text: String(d.text ?? ''), evidence: [String(d.evidence ?? '')] }); if (!r.ok) throw new Error(r.error); return r.medal; }
     case 'verification.approve': { const k = taskKey(String(d.key ?? '')); return (k && verifications.approve(k)) ?? null; }
     case 'pages.answer': return pageReviews.respond(d.path, d.state);
-    case 'compare.reviewState': return compareReviewer.state(d.path);
+    // a PR's page (compare or review page): its notes go to that PR's review conversation (prAiReviews.owner)
+    case 'compare.reviewState': {
+      const r = await compareReviewer.state(d.path), owner = prAiReviews.owner(d.path, r?.pr?.url);
+      return r ? { ...r, ...owner ? { owner } : {} } : owner ? { reviewable: false, owner } : null;
+    }
     case 'compare.review': return compareReviewer.start(d.path);
     case 'compare.reviewMark': return compareReviewer.mark(d.path, d.id, d.how) ?? null;
     case 'preflight.gate': { const r = path.resolve(String(d.path ?? '')); if (!gitPath(r)) throw new Error(t('server.thatFolderIsNotA')); return gatePush(r, ctxPreflight); }
