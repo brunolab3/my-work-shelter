@@ -16,8 +16,8 @@ export const PROMPTS: Record<string, LocalizedText> = {
   },
   // last line of a start that brings context but no job (server/handoff.ts, server/organize.ts)
   'prompt.waitForInstructions': {
-    es: 'Cuando lo tengas cargado, contéstame en una o dos líneas que estás listo (qué has cargado) y espera mis instrucciones, sin preguntarme qué hacer.',
-    en: 'Once you have it loaded, reply in a line or two that you are ready (what you loaded) and wait for my instructions, without asking me what to do.',
+    es: 'Cuando lo tengas cargado, dame un estado breve de lo que has cargado, en unas viñetas o un párrafo corto, conciso, claro y fácil de leer: en una tarea, el estado de cada PR; en un traspaso, el objetivo y lo pendiente. Luego espera mis instrucciones, sin preguntarme qué hacer.',
+    en: 'Once you have it loaded, give me a short status of what you loaded, as a few bullets or a short paragraph, concise, clear and easy to read: for a task, each PR\'s state; for a handoff, the goal and the open items. Then wait for my instructions, without asking me what to do.',
   },
   // «Adaptar la sala al repo» (server/roomDecor.ts)
   'prompt.adaptRoom': {
