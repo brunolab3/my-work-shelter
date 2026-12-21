@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { groupByTask, roomPlan, applyPlan, promptTask } from './organize.ts';
 import { sessionOfPR } from './prReviews.ts';
+import { t as T } from '../shared/language.ts';
 import type { PRBoard } from '../shared/board.ts';
 
 const pr = (number: number, branch: string, extra: Partial<PRBoard> = {}): PRBoard =>
@@ -45,6 +46,7 @@ describe('planDeSala', () => {
     expect(t.split('\n')[0]).toBe('ABC-1 · tus 2 PR abiertos en o/r');
     expect(t).toContain('1. #1 «PR 1» · rama `abc-1-a` sobre `main`');
     expect(t).toContain('De uno en uno'); expect(t).toContain('rebasa los de encima');
+    expect(t).not.toContain('plan por PR'); expect(t.split('\n').at(-1)).toBe(T('prompt.waitForInstructions'));
   });
   it('las revisiones de un PR sin clave van a la conversación del worktree que lleva su número', () => {
     const rooms = [{ id: 'r', name: 'r', path: '/r', worktrees: [], repo: 'o/r' }];

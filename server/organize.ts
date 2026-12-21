@@ -90,6 +90,8 @@ export function promptTask(g: TaskGroup, repo: string): string {
     t('prompt.task.howTo'),
     ...(stacked ? [t('prompt.task.rebase')] : []),
     t('prompt.task.noPush'),
+    '',
+    t('prompt.waitForInstructions'),
   ].join('\n');
 }
 

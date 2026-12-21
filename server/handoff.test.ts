@@ -67,7 +67,7 @@ describe('startFromHandoff', () => {
     const start = vi.fn(async () => 'w2'), close = vi.fn(), moved = vi.fn();
     expect(await startFromHandoff({ start, close, moved }, old, '  ## Goal\nShip it  ')).toBe('w2');
     expect(moved).toHaveBeenCalledWith(old, 'w2');
-    expect(start).toHaveBeenCalledWith({ dwellerId: 'h1', roomId: 'room', prompt: t('prompt.handoff.start', { summary: '## Goal\nShip it' }), options: { cwd: '/tmp/wt', model: 'opus', effort: 'high', permissions: 'acceptEdits', worktree: false, handoffFrom: 'w1', handoffClaudeId: 'c-1' } });
+    expect(start).toHaveBeenCalledWith({ dwellerId: 'h1', roomId: 'room', prompt: t('prompt.handoff.start', { summary: '## Goal\nShip it', wait: t('prompt.waitForInstructions') }), options: { cwd: '/tmp/wt', model: 'opus', effort: 'high', permissions: 'acceptEdits', worktree: false, handoffFrom: 'w1', handoffClaudeId: 'c-1' } });
     expect(t('prompt.handoff.start', { summary: 'X' })).toContain('X');
     expect(close).toHaveBeenCalledWith('w1');
   });

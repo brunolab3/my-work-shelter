@@ -11,8 +11,13 @@ export const PROMPTS: Record<string, LocalizedText> = {
     en: 'This conversation is already very long: we will carry on in a new session. Write only the handoff summary it will start with, without doing anything else or touching files. In Markdown and short (about 25 lines at most): the goal, the decisions taken and why, what is still open and the next step, and the links needed (absolute paths to plans and reports, PR and issue URLs, the branch and the worktree). Your reply will be the first message of the new session, which does not see this conversation.',
   },
   'prompt.handoff.start': {
-    es: 'Sigues el trabajo de una conversación anterior que se hizo demasiado larga. Su resumen de traspaso:\n\n{summary}\n\nSus mensajes programados ya son tuyos: no los vuelvas a programar. Lee lo que necesites de los enlaces y sigue desde lo pendiente; si algo no queda claro, pregúntame antes de seguir.',
-    en: 'You are taking over the work of an earlier conversation that grew too long. Its handoff summary:\n\n{summary}\n\nIts scheduled messages are already yours: do not schedule them again. Read what you need from the links and carry on from the open items; if something is unclear, ask me before going on.',
+    es: 'Sigues el trabajo de una conversación anterior que se hizo demasiado larga. Su resumen de traspaso:\n\n{summary}\n\nSus mensajes programados ya son tuyos: no los vuelvas a programar. Lee lo que necesites de los enlaces.\n\n{wait}',
+    en: 'You are taking over the work of an earlier conversation that grew too long. Its handoff summary:\n\n{summary}\n\nIts scheduled messages are already yours: do not schedule them again. Read what you need from the links.\n\n{wait}',
+  },
+  // last line of a start that brings context but no job (server/handoff.ts, server/organize.ts)
+  'prompt.waitForInstructions': {
+    es: 'Cuando lo tengas cargado, contéstame en una o dos líneas que estás listo (qué has cargado) y espera mis instrucciones, sin preguntarme qué hacer.',
+    en: 'Once you have it loaded, reply in a line or two that you are ready (what you loaded) and wait for my instructions, without asking me what to do.',
   },
   // «Adaptar la sala al repo» (server/roomDecor.ts)
   'prompt.adaptRoom': {
@@ -33,8 +38,8 @@ export const PROMPTS: Record<string, LocalizedText> = {
   'prompt.task.pr': { es: '{i}. #{number} «{title}» · rama `{branch}`{base} · {state} · {url}', en: '{i}. #{number} “{title}” · branch `{branch}`{base} · {state} · {url}' },
   'prompt.task.onTopOf': { es: ' sobre `{base}`', en: ' on top of `{base}`' },
   'prompt.task.howTo': {
-    es: 'Cómo trabajar:\n- Primero revisa cada PR (CI, revisiones y comentarios sin resolver: `gh pr view`, `gh pr checks`) y propónme un plan por PR, en orden.\n- De uno en uno, nunca varios a la vez: haz checkout de la rama del PR, arréglalo, haz commit y solo entonces pasa al siguiente.',
-    en: 'How to work:\n- First review each PR (CI, reviews and unresolved comments: `gh pr view`, `gh pr checks`) and propose a plan per PR, in order.\n- One at a time, never several at once: check out the PR branch, fix it, commit and only then move on to the next.',
+    es: 'Cómo trabajar:\n- Primero carga el estado de cada PR (CI, revisiones y comentarios sin resolver: `gh pr view`, `gh pr checks`).\n- De uno en uno, nunca varios a la vez: haz checkout de la rama del PR, arréglalo, haz commit y solo entonces pasa al siguiente.',
+    en: 'How to work:\n- First load each PR\'s state (CI, reviews and unresolved comments: `gh pr view`, `gh pr checks`).\n- One at a time, never several at once: check out the PR branch, fix it, commit and only then move on to the next.',
   },
   'prompt.task.rebase': { es: '- Después de cambiar uno, rebasa los de encima sobre él, en orden, antes de tocarlos. Si hay conflictos, para y pregúntame.', en: '- After changing one, rebase the ones above it onto it, in order, before touching them. If there are conflicts, stop and ask me.' },
   'prompt.task.noPush': { es: '- No hagas push ni contestes en GitHub sin que te lo apruebe. Las revisiones nuevas de estos PR te llegarán aquí.', en: '- Do not push or reply on GitHub without my approval. New reviews of these PRs will reach you here.' },

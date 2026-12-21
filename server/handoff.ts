@@ -12,7 +12,7 @@ export interface HandoffDeps {
   moved?(old: SessionSummary, newId: string): void;
 }
 
-export const handoffPrompt = (summary: string) => t('prompt.handoff.start', { summary: summary.trim() });
+export const handoffPrompt = (summary: string) => t('prompt.handoff.start', { summary: summary.trim(), wait: t('prompt.waitForInstructions') });
 
 export async function startFromHandoff(d: HandoffDeps, old: SessionSummary, summary: string): Promise<string> {
   const id = await d.start({
