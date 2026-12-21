@@ -60,10 +60,14 @@ export type MessageOrigin = { kind: 'overseer' } | { kind: 'room'; roomId: strin
 // log when the conversation takes it, at its next tool boundary or once its turn ends
 export interface QueuedMessage { id: string; ts: number; text: string; origin: MessageOrigin; attachments?: Attachment[] }
 
+/** A conversation's place in its room: the main copy, or a task's worktree (`key`: its Jira key or slug, if named so) */
+export type SessionPlace = { kind: 'main' } | { kind: 'task'; key?: string; worktree: string };
+
 export interface SessionSummary {
   id: string;                    // id del refugio (no el de Claude Code)
   dwellerId?: string;            // the room's dweller (or the hologram's author) drawn for it: a look for the client, never needed to start
   roomId: string;
+  place?: SessionPlace;          // where it works, derived from its folder (sessionPlace, shared/tasks.ts): never saved
   claudeId?: string;             // session_id real de Claude Code
   cwd: string;
   state: SessionState;
@@ -112,9 +116,10 @@ export interface InfoRepo {
   subrepos?: string[];           // carpeta con varios repos: ala con sala de coordinación
   example?: boolean;             // copia de un repo de ejemplo del refugio de serie (la clona el juego: al retirarla va a la papelera)
 }
-// autor: el habitante que lo creó (su holograma es una copia de él); sin autor conocido, el refugio elige uno de la sala
+// room: whose task it is (the room of its first conversation; a compare reviewer's copy, the room it reviews for);
+// author: that room's dweller, only a look for the client (its hologram); busy: the room of a conversation working inside
 // moved: when its HEAD last moved (a commit, checkout or rebase there; ms), the time its hologram shows without a conversation
-export interface InfoWorktree { path: string; branch: string; main: boolean; changes: number; advanced: number; moved?: number; busy?: string; external?: boolean; author?: string; review?: ReviewCopy }
+export interface InfoWorktree { path: string; branch: string; main: boolean; changes: number; advanced: number; moved?: number; busy?: string; external?: boolean; room?: string; author?: string; review?: ReviewCopy }
 /** A started review's hologram in the Review room (shared/reviews.ts): its folder stands in for a worktree. `key`: the
  *  review's own, one per PR (reviewKey, `owner/repo#12`; a compare reviewer's `reviewer:<room>`); `task`: its PR's task,
  *  for its colour and grouping only (stacked PRs share it) */

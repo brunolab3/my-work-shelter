@@ -11,7 +11,7 @@ import { SELF_GATED, MCP, mcpTool } from './mcpServers.ts';
 import { prMergeOf } from '../shared/preflight.ts';
 import { reviewPostOf } from '../shared/reviews.ts';
 import { COMPACT_URGE, handoffDue } from '../shared/compact.ts';
-import { newWorktreeOf, ghCreateOf, githubRepoOf, isOriginalRepo, ORIGINAL_REPO } from '../shared/tasks.ts';
+import { newWorktreeOf, ghCreateOf, githubRepoOf, isOriginalRepo, ORIGINAL_REPO, sessionPlace } from '../shared/tasks.ts';
 import { gh } from './git.ts';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
@@ -239,6 +239,7 @@ export class Sessions extends EventEmitter {
 
   private lastEmission = new Map<string, { t: number; key: string; queue: string; timer?: NodeJS.Timeout }>();
   private play(x: Session) {
+    x.r.place = sessionPlace(x.r);
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
     x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();

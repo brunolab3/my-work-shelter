@@ -55,6 +55,14 @@ export const sessionTask = (s: { worktree?: string; cwd: string }) => {
   return w ? worktreeTask({ path: w }) : undefined;
 };
 
+/** A conversation's place: a task's worktree (also from a subfolder of it) or its room's main copy */
+export function sessionPlace(s: { worktree?: string; cwd: string }): { kind: 'main' } | { kind: 'task'; key?: string; worktree: string } {
+  const w = /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(s.worktree ?? s.cwd)?.[1];
+  if (!w) return { kind: 'main' };
+  const key = worktreeTask({ path: w });
+  return { kind: 'task', ...key ? { key } : {}, worktree: w };
+}
+
 /** A conversation's place, the name it goes by outside the game (prompts, tools, remote control, notices): `Room` for
  *  the main copy, `Room · KEY` for a task (its worktree's name when it has no key). Never a dweller's name */
 export function placeLabel(room: string, s?: { worktree?: string; cwd: string }): string {

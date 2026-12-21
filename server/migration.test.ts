@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import os from 'node:os';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { migrateDataFolder, sanitize } from './state.ts';
+import { migrateDataFolder, sanitize, dropStaleWorktreeRooms } from './state.ts';
 import { LEGACY_KEYS_3 } from '../shared/legacyKeys.ts';
 import { migrateKeys, MIGRATION_STEP } from '../shared/migrateKeys.ts';
 import { INITIAL_ROOMS, INITIAL_DWELLERS } from '../shared/initialShelter.ts';
@@ -150,3 +150,37 @@ describe('saved data from step 3 (before the English string values)', () => {
     expect(readFileSync(path.join(dir, 'shelter.json'), 'utf8')).toBe(after);
   });
 });
+
+describe('a session\'s place: the room owns its worktrees and its last conversation, not its dweller', () => {
+  const base = { ...initialStateLike(), rooms: [
+    { id: 'web', type: 'repo', name: 'web', path: '/r/web', floor: 1, side: 'left', orden: 0, variant: 'workshop' },
+    { id: 'api', type: 'repo', name: 'api', path: '/r/api', floor: 1, side: 'right', orden: 0, variant: 'workshop' },
+  ] };
+  it('authorsWorktree becomes worktreeRoom through the dweller\'s room, dropping unknown ids; lastSession moves to the room', () => {
+    const e = sanitize({ ...base,
+      dwellers: [{ id: 'lola', name: 'Lola', roomId: 'web', lastSession: 'c-web' }, { id: 'remi', name: 'Remi', roomId: 'api' }],
+      hidden: [{ room: { id: 'old', type: 'repo', name: 'old', path: '/r/old', variant: 'workshop' }, dwellers: [{ id: 'ana', roomId: 'old', lastSession: 'c-old' }] }],
+      settings: { authorsWorktree: { '/r/web/.claude/worktrees/a': 'lola', '/r/api/.claude/worktrees/b': 'remi', '/r/web/.claude/worktrees/c': 'ghost' }, reviewLooks: { '/x': 'lola' } } });
+    expect(e.settings.worktreeRoom).toEqual({ '/r/web/.claude/worktrees/a': 'web', '/r/api/.claude/worktrees/b': 'api' });
+    expect(e.settings.authorsWorktree).toBeUndefined();
+    expect(e.settings.reviewLooks).toEqual({ '/x': 'lola' });
+    expect(e.rooms.find(r => r.id === 'web')?.lastSession).toBe('c-web');
+    expect(e.rooms.find(r => r.id === 'api')?.lastSession).toBeUndefined();
+    expect(e.dwellers.some(h => 'lastSession' in h)).toBe(false);
+    expect(e.hidden![0].room.lastSession).toBe('c-old');
+    expect(e.hidden![0].dwellers.some(h => 'lastSession' in h)).toBe(false);
+    // a second load keeps it as it is
+    expect(sanitize(JSON.parse(JSON.stringify(e)))).toMatchObject({ settings: { worktreeRoom: e.settings.worktreeRoom } });
+    expect(sanitize(JSON.parse(JSON.stringify(e))).rooms.find(r => r.id === 'web')?.lastSession).toBe('c-web');
+  });
+  it('a stale worktree is forgotten when its folder or its room is gone, never for its dweller', () => {
+    const owners = { '/r/web/wt/a': 'web', '/r/web/wt/gone': 'web', '/r/old/wt/c': 'old' };
+    expect(dropStaleWorktreeRooms(owners, ['web', 'api'], f => f !== '/r/web/wt/gone')).toBe(true);
+    expect(owners).toEqual({ '/r/web/wt/a': 'web' });
+    expect(dropStaleWorktreeRooms(owners, ['web'], () => true)).toBe(false);
+  });
+});
+
+function initialStateLike() {
+  return { version: 1, created: 1, name: 'QA', doneWelcome: true, reposRoot: '/r', sessionLimit: 4, jugador, integrations: {}, viewsNotifications: [] };
+}

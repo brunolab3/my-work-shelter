@@ -11,12 +11,12 @@ export interface StartCtx<R extends Room> {
   dwellers: Dweller[];
   folderOf(room: R): string;
   pathRoom(folder: string): string | undefined;
-  worktrees(roomId: string): { path: string; author?: string }[];
+  worktrees(roomId: string): { path: string; room?: string; author?: string }[];
 }
 
-/** The room and folder a start asks for, checked; `dwellerId`: the one asked for if it lives there or authored the
- *  worktree (a hologram of another room's dweller: the Review room's compare reviewers, compareReview.ts), else the
- *  room's, if it has one */
+/** The room and folder a start asks for, checked; `dwellerId`: the one asked for if it lives there or in the room the
+ *  worktree is for (a hologram of another room's dweller: the Review room's compare reviewers, compareReview.ts; a PR
+ *  review's copy by its look, `author`), else the room's, if it has one */
 export function startPlace<R extends Room>(ctx: StartCtx<R>, roomId: string, cwdAsked: string | undefined, asked?: string) {
   const room = ctx.rooms.find(s => s.id === roomId);
   if (!room) throw new Error(t('server.thatRoomDoesNotExist'));
@@ -24,6 +24,6 @@ export function startPlace<R extends Room>(ctx: StartCtx<R>, roomId: string, cwd
   const cwd = cwdAsked ? path.resolve(cwdAsked) : folder;
   if (cwd !== folder && ctx.pathRoom(cwd) !== room.id) throw new Error(t('server.thatFolderDoesNotBelong3'));
   const inside = (w: { path: string }) => cwd === w.path || cwd.startsWith(w.path + path.sep);
-  const fits = !!asked && ctx.dwellers.some(h => h.id === asked && (h.roomId === room.id || ctx.worktrees(room.id).some(w => w.author === h.id && inside(w))));
+  const fits = !!asked && ctx.dwellers.some(h => h.id === asked && (h.roomId === room.id || ctx.worktrees(room.id).some(w => inside(w) && ((!!w.room && w.room === h.roomId) || w.author === h.id))));
   return { room, folder, cwd, dwellerId: fits ? asked : ctx.dwellers.find(h => h.roomId === room.id)?.id };
 }

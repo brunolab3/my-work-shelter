@@ -151,8 +151,9 @@ export interface SavedRoom {
   area?: RepoArea;               // repos: frontend, backend o servicio crítico (su sector y su color)
   decor?: Decor;          // la escena que le ha diseñado su habitante («Adaptar la sala al repo»); sin él, su plantilla
   plansFolder?: string;   // where its tasks' plans and reports go, `<folder>/<KEY>/` (server/taskPages.ts); none: the worktree's tmp/
+  lastSession?: string;   // the Claude Code id of its last conversation (any place: main copy or task), never a visitor's
 }
-export interface SavedDweller { id: string; name: string; nickname: string; type: string; bio: string; roomId: string; tint?: string; tone?: number; voice: number; lastSession?: string; accessories?: string[]; look?: Look }
+export interface SavedDweller { id: string; name: string; nickname: string; type: string; bio: string; roomId: string; tint?: string; tone?: number; voice: number; accessories?: string[]; look?: Look }
 /** Una sala de repo oculta por el Supervisor: fuera del juego (sin sitio en el refugio, la raíz de repos no la vuelve a
  *  traer), pero guarda su habitante, su aspecto y su escena para cuando vuelva */
 export interface HiddenRoom { room: SavedRoom; dwellers: SavedDweller[] }
@@ -287,15 +288,30 @@ export function sanitize(e: any): ShelterState {
     .map((x: any) => ({ id: x.id, type: x.type, name: savedName(x.type, str(x.name, x.id)), path: typeof x.path === 'string' ? x.path : undefined, floor: x.floor, side: x.side, orden: x.orden, ...(x.manual === true ? { manual: true } : {}), variant: str(x.variant, 'neutral'), style: typeof x.style === 'string' ? x.style : undefined,
       // el área de un repo de antes sale de su tipo de proyecto (luego se cambia en el panel de la sala)
       ...(isRoomOfRepo(x.type) && x.id !== PLANNING_ROOM ? { area: isArea(x.area) ? x.area : areaByType(typeof x.path === 'string' ? projectType(x.path) : '') } : {}),
-      ...(isRoomOfRepo(x.type) && x.decor ? { decor: sanitizeDecor(x.decor).decor ?? undefined } : {}) }) as SavedRoom);
+      ...(isRoomOfRepo(x.type) && x.decor ? { decor: sanitizeDecor(x.decor).decor ?? undefined } : {}),
+      ...(typeof x.lastSession === 'string' ? { lastSession: x.lastSession } : {}) }) as SavedRoom);
   if (!read.length) throw new Error('sin salas');
   const rooms = distribute(read);
   const ids = new Set(rooms.map((x: any) => x.id));
   const dwellers = tonesForRepeated((arr(e.dwellers) ?? []).filter((h: any) => h && typeof h.id === 'string' && typeof h.roomId === 'string' && ids.has(h.roomId))
-    .map((h: any) => ({ ...h, name: str(h.name, h.id), nickname: str(h.nickname, ''), type: str(h.type, 'Hiker'), bio: str(h.bio, ''), voice: Number.isFinite(h.voice) ? h.voice : 120, tone: Number.isFinite(h.tone) && h.tone > 0 ? Math.min(359, Math.max(1, Math.round(h.tone) % 360 || 1)) : undefined, accessories: arr(h.accessories)?.filter((a: unknown) => typeof a === 'string'), look: sanitizeLook(h.look) ?? undefined })));   // un refugio guardado tampoco tiene gemelos
+    .map(({ lastSession, ...h }: any) => ({ ...h, name: str(h.name, h.id), nickname: str(h.nickname, ''), type: str(h.type, 'Hiker'), bio: str(h.bio, ''), voice: Number.isFinite(h.voice) ? h.voice : 120, tone: Number.isFinite(h.tone) && h.tone > 0 ? Math.min(359, Math.max(1, Math.round(h.tone) % 360 || 1)) : undefined, accessories: arr(h.accessories)?.filter((a: unknown) => typeof a === 'string'), look: sanitizeLook(h.look) ?? undefined })));   // un refugio guardado tampoco tiene gemelos
   // las ocultas: solo salas de repo bien formadas, sin repetir una que ya está a la vista
   const hidden = (arr(e.hidden) ?? []).filter((o: any) => o?.room && typeof o.room.id === 'string' && typeof o.room.path === 'string' && isRoomOfRepo(o.room.type) && o.room.id !== PLANNING_ROOM && !ids.has(o.room.id) && !rooms.some(x => x.path === o.room.path))
-    .map((o: any) => ({ room: o.room as SavedRoom, dwellers: (arr(o.dwellers) ?? []).filter((h: any) => h && typeof h.id === 'string' && h.roomId === o.room.id) as SavedDweller[] }));
+    .map((o: any) => {
+      const ds = (arr(o.dwellers) ?? []).filter((h: any) => h && typeof h.id === 'string' && h.roomId === o.room.id);
+      const last = o.room.lastSession ?? ds.find((h: any) => typeof h.lastSession === 'string')?.lastSession;
+      return { room: { ...o.room, ...last ? { lastSession: last } : {} } as SavedRoom, dwellers: ds.map(({ lastSession, ...h }: any) => h) as SavedDweller[] };
+    });
+  // before: a room's last conversation on its dweller, and a worktree's author dweller (settings.authorsWorktree); now
+  // both belong to the room (the dweller is only its look)
+  for (const h of arr(e.dwellers) ?? []) { const r = rooms.find(x => x.id === h?.roomId); if (r && !r.lastSession && typeof h.lastSession === 'string') r.lastSession = h.lastSession; }
+  const settings = e.settings && typeof e.settings === 'object' ? { ...e.settings } : {};
+  if (settings.authorsWorktree && typeof settings.authorsWorktree === 'object') {
+    const roomOf = new Map((arr(e.dwellers) ?? []).filter((h: any) => typeof h?.id === 'string' && ids.has(h.roomId)).map((h: any) => [h.id, h.roomId as string]));
+    const wr: Record<string, string> = { ...(settings.worktreeRoom && typeof settings.worktreeRoom === 'object' ? settings.worktreeRoom : {}) };
+    for (const [wt, id] of Object.entries(settings.authorsWorktree)) { const r = roomOf.get(id); if (r && !wr[wt]) wr[wt] = r; }
+    settings.worktreeRoom = wr; delete settings.authorsWorktree;
+  }
   const pv = e.jugador && typeof e.jugador === 'object' ? e.jugador : {};
   const num = (v: unknown, def: number) => (Number.isFinite(v) ? (v as number) : def);
   const objNum = (v: unknown) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v as object : {}).filter(([, n]) => Number.isFinite(n)));
@@ -318,8 +334,16 @@ export function sanitize(e: any): ShelterState {
     reposRoot: str(e.reposRoot, start.reposRoot), sessionLimit: Math.max(1, Math.min(20, num(e.sessionLimit, start.sessionLimit))), ...(isLanguage(e.language) ? { language: e.language } : {}),
     rooms, dwellers, hidden, jugador, integrations,
     viewsNotifications: (arr(e.viewsNotifications) ?? []).filter((x: unknown) => typeof x === 'string').slice(-3000),
-    settings: e.settings && typeof e.settings === 'object' ? e.settings : {},
+    settings,
   };
+}
+
+/** Forgets the worktrees (settings.worktreeRoom) whose folder or room is gone; one whose room lost its dweller stays.
+ *  Whether any was forgotten */
+export function dropStaleWorktreeRooms(owners: Record<string, string>, roomIds: string[], exists: (folder: string) => boolean): boolean {
+  const stale = Object.keys(owners).filter(k => !exists(k) || !roomIds.includes(owners[k]));
+  for (const k of stale) delete owners[k];
+  return stale.length > 0;
 }
 
 // ---------------------------------------------------------------- salas ocultas

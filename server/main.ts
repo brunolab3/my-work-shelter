@@ -64,7 +64,7 @@ import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand,
 import { tonesForRepeated } from '../shared/recruits.ts';
 import { startPlace } from './startPlace.ts';
 import { placeLabel, pRTask, remoteName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
-import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf } from './state.ts';
+import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
 import { gameAction, ensurePlayer, growCrops, taskReward } from './game.ts';
@@ -342,11 +342,12 @@ const ownIds = new Set<string>(((store.state.settings as any).ownSessions ?? [])
 sessions.on('session', s => {
   broadcast({ t: 'session', session: s });
   if (s.claudeId && !ownIds.has(s.claudeId)) { ownIds.add(s.claudeId); (store.state.settings as any).ownSessions = [...ownIds].slice(-300); store.save(); }
-  // quien trabaja primero dentro de un worktree es su autor: el holograma de la sala es una copia suya
+  // the room of the first conversation working inside a worktree owns it: the task is that room's (its hologram takes
+  // the look of that room's dweller, on the client)
   const wt = s.state !== 'closed' ? pathWorktree(s.cwd) : undefined;
-  if (wt && s.dwellerId && !authorsWorktree()[wt]) { authorsWorktree()[wt] = s.dwellerId; store.save(); refreshReposSoon(); }
+  if (wt && !worktreeRoom()[wt]) { worktreeRoom()[wt] = s.roomId; store.save(); refreshReposSoon(); }
 });
-function authorsWorktree(): Record<string, string> { const a = store.state.settings as any; return (a.authorsWorktree ??= {}); }
+function worktreeRoom(): Record<string, string> { const a = store.state.settings as any; return (a.worktreeRoom ??= {}); }
 function pathWorktree(cwd: string) {
   for (const info of Object.values(repos)) for (const w of info.worktrees) if (!w.main && (cwd === w.path || cwd.startsWith(w.path + path.sep))) return w.path;
   return /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(cwd)?.[1];
@@ -408,7 +409,7 @@ sessions.on('turn', r => {
     broadcast({ t: 'state', state: store.state as any });
     broadcast({ t: 'notice', level: 'info', group: 'reward', text: p.pieza ? t('server.taskRewardPiece', { quien: who, n: p.scrap, pieza: tIs(p.pieza.nombre), rareza: tIs(p.pieza.rarity) }) : t('server.taskReward', { who: who, n: p.scrap }) });
   }
-  const h = store.state.dwellers.find(x => x.id === r.dwellerId); if (h && r.claudeId) { h.lastSession = r.claudeId; store.save(); }
+  const room = store.state.rooms.find(x => x.id === r.roomId); if (room && r.claudeId && room.lastSession !== r.claudeId) { room.lastSession = r.claudeId; store.save(); }
 });
 
 // las conversaciones abiertas, en disco: si el refugio entero se cae, `./shelter superficie` las retoma fuera
@@ -564,22 +565,24 @@ async function refreshRepos() {
   // with the remote still unread it would first stand in the Review room as Lupe and then swap to its repo room dweller
   await Promise.all(rooms.map(async s => { [repos[s.id]] = await Promise.all([infoRepo(s.path!), s.type === 'repo' ? roomRepo(s.path!) : undefined]); }));
   reviewCopies();
-  // quién trabaja dentro de cada worktree (no se puede desechar con alguien dentro) y quién lo creó
-  const authors = authorsWorktree();
-  const stale = Object.keys(authors).filter(k => !existsSync(k) || !store.state.dwellers.some(h => h.id === authors[k]));
-  if (stale.length) { for (const k of stale) delete authors[k]; store.save(); }
+  // which room works inside each worktree (it can't be discarded with someone inside) and whose task it is: kept while
+  // the folder and its room exist, whatever happens to that room's dweller
+  const owners = worktreeRoom();
+  if (dropStaleWorktreeRooms(owners, store.state.rooms.map(r => r.id), existsSync)) store.save();
+  const dwellerOf = (roomId?: string) => roomId ? store.state.dwellers.find(h => h.roomId === roomId)?.id : undefined;
   for (const info of Object.values(repos)) for (const w of info.worktrees) {
     const s = sessions.list().find(x => x.state !== 'closed' && (x.cwd === w.path || x.cwd.startsWith(w.path + path.sep)));
-    w.busy = s ? store.state.dwellers.find(h => h.id === s.dwellerId)?.name ?? 'alguien' : undefined;
-    // a review's hologram keeps the look reviewCopies gave it (its conversations are Lupe's: it would flip to her)
-    if (!w.main && !w.review) w.author = authors[w.path] ?? s?.dwellerId;
+    w.busy = s?.roomId;
+    // a review's hologram keeps the look reviewCopies gave it; `author`: that room's dweller, the client's look until
+    // its holograms go by room
+    if (!w.main && !w.review) { w.room = owners[w.path] ?? s?.roomId; w.author = dwellerOf(w.room) ?? s?.dwellerId; }
   }
   broadcast({ t: 'repos', repos });
 }
 // `wts`: las rutas de los worktrees de cada sala, si se acaban de leer (si no, las del último repaso de los repos)
 function visitors(wts?: Map<string, string[]>): Visitor[] {
   // las del propio refugio no son visitantes, tampoco las de antes de reiniciar el servidor (última de cada habitante)
-  const own = new Set([...sessions.list().map(s => s.claudeId), ...store.state.dwellers.map(h => h.lastSession), ...ownIds].filter(Boolean));
+  const own = new Set([...sessions.list().map(s => s.claudeId), ...store.state.rooms.map(r => r.lastSession), ...ownIds].filter(Boolean));
   const out: Visitor[] = [];
   // en la carpeta de la sala y en cada uno de sus worktrees (cada uno es otro proyecto para Claude Code)
   const seen = new Set<string>();
@@ -985,7 +988,7 @@ function reviewCopies() {
       ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.folder, r.repos),
         review: { key: r.key, ...r.task ? { task: r.task } : {}, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
-      ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: r.author ?? lupe,
+      ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, room: r.roomId, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo], ...r.file && existsSync(r.file) ? { page: r.file } : {} } })),
     ] };
 }
@@ -1281,7 +1284,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
         Object.assign(s, { path: filePath, name: isWing ? wingName(x.rooms.filter(y => y !== s), filePath) : path.basename(filePath), type: isWing ? 'coordination' : 'repo', style, variant: STYLE_PALETTE[style], area: areaByType(type) });
         delete s.decor;
         // su última conversación era de la otra carpeta: no se retoma aquí
-        for (const h of x.dwellers) if (h.roomId === s.id) delete h.lastSession;
+        delete s.lastSession;
         x.rooms = distribute(x.rooms);
       });
       // primero los repos: la sala se vuelve a montar con la plantilla del tipo nuevo, no con la del anterior

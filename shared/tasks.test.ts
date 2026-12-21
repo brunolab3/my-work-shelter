@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask, placeLabel } from './tasks';
+import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, remoteName, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask, placeLabel, sessionPlace } from './tasks';
 
 describe('tareas y su color', () => {
   it('la tarea sale de la rama, del título o del nombre del worktree (que manda aunque se cambie de rama dentro)', () => {
@@ -179,5 +179,14 @@ describe('sessionTask', () => {
     expect(placeLabel('Web', { cwd: '/r/web-2', worktree: '/r/web-2/.claude/worktrees/B2BI-16709-multi-day' })).toBe('Web · B2BI-16709');
     expect(placeLabel('Bridge', { cwd: '/r/app/.claude/worktrees/shelter-task-pages-folder--1xbg/' })).toBe('Bridge · task-pages-folder');
     expect(placeLabel('Bridge', { cwd: '/r/app', worktree: '/r/app/.claude/worktrees/scratch' })).toBe('Bridge · scratch');
+  });
+});
+
+describe('sessionPlace', () => {
+  it('the main copy, or a task\'s worktree (from a subfolder too) with its key if it has one', () => {
+    expect(sessionPlace({ cwd: '/r/web' })).toEqual({ kind: 'main' });
+    expect(sessionPlace({ cwd: '/r/web/.claude/worktrees/shelter-abc-12-fix/src' })).toEqual({ kind: 'task', key: 'ABC-12', worktree: '/r/web/.claude/worktrees/shelter-abc-12-fix' });
+    expect(sessionPlace({ cwd: '/r/web', worktree: '/r/web/.claude/worktrees/shelter-place-on-session--cay7' })).toEqual({ kind: 'task', key: 'place-on-session', worktree: '/r/web/.claude/worktrees/shelter-place-on-session--cay7' });
+    expect(sessionPlace({ cwd: '/r/web/.claude/worktrees/scratch' })).toEqual({ kind: 'task', worktree: '/r/web/.claude/worktrees/scratch' });
   });
 });
