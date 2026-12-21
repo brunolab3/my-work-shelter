@@ -5,7 +5,8 @@
 // scheduled ones (⏳, 📦, next window, to other rooms) every row's buttons reachable; the room's dweller's ⏰ list grouped
 // by hologram. Task pages: an unlinked plan in the worktree's tmp/plans is listed, compares and logs are not, and the
 // hologram with no conversation open lists it too, with the answers its conversations share. The ⑂ list's board row opens
-// the task's deployment board, and Esc there comes back to the intercom. Screenshots of each.
+// the task's deployment board, and Esc there comes back to the intercom. A huge entry (an 18 MB pasted log) renders folded,
+// and one the server cut opens its full text in the page window (shared/longText.ts). Screenshots of each.
 // Needs the built client (npx vite build). Usage: node scripts/qa-intercom-actions.mjs [screenshots-folder]   (SHELTER_PUERTO_QA, 3797)
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
@@ -23,6 +24,7 @@ const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'ws-acciones-repos-
 const repo = path.join(base, 'tienda'); mkdirSync(repo); sh(repo, 'init', '-q', '-b', 'main');
 writeFileSync(path.join(repo, 'README'), 'tienda'); sh(repo, 'add', '.'); sh(repo, 'commit', '-q', '-m', 'inicio');
 const wt = path.join(repo, '.claude/worktrees/shelter-qa-7'); sh(repo, 'worktree', 'add', '-q', '-b', 'QA-7-carrito', wt);
+const full = path.join(DATA, 'uploads', '2026-12-21', 'full-qa.txt'); mkdirSync(path.dirname(full), { recursive: true }); writeFileSync(full, 'the whole Jenkins log\n'.repeat(1000));
 const pages = [1, 2, 3, 4, 5, 6].map(i => { const f = path.join(base, `plan-${i}.html`); writeFileSync(f, `<h1>Plan ${i}</h1>`); return f; });
 // the task's own folders (server/taskPages.ts): listed without being linked, except compares and logs
 for (const [r, text] of [['tmp/plans/unlinked-plan.md', '# Plan'], ['tmp/compare-QA-7.html', '<h1>c</h1>'], ['tmp/logs/gate.md', 'log']]) { mkdirSync(path.dirname(path.join(wt, r)), { recursive: true }); writeFileSync(path.join(wt, r), text); }
@@ -41,7 +43,7 @@ try {
   await pg.waitForFunction(w => window.__game.get().copies.some(c => c.copy?.path === w), wt, { timeout: 90000 });
   const holo = await pg.evaluate(w => window.__game.get().copies.find(c => c.copy?.path === w), wt);
   console.log('copy', holo.id, holo.room);
-  await pg.evaluate(([holo, wt, pages]) => {
+  await pg.evaluate(([holo, wt, pages, full]) => {
     const now = Date.now();
     const c = window.__client, orig = c.action.bind(c);
     const pr = (number, branch, state = 'open', additions = 120, deletions = 30) => ({ number, title: 'Carrito: parte ' + number, url: `https://github.com/acme/tienda/pull/${number}`, repo: 'acme/tienda', branch, state, updated: 0, base: 'main', additions, deletions, changedFiles: 4 });
@@ -53,12 +55,22 @@ try {
     const entries = [...pages.map((p, i) => ({ id: 'e' + i, ts: now - i * 1000, type: 'asistente', text: `Plan: [plan ${i + 1}](${p})` })),
       { id: 'cmp', ts: now - 500, type: 'asistente', text: `Compare: [c](${wt}/tmp/compare-QA-7.html)` }];
     const prog = (id, h, m) => ({ id, created: now, when: now + h * 3600e3, requested: '', message: m, origin: { roomId: holo.room, sessionId: 'qa_s', claudeId: 'qa_c' }, target: { type: 'conversation', roomId: holo.room, sessionId: 'qa_s', claudeId: 'qa_c', cwd: wt, title: 'QA carrito' } });
+    // an 18 MB pasted log the server did not cut (the client folds it) and one it cut, with its full text on disk
+    const huge = Array.from({ length: 400000 }, (_, i) => `[10:14:00] Jenkins console line ${i}`).join('\n');
+    entries.push({ id: 'huge', ts: now - 300, type: 'usuario', text: huge, question: true },
+      { id: 'cut', ts: now - 200, type: 'usuario', text: 'head of the log\n\n… 399000 lines (18.0 MB) left out …\n\ntail of the log', cut: { lines: 399000, file: full } });
     window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: sess }, entries: { ...e.entries, qa_s: entries }, scheduled: [prog('p1', 20, 'Revisar el carrito el lunes'), prog('p2', 50, 'Mirar CI')] }));
     window.__game.set({ talkingWith: holo.id });
-  }, [holo, wt, pages]);
+  }, [holo, wt, pages, full]);
   await pg.waitForSelector('.console-actions', { timeout: 15000 });
   await sleep(2500);
   const side = async n => { const r = await pg.$eval('.console', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); await pg.screenshot({ path: `${dir}/${n}.png`, clip: r, timeout: 120000 }); console.log('->', `${dir}/${n}.png`); };
+  // the huge entries: folded, never drawn whole; «open full text» opens the cut one's file in the page window
+  check(await pg.$eval('[data-entry="huge"]', x => x.textContent.length < 25000 && !!x.querySelector('pre')), 'an 18 MB entry renders folded, in plain text');
+  await pg.click('.console .full-text');
+  check(await pg.waitForFunction(() => window.__browsers.browsers.get().list.some(b => /full-qa\.txt/.test(b.title ?? b.url ?? '')), null, { timeout: 10000 }).then(() => true, () => false), '«open full text» opens the full text in the page window');
+  await pg.screenshot({ path: `${dir}/00-huge-entry.png`, timeout: 120000 });
+  await pg.evaluate(() => window.__browsers.browsers.set(e => ({ list: e.list.filter(b => !/full-qa/.test(b.title ?? b.url ?? '')) })));
   const buttons = await pg.$$eval('.console-actions .console-x', l => l.map(x => x.textContent).filter(x => !x.startsWith('⚑')));
   check(/📄/.test(buttons[0]) && /⑂/.test(buttons[1]) && /✈/.test(buttons[2]) && /⏰/.test(buttons[3]) && buttons.length === 4, 'pages, PRs, pre-flight and scheduled, in that order: ' + buttons.join(' | '));
   await pg.click('.pages-main > .console-x'); await sleep(600);

@@ -23,6 +23,8 @@ import { query, listSessions, getSessionMessages, getSessionInfo, type Query, ty
 import type { SessionSummary, LogInput, PendingRequest, Helper, WorkOptions, HistoryElement, Command, Question, Attachment, InputView, MessageOrigin, QueuedMessage } from '../shared/protocol.ts';
 import { applyLifecycle, originLabel, takeConsumed, withdrawable, type QueueOutcome } from '../shared/messageQueue.ts';
 import { separateAttachments, type Attachments } from './attachments.ts';
+import { capText } from './longText.ts';
+import { overCap } from '../shared/longText.ts';
 import type { ToolOutputs } from './toolOutputs.ts';
 import { logPage, prependOlder, type LogCursor, type LogPage } from '../shared/logPages.ts';
 import { logHits } from '../shared/findText.ts';
@@ -238,7 +240,7 @@ export class Sessions extends EventEmitter {
   private lastEmission = new Map<string, { t: number; key: string; queue: string; timer?: NodeJS.Timeout }>();
   private play(x: Session) {
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
-    x.r.queue = x.queue.length ? [...x.queue] : undefined;
+    x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();
     const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
     const key = signature();
@@ -251,7 +253,11 @@ export class Sessions extends EventEmitter {
     if (!u || u.key.split(',')[0] !== key.split(',')[0] || u.queue !== queue || now - u.t > 125) { if (u?.timer) clearTimeout(u.timer); emit(); }
     else if (!u.timer) u.timer = setTimeout(emit, 125);
   }
-  private input(type: LogInput['type'], text: string, extra: Partial<LogInput> = {}): LogInput { return { id: randomUUID(), ts: Date.now(), type, text, ...extra }; }
+  // a text past the cap goes as its head and tail, the full text in a file (server/longText.ts)
+  private input(type: LogInput['type'], text: string, extra: Partial<LogInput> = {}): LogInput {
+    const c = capText(text, this.attachments?.dir);
+    return { id: randomUUID(), ts: Date.now(), type, text: c.text, ...c.cut ? { cut: c.cut } : {}, ...extra };
+  }
   private add(x: Session, e: LogInput) { x.entries.push(e); if (x.entries.length > MAX_ENTRIES) { x.entries.splice(0, x.entries.length - MAX_ENTRIES); x.olderOnDisk = true; } this.emit('entries', x.r.id, [e]); }
 
   // a turn stopped by the usage limit is not an error: it waits for the reset and resumes on its own (limitResume.ts)
@@ -628,7 +634,7 @@ export class Sessions extends EventEmitter {
       case 'assistant': {
         const parent = m.parent_tool_use_id;
         for (const b of ((m.message?.content ?? []) as any[])) {
-          if (b.type === 'text' && !parent && String(b.text).trim()) { x.partialText = ''; x.textInTurn = true; this.add(x, this.input('asistente', b.text)); r.lastText = b.text; }
+          if (b.type === 'text' && !parent && String(b.text).trim()) { x.partialText = ''; x.textInTurn = true; this.add(x, this.input('asistente', b.text)); r.lastText = capText(b.text).text; }
           else if (b.type === 'thinking' && !parent) r.activity = { tool: '', text: t('windows.thinking'), mode: 'think' };
           else if (b.type === 'tool_use') this.onUseTool(x, b.id, b.name, b.input ?? {}, parent);
         }
@@ -682,7 +688,7 @@ export class Sessions extends EventEmitter {
         // the SDK may end a turn that only got an API error as a success: the error decides
         else if (x.limitHit !== undefined && (apiError || res.subtype !== 'success' || res.is_error)) this.limitStop(x);
         else if (apiError) { r.state = 'error'; r.error = apiError.text; this.add(x, this.input('error', t('server.theJobGotStuck', { by: apiError.text }))); }
-        else if (res.subtype === 'success' && !res.is_error) { r.state = 'finished'; x.limitHit = undefined; if (res.result) r.lastText = res.result; this.add(x, this.input('result', t('server.doneInS', { sec: seg }))); }
+        else if (res.subtype === 'success' && !res.is_error) { r.state = 'finished'; x.limitHit = undefined; if (res.result) r.lastText = capText(res.result).text; this.add(x, this.input('result', t('server.doneInS', { sec: seg }))); }
         else { r.state = 'error'; const by = (res.errors as string[] | undefined)?.join('\n') || res.result || res.subtype; r.error = by; this.add(x, this.input('error', t('server.theJobGotStuck', { by: by }))); }
         r.unread = true; r.activity = undefined; x.partialText = '';
         if (x.pending.length) r.state = 'waiting';

@@ -47,6 +47,7 @@ export interface LogInput {
   helper?: string;
   isError?: boolean;
   question?: boolean;      // usuario: la respuesta a una pregunta del habitante (lleva sus preguntas: pueden enlazar páginas)
+  cut?: { lines: number; file?: string };   // text past the cap (shared/longText.ts): head and tail only; the full text in `file`
   origin?: MessageOrigin;   // usuario: who sent it when it was not the Overseer typing (another room, a scheduled message, the game)
 }
 

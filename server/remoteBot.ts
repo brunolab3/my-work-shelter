@@ -17,6 +17,7 @@ import path from 'node:path';
 import { t, locale } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
 import { visible } from '../shared/visible.ts';
+import { MAX_TEXT_CHARS } from '../shared/longText.ts';
 import { recentFirst, sessionRecency } from '../shared/recent.ts';
 
 export const PAIRING_MS = 10 * 60_000;
@@ -113,7 +114,8 @@ export function requestView(pet: PendingRequest, who: string) {
   for (const b of pet.input ?? []) parts.push(b.type === 'path' ? `📄 ${b.text}` : b.type === 'code' ? `────────\n${b.text}\n────────` : b.text);
   if (pet.type === 'plan' && pet.detail) parts.push(pet.detail);
   for (const [k, q] of (pet.questions ?? []).entries()) parts.push(`${k + 1}. ${q.question}\n` + q.options.map((o, j) => `   ${String.fromCharCode(65 + j)}) ${o.label}${o.description ? ` — ${o.description}` : ''}`).join('\n'));
-  const { text, hidden } = hideSecrets(visible(parts.join('\n\n')));
+  // a huge request is cut before the secrets scan: past MAX_REQUEST it only shows its start anyway
+  const { text, hidden } = hideSecrets(visible(parts.join('\n\n').slice(0, MAX_TEXT_CHARS)));
   const withNotice = hidden ? `${text}\n\n${t('server.remoteSecretsHidden', { n: hidden })}` : text;
   const revisable = withNotice.length <= MAX_REQUEST;
   return { text: revisable ? withNotice : withNotice.slice(0, 1500) + '\n…\n\n' + t('server.remoteTooLong'), revisable };

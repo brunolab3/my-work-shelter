@@ -8,6 +8,8 @@ import { type DwellerSummary } from '../gameState';
 import { live, client, loadLog, loadOlder, trimLog, addNotice } from '../../net/client';
 import { scrollAfterPrepend } from '@shared/logPages';
 import { markdown, markdownLine } from '../markdown';
+import { overCap, cutText, joinCut, sizeLabel } from '@shared/longText';
+import { openPage } from '../Browsers';
 import { RequestView, ToolText } from '../plainText';
 import { keyboard } from '../../ui-core/keyboard';
 import { SFX, physicsKey } from '../../ui-core/audio';
@@ -26,6 +28,21 @@ import { useEscDouble, useDrop, laterDone, ModePicker, ComposerHelp } from './co
 export const folderOf = (s: SessionSummary) => s.worktree ?? s.cwd;
 export function Entry({ e, base, sessionId }: { e: LogInput; base?: string; sessionId?: string }) {
   const at = { 'data-entry': e.id };   // ⌘F scrolls to a match by it (FindBar.tsx)
+  // a text past the cap the server did not cut (shared/longText.ts): folded, in plain text, never parsed as markdown
+  const c = !e.cut && overCap(e.text) ? cutText(e.text) : null;
+  if (c) return <div {...at} className={'ent ' + (e.type === 'usuario' ? 'user' : e.type)}>{e.type === 'usuario' && <span className="who">{originLabel(e.origin)}&gt;</span>}<pre className="detail-err">{joinCut(c, t('windows.textCut', { lines: c.lines, size: sizeLabel(c.chars) }))}</pre></div>;
+  if (e.cut?.file) return <div {...at}><EntryBody e={e} base={base} sessionId={sessionId} /><FullText file={e.cut.file} sessionId={sessionId} /></div>;
+  return <EntryBody e={e} base={base} sessionId={sessionId} />;
+}
+// the full text of an entry the server cut, in the page window
+function FullText({ file, sessionId }: { file: string; sessionId?: string }) {
+  const open = () => client.action<any>('link.local', { path: file })
+    .then(r => { if (r?.page) openPage(r.page.url, r.page.title, sessionId, r.page.path); else throw new Error('gone'); })
+    .catch(() => { SFX.notAllowed(); addNotice('warning', t('windows.fullTextGone')); });
+  return <button className="console-x full-text" onClick={() => { SFX.click(); open(); }}>📄 {t('windows.openFullText')}</button>;
+}
+function EntryBody({ e, base, sessionId }: { e: LogInput; base?: string; sessionId?: string }) {
+  const at = { 'data-entry': e.id };
   if (e.type === 'asistente' || e.type === 'lateral') return <div {...at} className={'ent ' + e.type} dangerouslySetInnerHTML={{ __html: markdown(e.text, base) }} />;
   if (e.type === 'usuario') return <div {...at} className={'ent user' + (e.origin ? ' from-outside' : '')}><span className="who">{originLabel(e.origin)}&gt;</span> <span dangerouslySetInnerHTML={{ __html: markdown(e.text, base) }} />{e.attachments?.length ? <SentAttachments list={e.attachments} /> : null}</div>;
   if (e.type === 'tool') return <div {...at} className={'ent tool' + (e.isError ? ' error' : '') + (e.helper ? ' of-helper' : '')}>{e.helper ? '  ⚙ ' : '⚙ '}<span><ToolText t={e.text} /></span>{e.detail && <pre className="detail-err">{e.detail}</pre>}{e.output && sessionId && <OutputView o={e.output} sessionId={sessionId} id={e.id} tool={e.tool} />}</div>;
@@ -35,7 +52,6 @@ export function Entry({ e, base, sessionId }: { e: LogInput; base?: string; sess
 
 // A failed tool's output, folded to one line (tool, size, first line): the whole text stays on disk
 // (server/toolOutputs.ts) until it is opened or copied
-const sizeLabel = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 const readOutput = (sessionId: string, id: string) => client.action<string | null>('output.read', { sessionId, id });
 function OutputView({ o, sessionId, id, tool }: { o: ToolOutput; sessionId: string; id: string; tool?: string }) {
   const [text, setText] = useState<string | null>(null);
