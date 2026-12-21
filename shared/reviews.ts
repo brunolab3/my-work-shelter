@@ -128,7 +128,7 @@ export function reviewPostOf(cmd: string): string | null {
 
 // ---------------------------------------------------------------- the review page (server/prAiReview.ts, server/reviewPage.ts)
 // The GitHub review a PR's AI review drafts (`save_review_draft`): its summary, its verdict, its inline comments with the
-// code they point at, and its questions for the Overseer. Each comment either «will post» or is «kept here» (the
+// code they point at, its questions for the Overseer and its notes for them (never posted). Each comment either «will post» or is «kept here» (the
 // Overseer switches it on the page); `post_review` posts only the ones that will, after the Overseer's OK on that list.
 
 export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
@@ -139,13 +139,15 @@ export interface DraftComment {
   id: string; file: string; line: number; start?: number;   // start: the first line of a range ending at `line`
   body: string; post: boolean;                              // post: «will post» (true) or «kept here»
   excerpt?: Excerpt; outside?: boolean;                     // outside: not in the PR's diff, so GitHub won't take it inline
+  unread?: 'file' | 'line';                                 // no excerpt: its file couldn't be read at the head, or has no such line
 }
 export interface DraftQuestion { id: string; text: string; answer?: string; sent?: boolean }
 export interface ReviewDraft {
   head: string; event: ReviewEvent; body: string; comments: DraftComment[]; questions: DraftQuestion[]; updated: number;
+  notes?: string[];                                         // the reviewer's remarks for the Overseer alone: shown, never posted
   posted?: { at: number; count: number; url?: string };     // once posted: when, how many comments, the review's link
 }
-export const MAX_DRAFT_COMMENTS = 30, MAX_QUESTIONS = 10;
+export const MAX_DRAFT_COMMENTS = 30, MAX_QUESTIONS = 10, MAX_NOTES = 10;
 
 const txt = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const sameComment = (a: Pick<DraftComment, 'file' | 'line' | 'body'>, b: Pick<DraftComment, 'file' | 'line' | 'body'>) => a.file === b.file && a.line === b.line && a.body === b.body;
@@ -166,7 +168,8 @@ export function cleanDraft(v: any, head: string, before: ReviewDraft | undefined
     const was = before?.questions.find(b => b.text === text);
     return [was ?? { id: idOf(i) + 'q', text }];
   });
-  return { head, event, body: txt(v?.body, 20000), comments, questions, updated: now };
+  const notes = (Array.isArray(v?.notes) ? v.notes : []).slice(0, MAX_NOTES).map((n: unknown) => txt(n, 4000)).filter(Boolean);
+  return { head, event, body: txt(v?.body, 20000), comments, questions, ...notes.length ? { notes } : {}, updated: now };
 }
 
 /** The Overseer switches a comment between «will post» and «kept here» */
@@ -222,6 +225,12 @@ export function excerptOf(text: string, line: number, start = line, around = 3):
 /** Whether a line is in the PR's diff (the new side of its hunks, with their context): GitHub takes inline comments
  *  only there. `hunks` from `git diff -U3` (hunksByFile in shared/compareReview.ts) */
 export const inDiff = (hunks: { newStart: number; newCount: number }[] | undefined, line: number) => !!hunks?.some(h => line >= h.newStart && line < h.newStart + h.newCount);
+/** A comment's file as the repo names it: a path in the review's folder (absolute, or `./x`) made relative to it */
+export function repoPath(file: string, folder: string): string {
+  const real = (p: string) => p.replace(/^\/private(?=\/)/, '');   // macOS: /var and /tmp are /private/…
+  const f = real(file.replace(/^\.\//, '')), dir = real(folder.replace(/\/+$/, '')) + '/';
+  return f.startsWith(dir) ? f.slice(dir.length) : f;
+}
 
 /** The PR's series when it is stacked: the PRs it waits for and those waiting for it, by the pre-flight's blockers
  *  (`blockersBetween` in shared/deploy.ts: a PR whose base is another's branch) among the PRs the Review room knows */

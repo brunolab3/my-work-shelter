@@ -20,8 +20,8 @@ import { reportServer } from './compareReview.ts';
 import { MCP } from './mcpServers.ts';
 import { reviewPageHtml, eventText } from './reviewPage.ts';
 import { cleanFindings, reviewFrom, hunksByFile, MAX_FINDINGS, type CompareReview, type PRAiReview, type PRRef } from '../shared/compareReview.ts';
-import { cleanDraft, setCommentPost, answerQuestion, unsentAnswers, excerptOf, inDiff, cannotPost, postingLines, reviewPayload, reviewSeries, toPost,
-  MAX_DRAFT_COMMENTS, MAX_QUESTIONS, type ReviewConversation, type ReviewDraft, type ReviewPR } from '../shared/reviews.ts';
+import { cleanDraft, setCommentPost, answerQuestion, unsentAnswers, excerptOf, inDiff, repoPath, commentPlace, cannotPost, postingLines, reviewPayload, reviewSeries, toPost,
+  MAX_DRAFT_COMMENTS, MAX_QUESTIONS, MAX_NOTES, type ReviewConversation, type ReviewDraft, type ReviewPR } from '../shared/reviews.ts';
 import { branchTask, textKey } from '../shared/tasks.ts';
 import { t } from '../shared/language.ts';
 import { removeCopy } from './reviewCopy.ts';
@@ -64,6 +64,10 @@ export interface CtxPRAiReview {
   prs?(): ReviewPR[];                                  // the Review room's PRs, for a stacked PR's series
   /** the started review whose folder holds `cwd`: its PR and folder (reviewRoom.ts), for a plain review's page */
   review?(cwd: string): { pr: ReviewPR; folder: string } | undefined;
+  /** from GitHub, when its folder can't tell (no copy, or one without that commit): a file at a commit, and the diff
+   *  `base...head` (`gh api`, read-only) */
+  readAt?(repo: string, head: string, file: string): Promise<string>;
+  diffAt?(repo: string, base: string, head: string): Promise<string>;
 }
 
 const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWith(path.resolve(dir) + path.sep);
@@ -342,22 +346,33 @@ export class PRAiReviews {
     const head = (e.head || await this.ctx.git(e.folder, ['rev-parse', 'HEAD']).catch(err => { const h = e.plain && this.ctx.review?.(e.folder)?.pr.head; if (h) return h; throw err; })).trim();
     const before = e.draft?.posted ? undefined : e.draft;
     const stamp = Date.now().toString(36);
-    const d = cleanDraft(input, head, before, i => `${stamp}-${i}`);
+    const v = input as any;
+    const comments = Array.isArray(v?.comments) ? v.comments.map((c: any) => ({ ...c, file: typeof c?.file === 'string' ? repoPath(c.file, e.folder) : c?.file })) : v?.comments;
+    const d = cleanDraft({ ...v, comments }, head, before, i => `${stamp}-${i}`);
+    // each comment's lines at the head, and whether GitHub takes it inline: from its folder, else from GitHub
+    const gh = <T>(f?: () => Promise<T>) => f ? f().catch(() => undefined) : Promise.resolve(undefined);
     const base = (await this.ctx.git(e.folder, ['merge-base', `origin/${e.base}`, head]).catch(() => '')).trim();
-    const hunks = base ? hunksByFile(await this.ctx.git(e.folder, ['diff', '-U3', base, head]).catch(() => '')) : {};
+    const diff = (base ? await this.ctx.git(e.folder, ['diff', '-U3', base, head]).catch(() => undefined) : undefined)
+      ?? await gh(this.ctx.diffAt && (() => this.ctx.diffAt!(e.pr.repo, e.base, head)));
+    const hunks = diff !== undefined ? hunksByFile(diff) : undefined;
     const texts = new Map<string, string | undefined>();
     for (const c of d.comments) {
-      if (!texts.has(c.file)) texts.set(c.file, await this.ctx.git(e.folder, ['show', `${head}:${c.file}`]).catch(() => undefined));
+      if (!texts.has(c.file)) texts.set(c.file, await this.ctx.git(e.folder, ['show', `${head}:${c.file}`]).catch(() => undefined)
+        ?? await gh(this.ctx.readAt && (() => this.ctx.readAt!(e.pr.repo, head, c.file))));
       const text = texts.get(c.file);
       if (text !== undefined) c.excerpt = excerptOf(text, c.line, c.start);
-      if (base && !inDiff(hunks[c.file], c.line)) { c.outside = true; if (!before?.comments.some(b => b.id === c.id)) c.post = false; }
+      if (!c.excerpt) c.unread = text === undefined ? 'file' : 'line';
+      if (hunks && !(inDiff(hunks[c.file], c.line) && inDiff(hunks[c.file], c.start ?? c.line))) { c.outside = true; if (!before?.comments.some(b => b.id === c.id)) c.post = false; }
     }
     e.draft = d;
     await this.renderDraft(e);
     if (e.state === 'waiting' && !review) await this.setState(e, 'drafting');
     this.save(); this.publish(true);
-    if (review) return t('reviews.page.savedInReview', { link: e.draftFile!, of: d.comments.length, questions: d.questions.length });
-    return t('reviews.page.saved', { link: e.draftFile!, n: toPost(d).length, of: d.comments.length, questions: d.questions.length });
+    // what GitHub won't take inline, or the page can't show, goes back to the reviewer to fix
+    const off = d.comments.filter(c => c.outside || c.unread).map(c => `- ${commentPlace(c)}: ${[c.unread && t(`reviews.page.unread.${c.unread}`), c.outside && t('reviews.page.outsideShort')].filter(Boolean).join(' · ')}`);
+    const fix = off.length ? '\n' + t('reviews.page.savedFix', { list: off.join('\n') }) : '';
+    if (review) return t('reviews.page.savedInReview', { link: e.draftFile!, of: d.comments.length, questions: d.questions.length }) + fix;
+    return t('reviews.page.saved', { link: e.draftFile!, n: toPost(d).length, of: d.comments.length, questions: d.questions.length }) + fix;
   }
   /** A plain review's PR as the room reads it now (its title, branch and base move) */
   private refresh(e: PRAi) {
@@ -440,6 +455,7 @@ export class PRAiReviews {
             start_line: z.number().int().optional().describe(t('reviews.page.paramStart')), body: z.string().describe(t('reviews.page.paramComment')),
           })).max(MAX_DRAFT_COMMENTS),
           questions: z.array(z.string()).max(MAX_QUESTIONS).optional().describe(t('reviews.page.paramQuestions')),
+          notes: z.array(z.string()).max(MAX_NOTES).optional().describe(t('reviews.page.paramNotes')),
         }, async a => ({ content: [{ type: 'text' as const, text: await this.saveDraft(cwd, a, !ask) }] })),
         ...ask ? [tool('post_review', t('reviews.page.toolPost'), {}, async () => ({ content: [{ type: 'text' as const, text: await this.postDraft(cwd, ask).catch(err => t('reviews.page.postFailed', { error: firstLine(err) })) }] }))] : [],
       ],

@@ -316,18 +316,36 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(reviews.owner('/elsewhere/page.html')).toBeUndefined();
   });
 
-  it('a plain review of a repo with no room (a plain folder, reviewed from the diff) saves its page at the PR\'s head', async () => {
-    const { reviews, plain, root } = setup(mkdtempSync(path.join(os.tmpdir(), 'no-room-')));
-    const pr = { ...prOf('abc123def4567890'), repo: 'acme/other', url: 'https://github.com/acme/other/pull/1' };
+  it('a plain review of a repo with no room (a plain folder, reviewed from the diff): its page at the PR\'s head, each comment\'s lines read from GitHub', async () => {
+    const { reviews, ctx, plain, root, posts } = setup(mkdtempSync(path.join(os.tmpdir(), 'no-room-')));
+    const head = 'abc123def4567890';
+    const pr = { ...prOf(head), repo: 'acme/other', url: 'https://github.com/acme/other/pull/1' };
     const folder = path.join(root, 'other-1');
     mkdirSync(folder, { recursive: true });
     plain.push({ pr, folder });
-    const saved = await reviews.saveDraft(folder, { event: 'APPROVE', body: 'Fine.', comments: [{ file: 'x.ts', line: 1, body: 'nit' }] });
+    const asked: string[] = [];
+    ctx.readAt = async (repo, h, file) => { asked.push(`${repo}@${h}:${file}`); if (file !== 'x.ts') throw new Error('404'); return 'one\ntwo\nthree\n'; };
+    ctx.diffAt = async (repo, base, h) => `diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,2 @@\n one\n+two\n`;
+    const saved = await reviews.saveDraft(folder, { event: 'APPROVE', body: 'Fine.', notes: ['I checked the callers.', ' '], comments: [
+      { file: path.join(folder, 'x.ts'), line: 2, body: 'nit' }, { file: './x.ts', line: 3, body: 'past the diff' }, { file: 'gone.ts', line: 1, body: 'no file' }] });
     const page = reviews.pageOf(pr.url)!;
     expect(saved).toContain(page);
+    // the reviewer is told what to fix: outside the diff, or a file it can't read
+    expect(saved).toContain('x.ts:3: ' + t('reviews.page.outsideShort'));
+    expect(saved).toContain('gone.ts:1: ' + t('reviews.page.unread.file'));
+    expect(asked).toEqual([`acme/other@${head}:x.ts`, `acme/other@${head}:gone.ts`]);
+    const d = (reviews as any).list_[pr.url].draft;
+    expect(d.comments.map((c: any) => [c.file, c.post, !!c.outside, c.unread])).toEqual([['x.ts', true, false, undefined], ['x.ts', false, true, undefined], ['gone.ts', false, true, 'file']]);
+    expect(d.notes).toEqual(['I checked the callers.']);
     const html = readFileSync(page, 'utf8');
     expect(html).toContain('abc123def456');
-    expect(html).toContain('Fine.');
+    expect(html).toContain('<i>2</i>two');
+    expect(html).toContain(t('reviews.page.notes', { n: 1 }));
+    expect(html).toContain('I checked the callers.');
+    // notes are never posted
+    expect(await reviews.postDraft(folder, async () => true)).toContain('pullrequestreview-1');
+    expect(posts[0].payload.comments).toHaveLength(1);
+    expect(JSON.stringify(posts)).not.toContain('callers');
   });
 
   it('tells its conversation of new commits once per head: not again for the same head, after a restart, a stale entry or a bad read', async () => {

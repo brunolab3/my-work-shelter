@@ -1069,6 +1069,15 @@ const prAiReviews: PRAiReviews = new PRAiReviews(DATA, {
   },
   prs: () => reviewRoom.reviews().flatMap(r => r.prs),
   review: cwd => reviewRoom.reviewOf(cwd),
+  // a review page's lines when its folder can't tell (a repo with no room): read-only `gh api`
+  readAt: async (repo, head, file) => {
+    const { gh } = await ghConnected(); if (!gh) throw new Error(t('reviews.page.noGitHub'));
+    return gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${head}`]);
+  },
+  diffAt: async (repo, base, head) => {
+    const { gh } = await ghConnected(); if (!gh) throw new Error(t('reviews.page.noGitHub'));
+    return gh(['api', '-H', 'Accept: application/vnd.github.diff', `repos/${repo}/compare/${encodeURIComponent(base)}...${head}`]);
+  },
 });
 sessions.on('session', (s: SessionSummary) => { prAiReviews.sessionChanged(s).catch(() => {}); });
 sessions.on('reviewPost', (id: string, cmd: string) => { prAiReviews.posted(id, cmd).catch(() => {}); });

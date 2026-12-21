@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { groupReviews, reviewColumn, reviewKey, reviewTask, reviewFolderName, reviewPRFolder, reviewPRsOfGitHub, reviewPostOf, reviewOfSession, reviewOfIntercom, type ReviewPR,
-  cleanDraft, setCommentPost, answerQuestion, unsentAnswers, toPost, postingLines, reviewPayload, cannotPost, excerptOf, inDiff, reviewSeries, firstWords } from './reviews';
+  cleanDraft, setCommentPost, answerQuestion, unsentAnswers, toPost, postingLines, reviewPayload, cannotPost, excerptOf, inDiff, repoPath, reviewSeries, firstWords } from './reviews';
 
 const pr = (o: Partial<ReviewPR> = {}): ReviewPR => ({
   repo: 'acme/web', number: 1, url: `https://github.com/${o.repo ?? 'acme/web'}/pull/${o.number ?? 1}`, title: 'Something', author: 'ana', draft: false,
@@ -153,6 +153,17 @@ describe('the review page: what gets posted', () => {
     expect(inDiff([{ newStart: 8, newCount: 7 }], 14)).toBe(true);
     expect(inDiff([{ newStart: 8, newCount: 7 }], 15)).toBe(false);
     expect(inDiff(undefined, 1)).toBe(false);
+  });
+
+  it('a comment\'s file made repo-relative, and the reviewer\'s notes kept apart from what gets posted', () => {
+    expect(repoPath('/private/var/r/web-1/src/a.ts', '/var/r/web-1')).toBe('src/a.ts');
+    expect(repoPath('./src/a.ts', '/var/r/web-1')).toBe('src/a.ts');
+    expect(repoPath('src/a.ts', '/var/r/web-1/')).toBe('src/a.ts');
+    expect(repoPath('/elsewhere/a.ts', '/var/r/web-1')).toBe('/elsewhere/a.ts');
+    const d = cleanDraft({ event: 'COMMENT', body: 'x', notes: [' risky migration ', '', 3], comments: [] }, 'h', undefined, i => String(i));
+    expect(d.notes).toEqual(['risky migration']);
+    expect(JSON.stringify(reviewPayload(d))).not.toContain('risky');
+    expect(cleanDraft({ event: 'COMMENT', body: 'x' }, 'h', undefined, i => String(i))).not.toHaveProperty('notes');
   });
 
   it('a stacked PR\'s series: the PRs it waits for (its base is their branch) and those that wait for it, nearest first', () => {
