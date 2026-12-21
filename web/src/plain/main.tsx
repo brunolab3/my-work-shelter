@@ -12,7 +12,7 @@ import './panels';
 import { Windows, qaWindows } from './windows';
 import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx): the page's look wins over the game's
 
-hiddenNoticeGroups.add('reward');   // the economy is the game's: no «Néstor has finished: +n scrap» here
+hiddenNoticeGroups.add('reward');   // the economy is the game's: no «Néstor has finished: +n scrap» here (rewardNotice.ts)
 document.documentElement.lang = language();
 document.title = t('plain.title');
 createRoot(document.getElementById('plain')!).render(<><Windows /><Shell /></>);   // the windows first: windows.tsx

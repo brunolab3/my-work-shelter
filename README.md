@@ -13,12 +13,12 @@
 </p>
 
 **A playable underground shelter that is your work interface on top of [Claude Code](https://docs.claude.com/claude-code).**
-Each repository is a room dug into the rock and its dwellers are real Claude Code sessions in that folder. You are the
+Each repository is a room dug into the rock, and its real Claude Code sessions in that folder are drawn as its dwellers. You are the
 Overseer: you walk corridors and elevators, talk to dwellers, approve permissions, open terminals and read your mail,
 chats and calendar without leaving the shelter.
 
 - **Everything on your Mac.** The server only listens on `127.0.0.1`, there's no telemetry and the game uses no API
-  keys or inference of its own: dwellers work with **your** installed Claude Code, with your session, your settings,
+  keys or inference of its own: sessions run on **your** installed Claude Code, with your session, your settings,
   your `CLAUDE.md`, your hooks and your MCP servers.
 - **It's a real game**: dwellers with routines and personalities, elevators, crops, a shooting gallery, a shop, a
   barber's to change looks… and everything is keyboard-driven.
@@ -70,13 +70,13 @@ If you redo either, the rest of the game only touches them through the protocol'
 
 ### What about Codex?
 
-Today each dweller is a **Claude Code** session. Codex can already work *on* the game's code (it reads
-[`AGENTS.md`](AGENTS.md), just like Claude Code), but it can't *be* a dweller: that's not done yet, and it's exactly the
+Today every session in a room is **Claude Code**. Codex can already work *on* the game's code (it reads
+[`AGENTS.md`](AGENTS.md), just like Claude Code), but a room can't run Codex sessions: that's not done yet, and it's exactly the
 kind of change the Command Bridge is for. The easiest way is to ask **Néstor**, its dweller (floor -1), as you'd ask
 for anything else. For example:
 
-> I want dwellers to be able to be Codex sessions as well as Claude Code, choosing the agent per room. Before touching
-> anything, read AGENTS.md and docs/map.md ("Other agents as dwellers"), inventory everything that depends on Claude Code today and propose a phased plan. The first
+> I want a room's sessions to be able to be Codex as well as Claude Code, choosing the agent per room. Before touching
+> anything, read AGENTS.md and docs/map.md ("Other agents in rooms"), inventory everything that depends on Claude Code today and propose a phased plan. The first
 > phase: a Codex conversation in one room, with its permissions going through the game's dialog. Claude Code has to
 > keep working exactly the same, and Codex must use my own session (no API keys).
 
@@ -94,7 +94,7 @@ Some tips:
 
 - macOS (Apple Silicon or Intel). Voice dictation needs macOS 26; everything else, any recent macOS.
 - [Claude Code](https://docs.claude.com/claude-code) installed and signed in (`claude` and then `/login` in a
-  terminal). Dwellers consume your plan's limits, as if you worked in the terminal.
+  terminal). Sessions consume your plan's limits, as if you worked in the terminal.
 - Optional: [`gh`](https://cli.github.com) signed in (pull requests, PR reviews, contributions and GitHub
   notifications) and iTerm (for "going to the surface"; without it, Terminal is used).
 
@@ -207,7 +207,7 @@ question without interrupting; Ctrl+C (or `/stop`) stops the dweller; ⌘U or dr
 
 - **Repo rooms**: branch, changes, last commit, dwellers and activity, and each open conversation's context and token
   usage. Open the folder in Finder, the editor or Terminal, see the history, retire the room.
-- **Dwellers**: real Claude Code sessions. Start a job (model, effort, permission mode, worktree), resume conversations
+- **Dwellers**: the game's picture of a room's real Claude Code sessions (a task's worktree is a hologram). Start a job (model, effort, permission mode, worktree), resume conversations
   from that folder (including terminal ones), approve permissions seeing the exact command or diff, answer questions
   and approve plans, interrupt. Several jobs at once, each in its tab. Each conversation shows how much of the context
   window it uses and the tokens spent.
@@ -283,7 +283,7 @@ and the Linear MCP setup for Claude Code and Codex: [`docs/integrations-usage.md
 
 - No telemetry or analytics. The network is only used for what you configure (the integrations) and to download
   dependencies and assets the first time.
-- **Dwellers are Claude Code with your permissions**: what you approve runs on your Mac, and the game asks before
+- **Sessions are Claude Code with your permissions**: what you approve runs on your Mac, and the game asks before
   loading a repo's Claude Code config you haven't trusted yet. How the server, permissions, folder trust and secrets
   are protected, and what isn't covered (untrusted folders, `npm run dev`…): [`SECURITY.md`](SECURITY.md).
 

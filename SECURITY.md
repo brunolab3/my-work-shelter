@@ -21,19 +21,19 @@ you think it's useful, tell people wherever you like.
 
 It is designed as a local application for a single person on their Mac:
 
-- **Read-only outwards**, with one exception list. The only external writes are: Linear, from the Planning dweller's
+- **Read-only outwards**, with one exception list. The only external writes are: Linear, from a Planning room
   conversation with the official MCP; git push, pull and fetch from the git client, only with the Overseer's button
-  (and a dweller's own `git push`, which goes through the permission dialog and the pre-flight gate; a dweller's
-  `gh pr merge` is always denied: merging a PR is the Overseer's, in GitHub, `mergeGate` in `server/sessions.ts`); a dweller's own
+  (and a session's own `git push`, which goes through the permission dialog and the pre-flight gate; a session's
+  `gh pr merge` is always denied: merging a PR is the Overseer's, in GitHub, `mergeGate` in `server/sessions.ts`); a session's own
   post on a PR (`gh pr review`, `gh pr comment`, `gh api` writes to a PR's reviews or comments, GraphQL mutations), which
   always asks the Overseer first, in every permission mode (`reviewGate` in `server/sessions.ts`; the Review room's
-  dwellers draft reviews, never publish them by themselves; the game itself only reads, plus `git fetch` of the PRs to
+  sessions draft reviews, never publish them by themselves; the game itself only reads, plus `git fetch` of the PRs to
   review); a PR AI review's drafted review, which the game posts itself (`POST repos/{repo}/pulls/{n}/reviews` with the
   Overseer's GitHub) only after the Overseer's OK naming its exact list of comments, with only those (`post_review` in
   `server/prAiReview.ts`; while that draft is pending, the conversation's other posts are refused); a Jira status
   transition, when the Overseer drags a card on the Jira board and confirms it in the game, or clicks «Move to done» in a
   verified task's pre-flight (only one of the transitions Jira's workflow offers for that issue, re-checked before the
-  single `POST /rest/api/3/issue/{key}/transitions`; no dweller tool can do it); and the Slack remote control below, which sends approval requests (secrets masked) and
+  single `POST /rest/api/3/issue/{key}/transitions`; no session tool can do it); and the Slack remote control below, which sends approval requests (secrets masked) and
   conversation labels, never what's said.
 
 - **Compare reviewers** (`server/compareReview.ts`), started only by the Overseer's «🔍 Review» on a compare page, are
@@ -56,7 +56,7 @@ It is designed as a local application for a single person on their Mac:
 - **Commands**: launched with `execFile`/`spawn`, with separate arguments. The git the game runs on its own (each
   room's status, every 20 s) ignores `core.fsmonitor` from the repo's local config, and diffs run without `textconv`
   or an external diff.
-- **Dwellers' permissions**: shown as literal text (the command or the diff, with invisible characters made visible)
+- **Sessions' permissions**: shown as literal text (the command or the diff, with invisible characters made visible)
   and you resolve them.
 - **Folder trust**: if a repo ships Claude Code project config (`.claude/` with settings, hooks, rules, commands or
   agents, `.mcp.json`, `CLAUDE.md`), the game asks before loading it, unless you already accepted that folder in
@@ -76,7 +76,7 @@ It is designed as a local application for a single person on their Mac:
 - **Slack in the career ladder's Friday digest** (`server/workLog.ts`): the Planning digest's session reads your
   Slack through your own Slack connector (claude.ai), read only, for award candidates (thanks or recognition mentioning
   you that week); the game holds no Slack token, and without a connector in that session the Slack awards are skipped.
-  A candidate keeps only the award, the message's date, its permalink and a one-line reason the dweller writes, never
+  A candidate keeps only the award, the message's date, its permalink and a one-line reason the session writes, never
   the message's text (`proposeMedal` rejects anything else as evidence), and only counts once you accept it.
 - **Slack remote control** (optional, with your own app; `server/remoteBot.ts` and `server/slackBot.ts`): over Socket
   Mode (no open ports: the server opens the connection to Slack), with only `chat:write` and `im:history` and the
@@ -95,7 +95,7 @@ It is designed as a local application for a single person on their Mac:
 
 What it **doesn't** cover, by design or because nobody has solved it:
 
-- **Dwellers are Claude Code with your permissions**: whatever you approve runs on your Mac. The "edit without asking"
+- **Sessions are Claude Code with your permissions** (a dweller is only their picture in the game): whatever you approve runs on your Mac. The "edit without asking"
   and "skip permissions" modes do exactly that.
 - **Outside folders**: the trust question only covers Claude Code configuration. A foreign folder can bring other
   things that run when touched, such as filters or hooks in its `.git/config`, or tasks your editor opens. Don't link
@@ -118,7 +118,7 @@ What it **doesn't** cover, by design or because nobody has solved it:
 - **Other processes of your user** can read the keychain secrets without warning: they're stored with
   `/usr/bin/security`, so the item's trusted app is `security` itself (accepted to avoid native dependencies; that's
   why integrations ask for minimal, read-only permissions).
-- **The Linear key**, if you save it, goes into the environment of the Planning dweller, whose MCP can write to
+- **The Linear key**, if you save it, goes into the environment of the Planning room's sessions, whose MCP can write to
   Linear (see `docs/integrations-usage.md`).
 - **Other macOS accounts** on the same machine haven't been considered thoroughly: if you share the Mac, assume they
   may reach more than they should.

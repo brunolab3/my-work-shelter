@@ -8,6 +8,7 @@ import { Store } from '../ui/store';
 import { DEFAULT_LOG_PAGE, LOG_PAGE_SIZES, prependOlder, trimToLatest, withLatest, type LogPage } from '@shared/logPages';
 import type { LogHits } from '@shared/findText';
 import { t, roomNameIs } from '@shared/language';
+import { rewardText } from '../ui/rewardNotice';
 
 export interface LiveData {
   connected: boolean;
@@ -141,6 +142,7 @@ class Client {
       case 'state': live.set({ state: shownState(m.state) }); break;
       // los que preguntan no se pierden entre los demás: se quedan hasta contestarlos
       case 'notice': addNotice(m.level, m.text, m.question, m.group); break;
+      case 'reward': addNotice('info', rewardText(m, live.get().state), undefined, 'reward'); break;
       case 'reload': location.reload(); break;
       case 'restarting': live.set({ restarting: true }); break;
     }

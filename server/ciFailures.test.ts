@@ -33,7 +33,7 @@ const ROOMS: RoomPR[] = [
   { id: 'api', name: 'API', path: '/repos/api', branch: 'main', repo: 'refugio/api', worktrees: [{ path: '/repos/api/.claude/worktrees/ref-300', branch: 'feature/REF-300-endpoint' }] },
   { id: 'web', name: 'Web', path: '/repos/web', branch: 'main', repo: 'refugio/web', worktrees: [{ path: '/repos/web/.claude/worktrees/ref-300', branch: 'REF-300-pantalla' }] },
 ];
-const session = (o: Partial<SessionSummary>): SessionSummary => ({ id: 's', dwellerId: 'h', roomId: 'api', cwd: '/repos/api', state: 'waiting', unread: false, title: '', created: 0, updated: 0, ...o } as SessionSummary);
+const session = (o: Partial<SessionSummary>): SessionSummary => ({ id: 's', roomId: 'api', cwd: '/repos/api', state: 'waiting', unread: false, title: '', created: 0, updated: 0, ...o } as SessionSummary);
 
 describe('fallos de CI', () => {
   it('lee los checks que fallan, con su ejecución de Actions', () => {

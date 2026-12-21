@@ -53,9 +53,9 @@ export interface LogInput {
 
 export interface ToolOutput { size: number; first: string }   // bytes and the first line
 
-// who sent a message to a conversation: the Overseer, another room's dweller (send_to_room, the cleanup thread), a
+// who sent a message to a conversation: the Overseer, another room's session (send_to_room, the cleanup thread), a
 // scheduled message, or the game itself (PR reviews, CI failures, plan notices)
-export type MessageOrigin = { kind: 'overseer' } | { kind: 'room'; roomId: string; room: string; dweller?: string } | { kind: 'scheduled' } | { kind: 'game' };
+export type MessageOrigin = { kind: 'overseer' } | { kind: 'room'; roomId: string; room: string } | { kind: 'scheduled' } | { kind: 'game' };
 // a message sent to a busy conversation that Claude Code has not taken yet (shared/messageQueue.ts): it moves into the
 // log when the conversation takes it, at its next tool boundary or once its turn ends
 export interface QueuedMessage { id: string; ts: number; text: string; origin: MessageOrigin; attachments?: Attachment[] }
@@ -65,7 +65,6 @@ export type SessionPlace = { kind: 'main' } | { kind: 'task'; key?: string; work
 
 export interface SessionSummary {
   id: string;                    // id del refugio (no el de Claude Code)
-  dwellerId?: string;            // the room's dweller (or the hologram's author) drawn for it: a look for the client, never needed to start
   roomId: string;
   place?: SessionPlace;          // where it works, derived from its folder (sessionPlace, shared/tasks.ts): never saved
   claudeId?: string;             // session_id real de Claude Code
@@ -93,7 +92,7 @@ export interface SessionSummary {
   context?: { used: number; max: number; percentage: number };   // ventana de contexto ocupada tras el último turno
   lateral?: { question: string; answer?: string; ts: number };
   // past the handoff threshold (shared/compact.ts): 'offered' while the intercom suggests a new session, 'writing' while
-  // the dweller writes the handoff summary that will start it
+  // the session writes the handoff summary that will start it
   handoff?: 'offered' | 'writing';
   handoffFrom?: string;          // the conversation this one took over from with a handoff (its intercom tab follows)
   handoffClaudeId?: string;      // that one's Claude Code id: its pages and their answers follow (intercom/actions.tsx: PagesMenu)
@@ -155,7 +154,7 @@ export const LEGACY_WIRE = { hello: 'hola', reload: 'recargar' } as const;
 
 export type ClientMessage =
   | { t: 'hello'; version: string }
-  | { t: 'start'; dwellerId?: string; roomId: string; prompt: string; options: WorkOptions; attachments?: string[]; request?: string }
+  | { t: 'start'; roomId: string; prompt: string; options: WorkOptions; attachments?: string[]; request?: string }
   | { t: 'send'; sessionId: string; text: string; attachments?: string[] }   // adjuntos: rutas que ha devuelto la acción «subir»
   | { t: 'withdraw'; sessionId: string; messageId: string; request: string }   // take back a queued message of the Overseer's (data: a QueueOutcome, shared/messageQueue.ts)
   | { t: 'sendNow'; sessionId: string; messageId: string; request: string }   // interrupt the turn and send a queued message of the Overseer's now (data: a QueueOutcome)
@@ -201,6 +200,8 @@ export type ServerMessage =
   | { t: 'integration'; id: string; state: unknown }
   | { t: 'state'; state: Record<string, unknown> }
   | { t: 'notice'; level: 'info' | 'warning' | 'error'; text: string; question?: NoticeQuestion; group?: NoticeGroup }   // con pregunta, se queda hasta contestarla; group: the sender, to pack the finished ones
+  // a finished task's scrap (and piece) for the economy: the 3D client words its toast with the room's dweller
+  | { t: 'reward'; roomId: string; scrap: number; piece?: { name: string; rarity: string } }
   | { t: 'voice'; id: string; state: 'descargando' | 'ready' | 'partial' | 'final' | 'error'; text?: string }   // lo transcrito de un dictado
   | { t: 'messenger'; since: string; a: string[]; reason: 'assignment' | 'change' | 'proposal' | 'review' | 'ci'; worktree?: string }   // el robot que lleva el plan de sala en sala (o una revisión o un fallo de CI de un PR desde Control de Versiones, en mano al holograma de su worktree)
   | { t: 'delivery'; room: string; worktree?: string; sessionId?: string }   // un mensaje dentro de la misma sala: el habitante se lo da en mano al holograma de la tarea (messenger.ts)

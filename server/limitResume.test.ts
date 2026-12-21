@@ -77,6 +77,12 @@ describe('resuming after the usage limit: the queue', () => {
     now += STAGGER_MS; await q2.sweep(); expect(resumed).toEqual(['b', 'a']);
     expect(q2.list()).toEqual([]);
   });
+  it('a file saved with the dweller of each conversation still loads, resumed by room', () => {
+    writeFileSync(path.join(dir, 'limit-resume.json'), JSON.stringify({ items: [{ ...item('a', NOW - 2), roomId: 'web', resumeAt: RESET, dwellerId: 'remi' }] }));
+    const [x] = make().list();
+    expect(x).toMatchObject({ claudeId: 'a', roomId: 'web' });
+    expect(x).not.toHaveProperty('dwellerId');
+  });
   it('a new rejected holds the queue; a conversation the Overseer continued leaves it', async () => {
     const q = make();
     q.add(item('a', NOW)); q.add(item('b', NOW - 1));

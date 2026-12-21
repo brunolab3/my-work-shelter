@@ -219,7 +219,7 @@ const notifyPR = (id: string, text: string, pr: PackPart & { url: string; label:
 // mensajes entre salas (roomNotices.ts): a la conversación de la tarea o a una nueva con el habitante, en automático
 const busyState = (state?: string) => ['starting', 'working', 'waiting'].includes(state ?? '');
 const ctxRooms: CtxRooms = {
-  rooms: () => store.state.rooms.map(s => { const h = store.state.dwellers.find(x => x.roomId === s.id); return { id: s.id, name: roomNameIs(s), dweller: h && { id: h.id, name: h.name } }; }),
+  rooms: () => store.state.rooms.map(s => ({ id: s.id, name: roomNameIs(s) })),
   sessionOfTask: (roomId, key) => ctxPlan.sessionOfTask!(roomId, key),
   // de git al momento: un worktree recién creado (por otra conversación) aún no está en `repos`, que se repasa cada 20 s
   worktreeOfTask: async (roomId, key) => { const s = store.state.rooms.find(x => x.id === roomId); return s ? taskWorktree(await worktreeList(folderOf(s)), key) : undefined; },
@@ -405,9 +405,8 @@ sessions.on('turn', r => {
   // cada tarea terminada produce algo en el refugio: chatarra y, a veces, una pieza para la guía de campo
   if (r.state === 'finished' && r.turnTools > 0) {
     const p = taskReward(store, r.turnTools);
-    const who = store.state.dwellers.find(x => x.id === r.dwellerId)?.name ?? t('server.someone');
     broadcast({ t: 'state', state: store.state as any });
-    broadcast({ t: 'notice', level: 'info', group: 'reward', text: p.pieza ? t('server.taskRewardPiece', { quien: who, n: p.scrap, pieza: tIs(p.pieza.nombre), rareza: tIs(p.pieza.rarity) }) : t('server.taskReward', { who: who, n: p.scrap }) });
+    broadcast({ t: 'reward', roomId: r.roomId, scrap: p.scrap, ...(p.pieza ? { piece: { name: tIs(p.pieza.nombre), rarity: tIs(p.pieza.rarity) } } : {}) });
   }
   const room = store.state.rooms.find(x => x.id === r.roomId); if (room && r.claudeId && room.lastSession !== r.claudeId) { room.lastSession = r.claudeId; store.save(); }
 });
@@ -776,7 +775,7 @@ const limitResumes: LimitResumes = new LimitResumes(DATA, {
     const roomId = x.roomId && store.state.rooms.some(r => r.id === x.roomId) ? x.roomId : pathRoom(x.cwd);
     const room = store.state.rooms.find(r => r.id === roomId);
     if (!room) return 'gone';
-    const id = await startWork(undefined, { t: 'start', dwellerId: x.dwellerId, roomId: room.id, prompt: text, options: { cwd: x.cwd, resume: x.claudeId, permissions: SAFE_MODES.includes(x.permissions ?? '') ? x.permissions : 'auto', model: x.model, effort: x.effort } });
+    const id = await startWork(undefined, { t: 'start', roomId: room.id, prompt: text, options: { cwd: x.cwd, resume: x.claudeId, permissions: SAFE_MODES.includes(x.permissions ?? '') ? x.permissions : 'auto', model: x.model, effort: x.effort } });
     broadcast({ t: 'delivery', room: room.id, sessionId: id, ...(path.resolve(x.cwd) !== path.resolve(folderOf(room)) ? { worktree: x.cwd } : {}) });
     return 'ok';
   },
@@ -785,7 +784,7 @@ const limitResumes: LimitResumes = new LimitResumes(DATA, {
 });
 sessions.on('limitStopped', (r: SessionSummary & { stoppedAt: number }) => {
   if (!r.claudeId || !r.limit) return;
-  limitResumes.add({ claudeId: r.claudeId, cwd: path.resolve(r.worktree ?? r.cwd), roomId: r.roomId, dwellerId: r.dwellerId, title: r.title, permissions: r.permissionMode, model: r.model, effort: r.effort, stoppedAt: r.stoppedAt, resetsAt: r.limit.resetsAt });
+  limitResumes.add({ claudeId: r.claudeId, cwd: path.resolve(r.worktree ?? r.cwd), roomId: r.roomId, title: r.title, permissions: r.permissionMode, model: r.model, effort: r.effort, stoppedAt: r.stoppedAt, resetsAt: r.limit.resetsAt });
 });
 sessions.on('limitCleared', (claudeId: string) => limitResumes.drop(claudeId));
 sessions.on('limit', (i: any) => { if (stopsWork(i)) limitResumes.hold(resetMs(i.resetsAt) ?? Date.now() + UNKNOWN_RESET_MS); });
@@ -1010,8 +1009,7 @@ const compareReviewer = new CompareReviewer(DATA, {
   start: async (r, file, prompt, previous) => {
     if (previous && sessions.get(previous)) await sessions.closeAndStop(previous).catch(() => {});
     reviewCopies(); broadcast({ t: 'repos', repos });
-    // the hologram's author as the look hint (its intercom); none: the Review room's own
-    return startWork(undefined, { t: 'start', dwellerId: r.author, roomId: REVIEW_ROOM, prompt, options: { cwd: r.folder, permissions: 'dontAsk', model: REVIEWER_MODEL, effort: REVIEWER_EFFORT, reviewer: file } });
+    return startWork(undefined, { t: 'start', roomId: REVIEW_ROOM, prompt, options: { cwd: r.folder, permissions: 'dontAsk', model: REVIEWER_MODEL, effort: REVIEWER_EFFORT, reviewer: file } });
   },
   changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); },
   done: (file, branch, n) => broadcast({ t: 'notice', level: 'info', text: t('reviewer.doneNotice', { branch, n, link: path.basename(file) }) }),
@@ -1728,10 +1726,10 @@ const pathsList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string 
 // ws: quien lo pide (sin él, lo lanza el propio refugio: el reparto desde una sala de coordinación)
 async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { t: 'start' }>): Promise<string> {
   const e = store.state;
-  if (typeof m.roomId !== 'string' || (m.dwellerId !== undefined && typeof m.dwellerId !== 'string') || typeof m.prompt !== 'string') throw new Error(t('server.malformedMessage'));
+  if (typeof m.roomId !== 'string' || typeof m.prompt !== 'string') throw new Error(t('server.malformedMessage'));
   m.options = m.options && typeof m.options === 'object' ? m.options : {};
   // solo en la carpeta de trabajo de la sala o en uno de sus worktrees (las especiales tienen una propia)
-  const { room, folder, cwd, dwellerId } = startPlace({ rooms: e.rooms, dwellers: e.dwellers, folderOf, pathRoom, worktrees: id => repos[id]?.worktrees ?? [] }, m.roomId, m.options.cwd, m.dwellerId);
+  const { room, folder, cwd } = startPlace({ rooms: e.rooms, folderOf, pathRoom }, m.roomId, m.options.cwd);
   if (!room.path) mkdirSync(folder, { recursive: true });
   // retomar una conversación que ya está abierta no la duplica: se vuelve a ella
   const open = m.options.resume ? sessions.list().find(p => p.claudeId === m.options.resume && p.state !== 'closed') : undefined;
@@ -1757,7 +1755,7 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   if (room.type !== 'repo' && typeof m.options.worktree !== 'string') m.options.worktree = false;
   // en un ala (carpeta con varios repos) no hay un único repo donde crear el worktree: se trabaja en la carpeta
   if (m.options.worktree && !existsSync(path.join(cwd, '.git'))) { m.options.worktree = false; const notice: ServerMessage = { t: 'notice', level: 'warning', text: t('server.isNotAGitRepo', { name: roomNameIs(room) }) }; if (ws) send(ws, notice); else broadcast(notice); }
-  const r = await sessions.start(dwellerId, m.roomId, cwd, m.prompt, m.options, attachments.describe(pathsList(m.attachments)));
+  const r = await sessions.start(m.roomId, cwd, m.prompt, m.options, attachments.describe(pathsList(m.attachments)));
   if (m.options.resume && ws) send(ws, { t: 'entries', sessionId: r.id, entries: sessions.logbook(r.id) });
   if (m.options.resume && !m.options.reviewer) prAiReviews.resumed(m.options.resume, r.id).catch(() => {});
   return r.id;

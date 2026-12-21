@@ -7,7 +7,7 @@ import type { SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import { t } from '../shared/language.ts';
 
 export interface HandoffDeps {
-  start(m: { dwellerId?: string; roomId: string; prompt: string; options: WorkOptions }): Promise<string>;
+  start(m: { roomId: string; prompt: string; options: WorkOptions }): Promise<string>;
   close(id: string): void;
   moved?(old: SessionSummary, newId: string): void;
 }
@@ -16,7 +16,7 @@ export const handoffPrompt = (summary: string) => t('prompt.handoff.start', { su
 
 export async function startFromHandoff(d: HandoffDeps, old: SessionSummary, summary: string): Promise<string> {
   const id = await d.start({
-    dwellerId: old.dwellerId, roomId: old.roomId, prompt: handoffPrompt(summary),
+    roomId: old.roomId, prompt: handoffPrompt(summary),
     options: { cwd: old.cwd, model: old.model, effort: old.effort, permissions: old.permissionMode, worktree: false, handoffFrom: old.id, handoffClaudeId: old.claudeId },
   });
   d.moved?.(old, id);

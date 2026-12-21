@@ -12,7 +12,7 @@ const APP = 'xapp-1-A0123456789-1234567890123-abcdef0123456789abcdef';
 const XOX = 'xox';
 const BOT = XOX + 'b-1234567890-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx';
 const session = (id: string, o: Partial<SessionSummary> = {}): SessionSummary => ({
-  id, dwellerId: 'h1', roomId: 'studio', cwd: '/x', state: 'working', unread: false, title: 'Arreglar el login',
+  id, roomId: 'studio', cwd: '/x', state: 'working', unread: false, title: 'Arreglar el login',
   lastText: 'SECRETO: la clave de la base de datos es hunter2', pendingCount: 0, helpers: [], tools: 0, turns: 1,
   created: 0, updated: Date.parse('2026-11-10T14:05:00'), ...o,
 } as SessionSummary);

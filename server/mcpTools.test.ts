@@ -56,7 +56,7 @@ describe('game MCP tools', () => {
   it('send_to_room takes room, message and key', async () => {
     const started: { roomId: string; prompt: string }[] = [];
     const ctx: CtxRooms = {
-      rooms: () => [{ id: 'a', name: 'A' }, { id: 'b', name: 'Bravo', dweller: { id: 'hb', name: 'Bea' } }],
+      rooms: () => [{ id: 'a', name: 'A' }, { id: 'b', name: 'Bravo' }],
       sessionOfTask: () => undefined, worktreeOfTask: async () => '/repo/b-wt', notify: () => false,
       start: async (roomId, prompt) => { started.push({ roomId, prompt }); return { id: 's1', inWorktree: true }; },
       notice: () => {},
@@ -73,7 +73,7 @@ describe('game MCP tools', () => {
   it('a room asked a question can always reply with an answer, a result or a blocker', async () => {
     const got: { id: string; text: string }[] = [];
     const ctx: CtxRooms = {
-      rooms: () => [{ id: 'a', name: 'Alfa', dweller: { id: 'ha', name: 'Ana' } }, { id: 'b', name: 'Bravo', dweller: { id: 'hb', name: 'Bea' } }],
+      rooms: () => [{ id: 'a', name: 'Alfa' }, { id: 'b', name: 'Bravo' }],
       sessionOfTask: () => undefined, worktreeOfTask: async () => undefined,
       notify: (id, text) => { got.push({ id, text }); return true; },
       start: async () => ({ id: 'sB', inWorktree: false }),

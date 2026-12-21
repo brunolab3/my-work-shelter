@@ -143,7 +143,7 @@ try {
   const holo = async () => { await until(async () => { await publish(); return !!(await copy()); }); return copy(); };
   const talk = async draft => { const bd = board(true); if (draft) bd.reviews[0].prs[0].page = DRAFT;
     await pg.evaluate(([bd, folder, holo]) => { const now = Date.now();
-      const sess = { id: 'qa_r', claudeId: 'qa_rc', dwellerId: holo.copy?.authorId ?? '', roomId: 'review', cwd: folder, state: 'finished', activity: null, unread: false, title: 'Review web#12', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
+      const sess = { id: 'qa_r', claudeId: 'qa_rc', roomId: 'review', cwd: folder, state: 'finished', activity: null, unread: false, title: 'Review web#12', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
       window.__live.set(e => ({ reviews: bd, sessions: { ...e.sessions, qa_r: sess } }));
       window.__game.set({ talkingWith: holo.id });
     }, [bd, FOLDER, await holo()]); };
@@ -221,17 +221,17 @@ try {
   };
   const tabsOf = () => pg.evaluate(() => window.__intercoms.get().list.flatMap(w => w.tabs.map(x => ({ who: w.place, ...x.view }))));
   // from an open conversation (openPage's session): the button opens it
-  await pg.evaluate(([cwd, h, roomId]) => { const now = Date.now(); window.__live.set(e => ({ sessions: { ...e.sessions, qa_p: { id: 'qa_p', claudeId: 'qa_pc', dwellerId: h, roomId, cwd, state: 'idle', activity: null, unread: false, title: 'Web work', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now } } })); }, [repo, webDweller, webRoomId]);
+  await pg.evaluate(([cwd, h, roomId]) => { const now = Date.now(); window.__live.set(e => ({ sessions: { ...e.sessions, qa_p: { id: 'qa_p', claudeId: 'qa_pc', roomId, cwd, state: 'idle', activity: null, unread: false, title: 'Web work', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now } } })); }, [repo, webDweller, webRoomId]);
   await openAs(COMPARE, 'qa_p');
   check(await until(async () => !!(await pageButton())), 'a page opened from a conversation has «💬 open conversation» in its window bar');
   await pg.$eval('.window-browser .page-conversation', x => x.click());
   check(await until(async () => (await tabsOf()).some(x => x.type === 'session' && x.sessionId === 'qa_p')), `it opens that conversation in the intercom (${JSON.stringify(await tabsOf())})`);
-  // opened alone: the server finds the conversation that made it, closed, to resume in the web room dweller's intercom
+  // opened alone: the server finds the conversation that made it, closed, to resume in the web room's intercom
   await pg.evaluate(() => window.__live.set(e => { const { qa_p, ...rest } = e.sessions; return { sessions: rest }; }));
   await openAs(COMPARE, undefined);
   check(await until(async () => !!(await pageButton())), 'a compare page opened alone has it too (by the compare history)');
   await pg.$eval('.window-browser .page-conversation', x => x.click());
-  check(await until(async () => (await tabsOf()).some(x => x.who === webDweller && x.resume?.claudeId === 'qa_cmp')), `it resumes the one that made it in its room dweller's intercom (${JSON.stringify(await tabsOf())})`);
+  check(await until(async () => (await tabsOf()).some(x => x.who === 'room:' + webRoomId && x.resume?.claudeId === 'qa_cmp')), `it resumes the one that made it in its room's intercom (${JSON.stringify(await tabsOf())})`);
   // a page no conversation made: none
   const OTHER = path.join(DATA, 'compares', 'qa-other.html');
   writeFileSync(OTHER, '<html><body>QA other</body></html>');

@@ -8,9 +8,9 @@ import { infoRepo, worktreeList } from './repos.ts';
 import { Scheduled } from './scheduled.ts';
 
 const ROOMS = [
-  { id: 'express', name: 'app-web', dweller: { id: 'remi', name: 'Remi' } },
-  { id: 'pagos', name: 'pagos', dweller: { id: 'pilar', name: 'Pilar' } },
-  { id: 'tareas', name: 'Logística', dweller: { id: 'ines', name: 'Inés' } },
+  { id: 'express', name: 'app-web' },
+  { id: 'pagos', name: 'pagos' },
+  { id: 'tareas', name: 'Logística' },
   { id: 'empty', name: 'vacía' },
 ];
 
@@ -46,7 +46,7 @@ describe('mensajes entre salas', () => {
     // de quién viene, el mensaje y cómo contestar
     expect(x.fresh[0].prompt).toContain('Logística');
     // the prompt and the answer name rooms and tasks, never a dweller (a character the game draws, not the session)
-    const names = new RegExp(ROOMS.flatMap(s => s.dweller ? [s.dweller.name] : []).join('|'));
+    const names = /Remi|Pilar|Inés/;
     expect(x.fresh[0].prompt).not.toMatch(names);
     expect(r.text).not.toMatch(names);
     expect(x.fresh[0].prompt).toContain('\nInvestiga los saltos del bloqueo de LTD\n');
@@ -323,7 +323,7 @@ describe('mensajes entre salas', () => {
     expect(x.notified).toEqual([{ sessionId: 'ses-tarea', text: expect.stringContaining('¿Qué versión del contrato usas?') }]);
     expect(x.notified[0].text).toContain('fuera de lo que estás haciendo');
     // the receiver shows who sent it, and the sender's conversation is passed along (its ⏰ list shows it while it waits)
-    expect(x.origins).toEqual([{ kind: 'room', roomId: 'express', room: 'app-web', dweller: 'Remi' }]);
+    expect(x.origins).toEqual([{ kind: 'room', roomId: 'express', room: 'app-web' }]);
     expect(x.senders).toEqual(['ses-express']);
     // the next one too, to the same conversation; once idle, no longer held
     await sendToRoom(x.c, 'express', { room: 'pagos', key: 'ABC-7', message: 'approved', important: true }, 'ses-express');

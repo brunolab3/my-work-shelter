@@ -4,7 +4,7 @@ import { t } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
 
 const session = (id: string, o: Partial<SessionSummary> = {}): SessionSummary => ({
-  id, dwellerId: 'h1', roomId: 'studio', cwd: '/x', state: 'working', unread: false, title: 'Fix the login', pendingCount: 0,
+  id, roomId: 'studio', cwd: '/x', state: 'working', unread: false, title: 'Fix the login', pendingCount: 0,
   helpers: [], tools: 0, turns: 1, created: 0, updated: 0, ...o,
 } as SessionSummary);
 const ROOMS = [{ id: 'studio', name: 'Studio' }, { id: 'vault', name: 'Vault' }];

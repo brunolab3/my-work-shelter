@@ -305,7 +305,7 @@ export class Sessions extends EventEmitter {
     return null;
   }
 
-  async start(dwellerId: string | undefined, roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = []): Promise<SessionSummary> {
+  async start(roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = []): Promise<SessionSummary> {
     // el worktree de un trabajo nuevo lo crea el juego y la conversación arranca en él; si no puede (no es un repo, git
     // falla), lo intenta Claude Code al arrancar (--worktree)
     if (o.worktree && !o.resume && !o.cwd) {
@@ -319,7 +319,7 @@ export class Sessions extends EventEmitter {
     if (!existsSync(o.cwd || cwd)) throw new Error(t('server.theFolderDoesNotExist', { cwd: o.cwd || cwd }));
     const id = randomUUID();
     const r: SessionSummary = {
-      id, dwellerId, roomId, cwd: o.cwd || cwd, state: 'starting', unread: false, title: prompt.slice(0, 80) || (attachments[0] ? t('server.lookAt', { name: attachments[0].name }) : t('server.newJob')),
+      id, roomId, cwd: o.cwd || cwd, state: 'starting', unread: false, title: prompt.slice(0, 80) || (attachments[0] ? t('server.lookAt', { name: attachments[0].name }) : t('server.newJob')),
       pendingCount: 0, helpers: [], tools: 0, turns: 0, model: o.model || undefined, effort: o.effort || undefined,
       permissionMode: o.permissions || 'auto', created: Date.now(), updated: Date.now(), claudeId: o.resume, handoffFrom: o.handoffFrom, handoffClaudeId: o.handoffClaudeId,
     };
@@ -953,7 +953,7 @@ export class Sessions extends EventEmitter {
     this.add(x, this.input('system', t('server.continuesIn', { where })));
     this.close(id);
     if (!(await wait(() => !x.alive, 8000))) throw new Error(t('server.isNotFinishingClosingIn', { title: x.r.title }));
-    return { claudeId: x.r.claudeId, cwd: x.r.cwd, worktree: x.r.worktree, roomId: x.r.roomId, title: x.r.title, dwellerId: x.r.dwellerId, continueLast, model: x.options.model || undefined, effort: x.options.effort || undefined, permissions: x.r.permissionMode };
+    return { claudeId: x.r.claudeId, cwd: x.r.cwd, worktree: x.r.worktree, roomId: x.r.roomId, title: x.r.title, continueLast, model: x.options.model || undefined, effort: x.options.effort || undefined, permissions: x.r.permissionMode };
   }
 
   markRead(id: string) { const x = this.s.get(id); if (!x) return; x.r.unread = false; if (x.r.state === 'finished') x.r.state = 'idle'; this.play(x); }

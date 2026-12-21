@@ -229,7 +229,7 @@ try {
     check(!!hid, 'qa-alpha has a dweller');
     await pg.evaluate(([hid, cwd]) => {
       const now = Date.now();
-      const sess = { id: 'qa_s', claudeId: 'qa_c', dwellerId: hid, roomId: 'qa-alpha', cwd, state: 'finished', activity: null, unread: false, title: 'QA chat', pendingCount: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
+      const sess = { id: 'qa_s', claudeId: 'qa_c', roomId: 'qa-alpha', cwd, state: 'finished', activity: null, unread: false, title: 'QA chat', pendingCount: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
       window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: sess }, entries: { ...e.entries, qa_s: [{ id: 'e1', ts: now, type: 'asistente', text: 'Hello from **QA**.' }] } }));
     }, [hid, path.join(REPOS, 'qa-alpha')]);
     const chat = pg.locator(`${convo} ${id('plain-convo-tab')}`, { hasText: 'QA chat' });
@@ -476,7 +476,7 @@ try {
   check(await question.count() === 1, 'a question shows as a teletype with its yes/no');
   await question.locator('button', { hasText: 'QA yes' }).click(); await sleep(300);
   check(answers.some(f => f.includes('"notice.answer"') && f.includes('"qa-q"') && f.includes('"si":true')) && await question.count() === 0, 'its «yes» answers the server (notice.answer) and leaves');
-  await pg.evaluate(() => { document.hasFocus = () => false; window.__live.set(e => ({ sessions: { ...e.sessions, 'qa-s': { id: 'qa-s', dwellerId: 'qa', roomId: 'qa', cwd: '/', state: 'waiting', unread: false, title: 'QA', pending: { id: 'qa-p', type: 'permission', tool: 'Bash', title: 'QA permission', canAlways: false }, pendingCount: 1, helpers: [], tools: 0, turns: 0, created: 0, updated: 0 } } })); }); await sleep(300);
+  await pg.evaluate(() => { document.hasFocus = () => false; window.__live.set(e => ({ sessions: { ...e.sessions, 'qa-s': { id: 'qa-s', roomId: 'qa', cwd: '/', state: 'waiting', unread: false, title: 'QA', pending: { id: 'qa-p', type: 'permission', tool: 'Bash', title: 'QA permission', canAlways: false }, pendingCount: 1, helpers: [], tools: 0, turns: 0, created: 0, updated: 0 } } })); }); await sleep(300);
   const win = await pg.evaluate(() => window.__qaWindow);
   check(win.notices.includes('qa-s') && win.badges.at(-1) === '1', `a request in the background gives a macOS notice and the Dock badge: ${JSON.stringify(win)}`);
   await pg.evaluate(() => window.__live.set(e => { const { 'qa-s': _, ...sessions } = e.sessions; return { sessions }; })); await sleep(300);

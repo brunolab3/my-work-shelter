@@ -29,7 +29,7 @@ import { REPORT_EVENTS, SIGNAL_KINDS, type PlanConversation } from '../shared/ve
 import { errorText, planText, type Verifications } from './verifications.ts';
 import type { WorktreeCleanup } from './worktreeCleanup.ts';
 
-export interface RoomInfo { id: string; name: string; dweller?: { id: string; name: string } }
+export interface RoomInfo { id: string; name: string }
 export interface CtxRooms {
   rooms(): RoomInfo[];
   // la conversación abierta en el worktree de la tarea, en esa sala
@@ -133,9 +133,8 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
     tr('prompt.room.from', { room: origin?.name ?? since, task: k ? tr('prompt.room.task', { key: k }) : thread ? tr('prompt.room.thread', { thread: thread }) : '' }),
     '', message.trim(), '', ...k ? [tr('prompt.room.outside')] : [], tr('prompt.room.reply', { roomId: since, key: k ? tr('prompt.room.replyKey', { key: k }) : '' }),
   ].join('\n');
-  // as the receiver's intercom shows who sent it while it waits and in its log (also when it was scheduled:
-  // a room's dweller wrote it)
-  const from: MessageOrigin = { kind: 'room', roomId: since, room: origin?.name ?? since, dweller: origin?.dweller?.name };
+  // as the receiver's intercom shows who sent it while it waits and in its log (also when it was scheduled)
+  const from: MessageOrigin = { kind: 'room', roomId: since, room: origin?.name ?? since };
   let how: string | undefined, receiver: string | undefined, cwd: string | undefined, inherited: string | undefined;
   // without key or thread: the conversation that got this one's previous message, or the one that wrote to it; with the
   // key the question came with, a reply too (any other key or room is a message to others, routed by its key)

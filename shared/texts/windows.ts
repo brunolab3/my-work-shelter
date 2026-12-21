@@ -405,6 +405,8 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.againGoBackAndDelete': { es: 'otra vez: atrás y borrar lo escrito', en: 'again: go back and delete what you wrote' },
   'windows.you': { es: 'TÚ', en: 'YOU' },
   // the queue of a busy conversation (shared/messageQueue.ts): above the composer, and its count on tabs and tags
+  'windows.taskReward': { es: '{who} ha terminado: +{n} de chatarra.', en: '{who} has finished: +{n} scrap.' },
+  'windows.taskRewardPiece': { es: '{who} ha terminado: +{n} de chatarra y ha encontrado {piece} ({rarity}).', en: '{who} has finished: +{n} scrap and found {piece} ({rarity}).' },
   'windows.queue.title': { es: 'En cola ({n})', en: 'Queued ({n})' },
   'windows.queue.hint': { es: 'Los cogerá al acabar la herramienta en curso o el turno', en: 'It takes them when the current tool call or turn ends' },
   'windows.queue.scheduled': { es: 'PROGRAMADO', en: 'SCHEDULED' },

@@ -7,7 +7,7 @@ import { t } from '../shared/language.ts';
 // what every PreToolUse hook matching the tool answers, merged the way the SDK reads the first deny
 const sess = new Sessions({ pathRoom: () => undefined }) as any;
 async function decide(tool: string, input: Record<string, unknown>) {
-  const r: any = { id: 'w1', dwellerId: 'h1', roomId: 'room', cwd: '/tmp/repo/.claude/worktrees/shelter-x--a1b2', worktree: '/tmp/repo/.claude/worktrees/shelter-x--a1b2', state: 'idle', unread: false, title: 'Job', pendingCount: 0, helpers: [], tools: 0, turns: 0, permissionMode: 'auto' };
+  const r: any = { id: 'w1', roomId: 'room', cwd: '/tmp/repo/.claude/worktrees/shelter-x--a1b2', worktree: '/tmp/repo/.claude/worktrees/shelter-x--a1b2', state: 'idle', unread: false, title: 'Job', pendingCount: 0, helpers: [], tools: 0, turns: 0, permissionMode: 'auto' };
   const x: any = { r, alive: true, closing: false, sent: new Map(), pending: [], queue: [], entries: [], tools: new Map(), helpers: new Map(), background: new Set(), commands: [], options: {} };
   const hooks = sess.optionsBase(x).hooks.PreToolUse.filter((m: any) => !m.matcher || new RegExp(`^(${m.matcher})$`).test(tool));
   for (const m of hooks) for (const h of m.hooks) {

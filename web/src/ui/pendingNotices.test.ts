@@ -4,7 +4,7 @@ import { noticeChanges, dockBadge } from './pendingNotices';
 
 const pet = (id: string): PendingRequest => ({ id, type: 'question', tool: 'AskUserQuestion', title: 'Tengo una pregunta para ti', canAlways: false });
 const sess = (id: string, pending?: PendingRequest, state: SessionSummary['state'] = pending ? 'waiting' : 'working') =>
-  ({ id, dwellerId: 'h', roomId: 'room', cwd: '/x', state, unread: false, title: 't', pending, pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 0, updated: 0 }) as SessionSummary;
+  ({ id, roomId: 'room', cwd: '/x', state, unread: false, title: 't', pending, pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 0, updated: 0 }) as SessionSummary;
 const ids = (r: { add: SessionSummary[] }) => r.add.map(s => s.id);
 
 describe('avisos de macOS por peticiones pendientes', () => {

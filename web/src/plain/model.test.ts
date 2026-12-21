@@ -3,7 +3,7 @@ import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, pl
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
-const session = (id: string, roomId: string, cwd: string, extra: any = {}) => ({ id, dwellerId: 'd', roomId, cwd, state: 'idle', unread: false, title: '', pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 0, updated: 0, ...extra });
+const session = (id: string, roomId: string, cwd: string, extra: any = {}) => ({ id, roomId, cwd, state: 'idle', unread: false, title: '', pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 0, updated: 0, ...extra });
 
 const state = { rooms: [{ id: 'v', name: 'Vault', type: 'vault' }, { id: 'a', name: 'Alpha', type: 'repo' }, { id: 'd', name: 'Disco', type: 'disco' }, { id: 'b', name: 'Beta', type: 'repo' }, { id: 'g', name: 'Git', type: 'git' }], settings: { comRoomOrder: ['b'] } };
 const repos: any = {

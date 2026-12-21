@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseWhen, holdWeekend, checkWhen, due, isLate, ofConversation, mergePart, PACK_MAX_MS, type ScheduledMessage, type UsageWindow } from '../shared/scheduled.ts';
@@ -46,12 +46,12 @@ describe('mensajes programados: fechas', () => {
 });
 
 // un contexto que apunta las entregas; `falla` hace que la conversación no se pueda retomar
-const SESS: SessionSummary = { id: 's1', dwellerId: 'remi', roomId: 'express', claudeId: 'c-111', cwd: '/r/express', worktree: '/r/wt/abc-1', state: 'working', unread: false, title: 'ABC-1', pendingCount: 0, helpers: [], tools: 0, turns: 1, created: 0, updated: 0 } as SessionSummary;
+const SESS: SessionSummary = { id: 's1', roomId: 'express', claudeId: 'c-111', cwd: '/r/express', worktree: '/r/wt/abc-1', state: 'working', unread: false, title: 'ABC-1', pendingCount: 0, helpers: [], tools: 0, turns: 1, created: 0, updated: 0 } as SessionSummary;
 function ctx(timer: { t: number }, o: { fails?: boolean; usage?: UsageWindow; self?: boolean; busy?: Set<string>; running?: Set<string> } = {}) {
   const conversations: { claudeId?: string; cwd: string; text: string }[] = [], toRooms: { room: string; key?: string; text: string }[] = [], notices: string[] = [], changes: number[] = [];
   const c: CtxScheduled = {
     session: id => (id === SESS.id ? SESS : undefined),
-    rooms: () => [{ id: 'express', name: 'app-web', dweller: {} }, { id: 'pagos', name: 'pagos', dweller: {} }, { id: 'empty', name: 'vacía' }],
+    rooms: () => [{ id: 'express', name: 'app-web' }, { id: 'pagos', name: 'pagos' }, { id: 'empty', name: 'vacía' }],
     toConversation: async (x, text) => { if (o.fails) throw new Error('sigue abierta fuera'); conversations.push({ claudeId: x.target.claudeId, cwd: x.target.cwd, text }); return 'nueva'; },
     toRoom: async (x, text) => { if (o.self && x.target.key) return { ok: false, permanent: true, text: 'ya eres la conversación' }; toRooms.push({ room: x.target.room, key: x.target.key, text }); return { ok: true, text: 'ok' }; },
     changed: l => changes.push(l.length),
@@ -93,6 +93,16 @@ describe('mensajes programados: almacén y entrega', () => {
     expect(y.conversations[0].text).not.toContain('late');
     expect(q.list()).toEqual([]);
     expect(new Scheduled(dir, y.c).list()).toEqual([]);
+  });
+
+  it('a file saved when messages carried their sender\'s dweller still loads, without it', () => {
+    const old = { id: 'a1', created: NOW, when: L(16, 9), requested: '2026-11-16', message: 'hi', origin: { roomId: 'pagos' },
+      target: { type: 'conversation', roomId: 'express', cwd: '/r/express' }, afterTurn: true,
+      from: { kind: 'room', roomId: 'pagos', room: 'pagos', dweller: 'Gaspar' }, messages: { room: 'pagos', dweller: 'Gaspar', parts: [{ kind: 'message', text: 'hi' }] } };
+    writeFileSync(path.join(dir, 'scheduled-messages.json'), JSON.stringify({ items: [old] }));
+    const [x] = new Scheduled(dir, ctx({ t: NOW }).c).list();
+    expect(x.from).toEqual({ kind: 'room', roomId: 'pagos', room: 'pagos' });
+    expect(x.messages).toEqual({ room: 'pagos', parts: [{ kind: 'message', text: 'hi' }] });
   });
 
   it('lo que venció con el juego cerrado llega al arrancar, marcado con retraso', async () => {
@@ -257,7 +267,7 @@ describe('scheduled messages: after the turn', () => {
     const x = ctx(timer, { busy });
     const p = new Scheduled(dir, x.c);
     const target = { roomId: 'express', sessionId: 's1', claudeId: 'c-111', cwd: '/r/wt/abc-1', title: 'ABC-1' };
-    const from = { kind: 'room' as const, roomId: 'pagos', room: 'pagos', dweller: 'Gaspar' };
+    const from = { kind: 'room' as const, roomId: 'pagos', room: 'pagos' };
     const a = p.hold(target, '📨 first', from, { roomId: 'pagos', sessionId: 's9' });
     p.hold(target, '🚨 CI', { kind: 'game' }, { roomId: 'express' });
     expect(a).toMatchObject({ afterTurn: true, from });
@@ -357,7 +367,7 @@ describe('scheduled messages: a sender\'s messages packed', () => {
   let dir: string;
   beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'programados-')); setLanguage('en'); });
   const target = { roomId: 'express', sessionId: 's1', claudeId: 'c-111', cwd: '/r/wt/abc-1', title: 'ABC-1' };
-  const from = { kind: 'room' as const, roomId: 'pagos', room: 'pagos', dweller: 'Gaspar' };
+  const from = { kind: 'room' as const, roomId: 'pagos', room: 'pagos' };
 
   it('held for a busy conversation: the same sender\'s next ones join it, in order, under one heading; other senders and targets never mix', async () => {
     const timer = { t: NOW }, busy = new Set(['s1', 's2']);

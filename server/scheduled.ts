@@ -25,7 +25,7 @@ const whenError = (e: keyof typeof WHEN_ERROR, when: string) => WHEN_ERROR[e]({ 
 
 export interface CtxScheduled {
   session(id: string): SessionSummary | undefined;
-  rooms(): { id: string; name: string; dweller?: unknown }[];
+  rooms(): { id: string; name: string }[];
   // a conversation is busy (a turn running, waiting for the Overseer): by game id or, closed, by Claude Code id
   busy?(target: { sessionId?: string; claudeId?: string }): boolean;
   // la entrega: el id de la conversación que lo recibe (lanza un error si no se pudo: se reintenta)
@@ -55,7 +55,7 @@ export class Scheduled {
   private stopped = false;   // the game is closing (`stop`)
   constructor(dir: string, private ctx: CtxScheduled) {
     this.file = path.join(dir, 'scheduled-messages.json');
-    try { if (existsSync(this.file)) { const j = JSON.parse(readFileSync(this.file, 'utf8')); if (Array.isArray(j?.items)) this.items = j.items.filter(valid); } } catch {}
+    try { if (existsSync(this.file)) { const j = JSON.parse(readFileSync(this.file, 'utf8')); if (Array.isArray(j?.items)) this.items = j.items.filter(valid).map(withoutDweller); } } catch {}
   }
   private now() { return this.ctx.now?.() ?? Date.now(); }
   private usage() { return this.ctx.usage?.() ?? {}; }
@@ -187,7 +187,7 @@ export class Scheduled {
     }
     const x: ScheduledMessage = { id: randomUUID().slice(0, 8), created: now, when: now, requested: AFTER_TURN, message: message.slice(0, MAX_TEXT),
       origin, target: { type: 'conversation', ...c }, afterTurn: true, from, ...(from.kind === 'overseer' ? { overseer: true as const } : {}),
-      ...(from.kind === 'room' ? { messages: { room: from.room, dweller: from.dweller, parts: [{ kind: 'message' as const, text: message }] } } : {}) };
+      ...(from.kind === 'room' ? { messages: { room: from.room, parts: [{ kind: 'message' as const, text: message }] } } : {}) };
     this.items.push(x); this.save();
     return x;
   }
@@ -212,7 +212,7 @@ export class Scheduled {
   private joinable(f: (y: ScheduledMessage) => boolean) { return this.items.find(y => y.messages && !this.delivering.has(y.id) && f(y)); }
   private messagesOf(roomId: string, text: string): NonNullable<ScheduledMessage['messages']> {
     const r = this.ctx.rooms().find(x => x.id === roomId);
-    return { room: r?.name ?? roomId, dweller: (r?.dweller as { name?: string } | undefined)?.name, parts: [{ kind: 'message', text }] };
+    return { room: r?.name ?? roomId, parts: [{ kind: 'message', text }] };
   }
   /** A sender's later message to the same place, added to its pending one after the others (the same text once): it
    *  keeps that one's place and time, and they go as one turn */
@@ -382,6 +382,12 @@ const isNextWindow = (when: unknown) => typeof when === 'string' && when.trim().
 const isAfterTurn = (when: unknown) => typeof when === 'string' && when.trim().toLowerCase() === AFTER_TURN;
 export const summary = (s: string) => { const r = s.trim().replace(/\s+/g, ' '); return r.length > 90 ? r.slice(0, 89) + '…' : r; };
 
+// files saved before sessions stopped carrying a dweller name it in `from` and `messages`: ignored
+function withoutDweller(x: ScheduledMessage & { from?: { dweller?: unknown }; messages?: { dweller?: unknown } }): ScheduledMessage {
+  if (x.from) delete x.from.dweller;
+  if (x.messages) delete x.messages.dweller;
+  return x;
+}
 function valid(x: any): x is ScheduledMessage {
   return x && typeof x.id === 'string' && Number.isFinite(x.when) && typeof x.message === 'string' && x.origin && typeof x.origin.roomId === 'string'
     && x.target && (x.target.type === 'room' ? typeof x.target.room === 'string' : x.target.type === 'conversation' && typeof x.target.roomId === 'string' && typeof x.target.cwd === 'string');

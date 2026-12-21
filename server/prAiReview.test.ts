@@ -54,7 +54,7 @@ function setupIn(data: string, room: string) {
     build: async (w, o) => (await buildCompare(w, { ...o, uncommitted: false }, pages)).file,
     jira: async () => ({ title: 'Do the thing', description: 'desc' }),
     start: async o => { started.push(o); return 's' + started.length; },
-    session: id => ({ id, dwellerId: 'h1', roomId: 'review', claudeId: 'c-' + id, cwd: root, state: closed.has(id) ? 'closed' : 'finished', unread: false, title: '' } as SessionSummary),
+    session: id => ({ id, roomId: 'review', claudeId: 'c-' + id, cwd: root, state: closed.has(id) ? 'closed' : 'finished', unread: false, title: '' } as SessionSummary),
     sessions: () => open, changed: () => {}, notice: text => { notices.push(text); },
     post: async (repo, number, payload) => { posts.push({ repo, number, payload }); return `https://github.com/${repo}/pull/${number}#pullrequestreview-1`; },
     prs: () => prs,

@@ -5,7 +5,7 @@ import { Sessions } from './sessions.ts';
 
 function session(state = 'working') {
   const sess = new Sessions({ pathRoom: () => undefined }) as any;
-  const r: any = { id: 'w1', dwellerId: 'h1', roomId: 'room', cwd: '/tmp', state, unread: false, title: 'Trabajo', pendingCount: 0, helpers: [], tools: 0, turns: 0 };
+  const r: any = { id: 'w1', roomId: 'room', cwd: '/tmp', state, unread: false, title: 'Trabajo', pendingCount: 0, helpers: [], tools: 0, turns: 0 };
   const metered: any[] = [], cancelled: string[] = [];
   const x: any = { r, alive: true, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: {}, partialText: '', shipments: Promise.resolve() };
   x.input = { meter: (m: any) => metered.push(m), remove: () => false };
@@ -17,7 +17,7 @@ function session(state = 'working') {
   const users = () => x.entries.filter((e: any) => e.type === 'usuario');
   return { sess, x, r, metered, cancelled, summaries, lifecycle, users };
 }
-const ROOM = { kind: 'room', roomId: 'bridge', room: 'Command Bridge', dweller: 'Néstor' } as const;
+const ROOM = { kind: 'room', roomId: 'bridge', room: 'Command Bridge' } as const;
 
 describe('the queue of a busy conversation', () => {
   it('a message to a working conversation waits in its queue, with who sent it, and moves into the log when taken', async () => {
@@ -89,7 +89,7 @@ describe('the queue of a busy conversation', () => {
     expect(await s.sess.sendNow('w1', ids[2])).toBe('ok');
     expect(s.cancelled).toEqual(ids);
     expect(s.r.queue).toBeUndefined();
-    expect(s.users()).toEqual([expect.objectContaining({ text: 'First\n\nCommand Bridge (Néstor)>\nFrom the bridge\n\nThird', attachments: [att('a.png'), att('b.png')] })]);
+    expect(s.users()).toEqual([expect.objectContaining({ text: 'First\n\nCommand Bridge>\nFrom the bridge\n\nThird', attachments: [att('a.png'), att('b.png')] })]);
     expect(s.users()[0].origin).toBeUndefined();
   });
 

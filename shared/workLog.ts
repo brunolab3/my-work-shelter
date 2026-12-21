@@ -140,9 +140,9 @@ const SLACK_PERMALINK = /^https:\/\/[a-z0-9-]+(\.enterprise)?\.slack\.com\/archi
 export interface MedalProposal { award: string; source: AwardSource; text: string; evidence: string[]; date?: string | number; task?: string; conversation?: string }
 
 /** A medal proposed for an award of the ladder, from one of the sources it allows: one line, at least one evidence link.
- *  `by`: a dweller can't enter one by hand. A Slack one
+ *  `by`: a session (award_propose) can't enter one by hand. A Slack one
  *  takes only permalinks, the message's date and a reason in the dweller's words (no quotes) */
-export function proposeMedal(l: Ledger, m: MedalProposal, awards: Award[], now: number, o: { by: 'dweller' | 'overseer' }): { ok: true; medal: Medal } | { ok: false; error: string } {
+export function proposeMedal(l: Ledger, m: MedalProposal, awards: Award[], now: number, o: { by: 'session' | 'overseer' }): { ok: true; medal: Medal } | { ok: false; error: string } {
   const award = awards.find(a => a.id === m.award.trim()), text = m.text.trim().replace(/\s+/g, ' ');
   let evidence = [...new Set(m.evidence.map(x => x.trim()).filter(Boolean))];
   const no = (error: string) => ({ ok: false as const, error });

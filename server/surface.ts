@@ -80,9 +80,9 @@ function askOnServer(name: string, data: Record<string, unknown>) {
 }
 
 // ---------------------------------------------------------------- sin refugio
-// open-sessions.json: `label` is the conversation's place (Room · KEY); older files carry the dweller's name
-const placeOfOpen = (a: Open) => a.label ?? a.dweller ?? path.basename(a.cwd);
-interface Open { claudeId: string; cwd: string; title?: string; label?: string; dweller?: string; state?: string; permissions?: string }
+// open-sessions.json: `label` is the conversation's place (Room · KEY); older files' dweller name is ignored (its folder)
+const placeOfOpen = (a: Open) => a.label ?? path.basename(a.cwd);
+interface Open { claudeId: string; cwd: string; title?: string; label?: string; state?: string; permissions?: string }
 function openInDisc(): Open[] {
   try { const l = JSON.parse(readFileSync(path.join(DATA, 'open-sessions.json'), 'utf8')); return Array.isArray(l) ? l.filter(x => x && typeof x.claudeId === 'string' && typeof x.cwd === 'string') : []; } catch { return []; }
 }

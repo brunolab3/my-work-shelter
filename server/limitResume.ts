@@ -13,7 +13,7 @@ export const MARGIN_MS = 2 * 60_000, STAGGER_MS = 4 * 60_000, UNKNOWN_RESET_MS =
 export const SCAN_WINDOW_MS = 3 * 24 * 3600_000;
 
 export interface LimitResume {
-  claudeId: string; cwd: string; roomId?: string; dwellerId?: string; title?: string;
+  claudeId: string; cwd: string; roomId?: string; title?: string;
   permissions?: string; model?: string; effort?: string;
   stoppedAt: number; resetsAt: number; resumeAt: number;
 }
@@ -91,7 +91,7 @@ export class LimitResumes {
   private sweeping = false;
   constructor(dir: string, private ctx: CtxLimitResume) {
     this.file = path.join(dir, 'limit-resume.json');
-    try { if (existsSync(this.file)) { const j = JSON.parse(readFileSync(this.file, 'utf8')); if (Array.isArray(j?.items)) this.items = j.items.filter(valid); } } catch {}
+    try { if (existsSync(this.file)) { const j = JSON.parse(readFileSync(this.file, 'utf8')); if (Array.isArray(j?.items)) this.items = j.items.filter(valid).map(({ dwellerId, ...x }: LimitResume & { dwellerId?: unknown }) => x); } } catch {}   // dwellerId: saved by older versions, ignored
   }
   private now() { return this.ctx.now?.() ?? Date.now(); }
   private save() {

@@ -78,7 +78,7 @@ export class WorkLog {
 
   /** A medal the Friday digest proposes (award_propose): saved as proposed, for the Overseer to accept or dismiss */
   proposeMedal(m: MedalProposal): ReturnType<typeof proposeMedal> {
-    const r = proposeMedal(this.ledger, m, awardsOf(this.ladder().ladder), this.now(), { by: 'dweller' });
+    const r = proposeMedal(this.ledger, m, awardsOf(this.ladder().ladder), this.now(), { by: 'session' });
     if (r.ok) this.save();
     return r;
   }

@@ -3,7 +3,7 @@ import { applyLifecycle, takeConsumed, withdrawable, originLabel, queuedIn } fro
 import type { QueuedMessage, SessionSummary } from './protocol.ts';
 
 const msg = (id: string, origin: QueuedMessage['origin'] = { kind: 'overseer' }): QueuedMessage => ({ id, ts: 0, text: `texto ${id}`, origin });
-const queue = [msg('a'), msg('b', { kind: 'room', roomId: 'bridge', room: 'Command Bridge', dweller: 'Néstor' }), msg('c', { kind: 'scheduled' })];
+const queue = [msg('a'), msg('b', { kind: 'room', roomId: 'bridge', room: 'Command Bridge' }), msg('c', { kind: 'scheduled' })];
 
 describe('the queue of a busy conversation', () => {
   it('a message leaves the queue for the log when Claude Code starts it, in its own place', () => {

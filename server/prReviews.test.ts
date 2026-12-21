@@ -41,7 +41,7 @@ function answer(min = 5) {
   };
 }
 
-const session = (o: Partial<SessionSummary>): SessionSummary => ({ id: 's', dwellerId: 'h', roomId: 'express', cwd: '/repos/express', state: 'idle', unread: false, title: '', pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 0, updated: 0, ...o });
+const session = (o: Partial<SessionSummary>): SessionSummary => ({ id: 's', roomId: 'express', cwd: '/repos/express', state: 'idle', unread: false, title: '', pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 0, updated: 0, ...o });
 const ROOMS: RoomPR[] = [
   { id: 'express', name: 'Express', path: '/repos/express', branch: 'main', repo: 'refugio/express', worktrees: [
     { path: '/repos/express/.claude/worktrees/rutas', branch: 'feature/REF-212-barra-final' },

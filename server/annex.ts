@@ -1,5 +1,5 @@
-// Lo que se añade al prompt de sistema de cada habitante (server/sessions.ts): se carga en cada conversación, así que
-// es corto y solo lleva lo que el juego no puede hacer por sí mismo. Su tamaño lo vigila test/context.test.ts.
+// What is appended to every session's system prompt (server/sessions.ts): it loads in every conversation, so it is
+// short and carries only what the game can't do by itself. test/context.test.ts watches its size.
 import { t } from '../shared/language.ts';
 import { isLeisureRoom } from '../shared/sectors.ts';
 
