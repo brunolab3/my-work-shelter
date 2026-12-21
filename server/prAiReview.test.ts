@@ -330,6 +330,47 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(html).toContain('Fine.');
   });
 
+  it('tells its conversation of new commits once per head: not again for the same head, after a restart, a stale entry or a bad read', async () => {
+    const { o, g, room, head } = origin();
+    const data = mkdtempSync(path.join(os.tmpdir(), 'pr-ai-'));
+    const a = setupIn(data, room);
+    await a.reviews.start(prOf(head));
+    const folder = a.started[0].folder;
+    await a.reviews.report(a.started[0].file, 's1', []);
+    // the same head, round after round (and two rounds at once): nothing
+    await Promise.all([a.reviews.follow([prOf(head)]), a.reviews.follow([prOf(head)])]);
+    await a.reviews.follow([prOf(head)]);
+    expect(a.started).toHaveLength(1);
+    // a new head: told once, however many rounds (two at once included) see it
+    g('checkout', '-q', 'PROJ-7-thing');
+    writeFileSync(path.join(o, 'b.ts'), 'export const b = 1;\n'); g('add', '.'); g('commit', '-qm', 'more');
+    g('update-ref', 'refs/pull/1/head', 'HEAD');
+    const now = g('rev-parse', 'HEAD');
+    await move(room, folder, now);
+    await Promise.all([a.reviews.follow([prOf(now)]), a.reviews.follow([prOf(now)])]);
+    await a.reviews.report(a.started[1].file, 's2', []);
+    await a.reviews.follow([prOf(now)]);
+    expect(a.started).toHaveLength(2);
+    expect(a.started[1].prompt).toContain(now.slice(0, 12));
+    // a restart with the same head: none
+    const b = setupIn(data, room);
+    await b.reviews.follow([prOf(now)]);
+    expect(b.started).toHaveLength(0);
+    // a restart that reads an older head than its page's: the page already has this one, so none either
+    const file = path.join(data, 'pr-ai-reviews.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace(now, head));
+    const c = setupIn(data, room);
+    await c.reviews.follow([prOf(now)]);
+    await c.reviews.follow([prOf(now)]);
+    expect(c.started).toHaveLength(0);
+    // a read of the copy that comes back empty or odd is no new commit
+    const d = setupIn(data, room);
+    d.ctx.git = async (cwd, args) => (args[0] === 'rev-parse' ? '' : git(cwd, args));
+    await d.reviews.follow([prOf(now)]);
+    d.ctx.git = async (cwd, args) => (args[0] === 'rev-parse' ? now.slice(0, 12) + '\n' : git(cwd, args));
+    await d.reviews.follow([prOf(now)]);
+    expect(d.started).toHaveLength(0);
+  });
   it('waits while the review conversation works; a repo with no room has no AI review; a restart fails the one running', async () => {
     const { room, head } = origin();
     const { reviews, open, root, started } = setup(room);

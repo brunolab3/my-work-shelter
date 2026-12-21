@@ -68,6 +68,7 @@ export interface CtxPRAiReview {
 
 const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWith(path.resolve(dir) + path.sep);
 const busy = (s?: SessionSummary) => !!s && ['starting', 'working', 'waiting'].includes(s.state);
+const FULL_SHA = /^[0-9a-f]{40,64}$/;
 const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 300);
 const label = (pr: PRRef) => `${pr.repo}#${pr.number}`;
 const pageNameOf = (pr: PRRef) => `pr-${pr.repo}-${pr.number}`;   // one compare page per PR: its AI review's and «Compare»'s
@@ -187,7 +188,7 @@ export class PRAiReviews {
     });
     // findings of earlier reviews stay when only the new commits are reviewed (the page already moved them along)
     const review: CompareReview = { state: 'reviewing', head, from, anchor: head, reviewed, startedAt: Date.now(), findings: incremental ? s?.review?.findings ?? [] : [] };
-    e.head = head;
+    e.head = head; this.save();
     await this.write(e, review);
     this.publish(true);
     // the conversation open there (the review's, whatever its permissions) closes to come back read-only
@@ -278,10 +279,12 @@ export class PRAiReviews {
     this.publish(true);
   }
 
+  private following?: Promise<void>;
   /** After each read of the board (and the Review room's round, which moves the copies): a copy moved to new commits is
    *  reviewed in the same conversation (once it isn't busy); a PR that left the board, or whose review was retired,
-   *  leaves once no conversation is open there (its folder is the Review room's) */
-  async follow(prs: ReviewPR[]) {
+   *  leaves once no conversation is open there (its folder is the Review room's). One round at a time */
+  follow(prs: ReviewPR[]) { return this.following ??= this.followNow(prs).finally(() => { this.following = undefined; }); }
+  private async followNow(prs: ReviewPR[]) {
     for (const [url, e] of Object.entries(this.list_)) {
       const p = prs.find(x => x.url === url);
       const conversations = this.conversationsIn(e);
@@ -293,8 +296,11 @@ export class PRAiReviews {
         continue;
       }
       if (!e.head || e.state === 'reviewing' || conversations.some(busy)) continue;
+      // told once per head: a full sha its conversation wasn't sent yet, neither here nor on its page (which outlives a
+      // stale entry); a failed or odd read is no new commit
       const head = (await this.ctx.git(e.folder, ['rev-parse', 'HEAD']).catch(() => e.head)).trim();
-      if (head === e.head) continue;
+      if (!FULL_SHA.test(head) || head === e.head) continue;
+      if ((await readSidecar(e.file).catch(() => undefined))?.review?.head === head) { e.head = head; this.save(); continue; }
       Object.assign(e, { branch: p.branch, base: p.base, pr: { ...e.pr, title: p.title } });
       await this.review(e).catch(err => this.fail(e, firstLine(err)));
     }
