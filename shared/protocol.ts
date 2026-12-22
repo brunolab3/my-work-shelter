@@ -12,7 +12,7 @@ export interface Helper {           // subagente → robot ayudante en la sala d
   lastTool?: string; tools: number;
 }
 
-export interface QuestionOption { label: string; description?: string }
+export interface QuestionOption { label: string; description?: string; preview?: string }   // preview: markdown shown while focused (single-select only)
 export interface Question { question: string; header?: string; multiSelect?: boolean; options: QuestionOption[] }
 
 // Vista previa de lo que una herramienta pide hacer: SIEMPRE texto plano (el cliente nunca la pasa por markdown ni
@@ -167,7 +167,7 @@ export type ClientMessage =
   | { t: 'send'; sessionId: string; text: string; attachments?: string[] }   // adjuntos: rutas que ha devuelto la acción «subir»
   | { t: 'withdraw'; sessionId: string; messageId: string; request: string }   // take back a queued message of the Overseer's (data: a QueueOutcome, shared/messageQueue.ts)
   | { t: 'sendNow'; sessionId: string; messageId: string; request: string }   // interrupt the turn and send a queued message of the Overseer's now (data: a QueueOutcome)
-  | { t: 'answer'; sessionId: string; requestId: string; decision: 'si' | 'always' | 'no'; message?: string; responses?: Record<string, string> }
+  | { t: 'answer'; sessionId: string; requestId: string; decision: 'si' | 'always' | 'no'; message?: string; responses?: Record<string, string>; annotations?: Record<string, { preview?: string; notes?: string }> }
   | { t: 'interrupt'; sessionId: string }
   | { t: 'closeSession'; sessionId: string }
   | { t: 'read'; sessionId: string }

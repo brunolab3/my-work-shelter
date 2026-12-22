@@ -1849,7 +1849,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'voiceAudio': dictations.audio(String(m.id), String(m.data || '')); break;
     case 'voiceEnd': dictations.finish(String(m.id)); break;
     case 'voiceCancel': dictations.cancel(String(m.id)); break;
-    case 'answer': sessions.respond(m.sessionId, m.requestId, m.decision, m.message, m.responses); break;
+    case 'answer': sessions.respond(m.sessionId, m.requestId, m.decision, m.message, m.responses, m.annotations); break;
     case 'interrupt': await sessions.interrupt(m.sessionId); break;
     case 'closeSession': await sessions.closeAndStop(m.sessionId); break;
     case 'read': sessions.markRead(m.sessionId); break;

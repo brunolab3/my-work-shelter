@@ -544,6 +544,10 @@ a.thumbnail:hover img { box-shadow: 0 0 0 1px #ffc96b, 0 0 10px rgba(255,179,71,
 .options-console li.long .txt { white-space: normal; overflow-wrap: anywhere; flex: 1 1 0; min-width: 0; }
 .options-console li.long small { flex: 1 0 100%; max-width: none; margin-left: calc(1.6em / .78); text-align: left; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .request.plan .request-detail { max-height: 46vh; }
+.options-console li .tick { color: var(--phosphor); white-space: pre; }
+.request-preview { margin: -.4em 0 .8em; padding: .5em .7em; max-height: 34vh; overflow: auto; border: 1px solid rgba(157,255,184,.3); border-radius: 2px; background: rgba(0,0,0,.25); font-family: var(--t-mono); }
+.request-ticked { color: var(--phosphor-dim); margin: 0 0 .3em; }
+.request-preview > :first-child { margin-top: 0; } .request-preview > :last-child { margin-bottom: 0; }
 /* vista previa de un permiso (plainText.tsx): texto plano; el diff, línea a línea; lo invisible, marcado */
 .request-detail .view-path, .request-detail .view-text { margin: 0 0 .4em; white-space: pre-wrap; word-break: break-word; }
 .request-detail .view-reason { margin: .2em 0 0; font-style: italic; color: var(--phosphor-dim); white-space: pre-wrap; }

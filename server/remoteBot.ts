@@ -20,6 +20,7 @@ import { t, locale } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
 import { visible } from '../shared/visible.ts';
 import { MAX_TEXT_CHARS } from '../shared/longText.ts';
+import { multiAnswer } from '../shared/questions.ts';
 import { recentFirst, sessionRecency } from '../shared/recent.ts';
 
 export const PAIRING_MS = 10 * 60_000;
@@ -116,20 +117,25 @@ export function requestView(pet: PendingRequest, who: string) {
   if (pet.reason) parts.push(t('server.remoteReason', { reason: pet.reason }));
   for (const b of pet.input ?? []) parts.push(b.type === 'path' ? `📄 ${b.text}` : b.type === 'code' ? `────────\n${b.text}\n────────` : b.text);
   if (pet.type === 'plan' && pet.detail) parts.push(pet.detail);
-  for (const [k, q] of (pet.questions ?? []).entries()) parts.push(`${k + 1}. ${q.question}\n` + q.options.map((o, j) => `   ${String.fromCharCode(65 + j)}) ${o.label}${o.description ? ` — ${o.description}` : ''}`).join('\n'));
+  for (const [k, q] of (pet.questions ?? []).entries()) parts.push(`${k + 1}. ${q.question}${q.multiSelect ? ` ${t('server.remoteSeveral')}` : ''}\n` + q.options.map((o, j) => `   ${String.fromCharCode(65 + j)}) ${o.label}${o.description ? ` — ${o.description}` : ''}`).join('\n'));
   // a huge request is cut before the secrets scan: past MAX_REQUEST it only shows its start anyway
   const { text, hidden } = hideSecrets(visible(parts.join('\n\n').slice(0, MAX_TEXT_CHARS)));
   const withNotice = hidden ? `${text}\n\n${t('server.remoteSecretsHidden', { n: hidden })}` : text;
   const revisable = withNotice.length <= MAX_REQUEST;
   return { text: revisable ? withNotice : withNotice.slice(0, 1500) + '\n…\n\n' + t('server.remoteTooLong'), revisable };
 }
-// botones de una petición: sí/no; en las preguntas, una opción por botón (de una en una; las de varias opciones, no)
-export function requestButtons(pet: PendingRequest, k: string, step: number, revisable: boolean, sessionId: string): Rows {
+// botones de una petición: sí/no; en las preguntas, una opción por botón (de una en una); en las de varias opciones,
+// cada botón marca o desmarca la suya (✅/⬜, el mensaje se cambia en cada toque) y «Enviar» manda las marcadas
+export function requestButtons(pet: PendingRequest, k: string, step: number, revisable: boolean, sessionId: string, ticked: number[] = []): Rows {
   const rc = [{ text: t('server.remoteContinueOnPhone'), data: `rc:${sessionId}` }];
   if (!revisable) return [rc];
   if (pet.type === 'question') {
     const q = pet.questions?.[step];
-    if (!q || q.multiSelect || !q.options.length) return [rc];
+    if (!q || !q.options.length) return [rc];
+    if (q.multiSelect) return [
+      ...q.options.map((o, j) => [{ text: `${ticked.includes(j) ? '✅' : '⬜'} ${String.fromCharCode(65 + j)}) ${o.label}`.slice(0, 60), data: `x:${k}:${j}` }]),
+      [{ text: t('server.remoteSendTicked', { n: ticked.length }), data: `qs:${k}` }], rc,
+    ];
     return [...q.options.map((o, j) => [{ text: `${String.fromCharCode(65 + j)}) ${o.label}`.slice(0, 60), data: `q:${k}:${j}` }]), rc];
   }
   const si = pet.type === 'plan' ? 'server.remoteApprovePlan' : pet.type === 'trust' ? 'server.remoteTrustOnce' : 'server.remoteYes';
@@ -137,7 +143,7 @@ export function requestButtons(pet: PendingRequest, k: string, step: number, rev
   return [[{ text: t(si), data: `ok:${k}` }, { text: t(no), data: `no:${k}` }], rc];
 }
 
-interface Sent<R> { sessionId: string; pet: PendingRequest; who: string; text: string; ref?: R; step: number; answers: Record<string, string>; revisable: boolean }
+interface Sent<R> { sessionId: string; pet: PendingRequest; who: string; text: string; ref?: R; step: number; answers: Record<string, string>; revisable: boolean; ticked?: number[] }
 /** La respuesta breve a un botón pulsado (sin texto: solo se da por recibido) */
 export type Notice = (text?: string) => Promise<unknown>;
 
@@ -297,8 +303,8 @@ export abstract class RemoteBot<R> {
 
   /** Un botón pulsado por quien toca (el canal ya lo ha comprobado) */
   protected async press(data: string, notice: Notice) {
-    const aim = /^(ok|no|q):(\d+)(?::(\d+))?$/.exec(data);
-    if (aim) { await this.answer(notice, aim[2], aim[1] as 'ok' | 'no' | 'q', Number(aim[3])); return; }
+    const aim = /^(ok|no|q|x|qs):(\d+)(?::(\d+))?$/.exec(data);
+    if (aim) { await this.answer(notice, aim[2], aim[1] as 'ok' | 'no' | 'q' | 'x' | 'qs', Number(aim[3])); return; }
     if (data === 'ls') { await notice(); await this.setState(true); return; }
     if (!data.startsWith('rc:')) { await notice(); return; }
     const id = data.slice(3);
@@ -313,7 +319,7 @@ export abstract class RemoteBot<R> {
     await this.setState();
   }
 
-  private async answer(notice: Notice, k: string, what: 'ok' | 'no' | 'q', option: number) {
+  private async answer(notice: Notice, k: string, what: 'ok' | 'no' | 'q' | 'x' | 'qs', option: number) {
     const e = this.sent.get(k);
     const sess = e && this.d.sessions().find(s => s.id === e.sessionId);
     // solo vale mientras siga siendo la petición pendiente de esa conversación (nada de botones viejos)
@@ -321,22 +327,34 @@ export abstract class RemoteBot<R> {
       await notice(t('server.remoteNoLongerPending'));
       return;
     }
-    if (what === 'q') {
+    const buttons = () => e.ref !== undefined ? this.changeButtons(e.ref, { text: e.text, rows: requestButtons(e.pet, k, e.step, true, e.sessionId, e.ticked) }).catch(() => {}) : undefined;
+    if (what === 'x') {
+      const q = e.pet.questions?.[e.step];
+      if (!q?.multiSelect || !q.options[option]) { await notice(); return; }
+      const l = e.ticked ?? [];
+      e.ticked = l.includes(option) ? l.filter(j => j !== option) : [...l, option];
+      await notice();
+      await buttons();
+      return;
+    }
+    if (what === 'q' || what === 'qs') {
       const q = e.pet.questions?.[e.step], o = q?.options[option];
-      if (!q || !o || q.multiSelect) { await notice(); return; }
-      e.answers[q.question] = o.label; e.step++;
+      if (!q || (what === 'q' ? !o || q.multiSelect : !q.multiSelect)) { await notice(); return; }
+      if (what === 'qs' && !e.ticked?.length) { await notice(t('server.remoteTickFirst')); return; }
+      const a = what === 'q' ? o!.label : multiAnswer(q, e.ticked!);
+      e.answers[q.question] = a; e.step++; e.ticked = [];
       if (e.step < (e.pet.questions?.length ?? 0)) {
-        await notice(o.label.slice(0, 190));
-        if (e.ref !== undefined) await this.changeButtons(e.ref, { text: e.text, rows: requestButtons(e.pet, k, e.step, true, e.sessionId) }).catch(() => {});
+        await notice(a.slice(0, 190));
+        await buttons();
         return;
       }
     }
     this.sent.delete(k);
     const decision = what === 'no' ? 'no' : 'si';
-    try { this.d.respond(e.sessionId, e.pet.id, decision, what === 'q' ? e.answers : undefined); }
+    try { this.d.respond(e.sessionId, e.pet.id, decision, what === 'q' || what === 'qs' ? e.answers : undefined); }
     catch (err) { await notice((err as Error).message.slice(0, 190)); return; }
     await notice(t(decision === 'si' ? 'server.remoteDoneYes' : 'server.remoteDoneNo'));
-    await this.removeMessage(e, t(what === 'q' ? 'server.remoteAnswered' : decision === 'si' ? 'server.remoteApproved' : 'server.remoteDenied'));
+    await this.removeMessage(e, t(what === 'q' || what === 'qs' ? 'server.remoteAnswered' : decision === 'si' ? 'server.remoteApproved' : 'server.remoteDenied'));
     this.persist();
     this.refreshState();
   }

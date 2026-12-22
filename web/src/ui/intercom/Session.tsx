@@ -24,6 +24,7 @@ import { answerWithFiles } from '@shared/pastedText';
 import { useEscDouble, useDrop, laterDone, CapsPicker, ComposerHelp } from './composer';
 import { ChromeNotice } from './chrome';
 import { isChromeTool } from '@shared/chrome';
+import { multiAnswer, previewAnnotation, type Annotations } from '@shared/questions';
 
 // ---------------------------------------------------------------- conversación viva
 // la carpeta de una conversación (su worktree, si trabaja en uno): ahí apuntan las rutas relativas de sus respuestas
@@ -287,10 +288,22 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
   const paste = usePaste(box, f => setReason(f(reason ?? '')), (f, x) => uploadFiles(f, a => setFiles(l => [...l, a]), (id, c) => setFiles(l => l.map(a => (a.id === id ? { ...a, ...c } : a))), x));
   const withFiles = (text: string) => uploading(files) ? null : answerWithFiles(text, listsPaths(files));
   const [responses, setResponses] = useState<Record<string, string>>({});
+  const [annotations, setAnnotations] = useState<Annotations>({});
   const [qi, setPq] = useState(0);
-  const respond = (decision: 'si' | 'always' | 'no', message?: string, answer?: Record<string, string>) => { client.send({ t: 'answer', sessionId: s.id, requestId: p.id, decision, message, responses: answer }); SFX.click(); };
+  // a multi-select question's ticked options (indexes), started again on each question
+  const [ticked, setTicked] = useState<number[]>([]);
+  useEffect(() => setTicked([]), [qi]);
+  const respond = (decision: 'si' | 'always' | 'no', message?: string, answer?: Record<string, string>, notes?: Annotations) => { client.send({ t: 'answer', sessionId: s.id, requestId: p.id, decision, message, responses: answer, annotations: notes }); SFX.click(); };
   let items: { text: React.ReactNode; hint?: React.ReactNode; danger?: boolean; kind?: string; f: () => void }[] = [];
   const question = p.type === 'question' ? p.questions?.[qi] : undefined;
+  const multi = !!question?.multiSelect;
+  // this question's answer: on to the next one, or all of them to Claude Code
+  const answer = (text: string, note: Annotations = {}) => {
+    if (!question) return;
+    const r = { ...responses, [question.question]: text }, a = { ...annotations, ...note };
+    if (qi + 1 < (p.questions?.length ?? 0)) { setResponses(r); setAnnotations(a); setPq(qi + 1); setReason(null); } else respond('si', undefined, r, a);
+  };
+  const confirm = () => { if (!question || !ticked.length) { SFX.notAllowed(); return; } answer(multiAnswer(question, ticked)); };
   if (p.type === 'permission') items = [
     { text: t('windows.yes'), f: () => respond('si') },
     ...(p.canAlways ? [{ text: t(isChromeTool(p.tool) ? 'windows.chrome.allowSite' : 'windows.yesAndDonTAsk'), f: () => respond('always') }] : []),
@@ -308,8 +321,13 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
   ];
   else if (question) items = [
     // las respuestas de una pregunta pueden ser largas o llevar enlaces: enteras, en varias líneas (clase «larga»)
-    ...question.options.map(o => ({ text: o.label, hint: o.description ? <span dangerouslySetInnerHTML={{ __html: markdownLine(o.description, folderOf(s)) }} /> : undefined, kind: 'long', f: () => { const r = { ...responses, [question.question]: o.label }; setResponses(r); if (qi + 1 < (p.questions?.length ?? 0)) setPq(qi + 1); else respond('si', undefined, r); } })),
-    { text: t('windows.somethingElse'), f: () => setReason('') },
+    ...question.options.map((o, j) => ({
+      text: multi ? <><span className="tick">{ticked.includes(j) ? '[x]' : '[ ]'}</span> {o.label}</> : o.label,
+      hint: o.description ? <span dangerouslySetInnerHTML={{ __html: markdownLine(o.description, folderOf(s)) }} /> : undefined, kind: 'long',
+      f: multi ? () => setTicked(l => (l.includes(j) ? l.filter(x => x !== j) : [...l, j])) : () => answer(o.label, previewAnnotation(question, o.label)),
+    })),
+    ...(multi ? [{ text: t('windows.question.confirm'), hint: ticked.length ? t('windows.question.ticked', { n: ticked.length }) : t('windows.question.tickFirst'), f: confirm }] : []),
+    { text: multi ? t('windows.question.somethingElseToo') : t('windows.somethingElse'), f: () => setReason('') },
     { text: t('windows.skipTheQuestion'), danger: true, f: () => respond('no', t('prompt.userPreferredNotToAnswer')) },
   ];
   // una petición que aparece mientras se escribe no se contesta con las teclas que venían detrás (Espacio, Enter, E,
@@ -317,11 +335,17 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
   const armed = useRef(Date.now() + ARMED_MS);
   useEffect(() => { armed.current = Date.now() + ARMED_MS; }, [p.id, qi]);
   // aquí ← no es «atrás» (la petición sigue esperando): Esc vuelve al refugio y la deja pendiente
+  // multi-select: Space or a click ticks an option, Enter on an option sends what is ticked
+  const at = useRef(0);
   const [i, setI] = useMenuBase(items.length, k => items[k]?.f(), e => {
     if (e.code === 'Escape') return undefined;
     if (reason !== null) return false;
     if (Date.now() < armed.current) { armed.current = Date.now() + ARMED_MS; return true; }
+    if (multi && e.code === 'Enter' && at.current < (question?.options.length ?? 0)) { confirm(); return true; }
   }, exit);
+  at.current = i;
+  useEffect(() => setI(0), [qi]);   // each question starts on its first option
+  const preview = !multi ? question?.options[i]?.preview : undefined;
   return (
     <div className={'request ' + p.type}>
       <div className="request-title">{p.ofHelper ? t('windows.aHelperNameAsks', { name: p.ofHelper }) : ''}{question ? null : p.title}</div>
@@ -331,6 +355,7 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
       {(p.type === 'permission' || p.type === 'trust') && (p.input?.length || p.reason) ? <RequestView blocks={p.input ?? []} reason={p.reason} /> : null}
       {p.type === 'plan' && p.detail && <div className="request-detail" dangerouslySetInnerHTML={{ __html: markdown(p.detail, folderOf(s)) }} />}
       {reason === null ? <Options items={items} i={i} setI={setI} onChoose={k => items[k]?.f()} /> : (
+        <>{multi && question && ticked.length > 0 && <div className="request-ticked">{t('windows.question.withTicked', { labels: multiAnswer(question, ticked) })}</div>}
         <div className="line-entry active">
           <span className="prompt-sim">&gt;</span>
           <textarea ref={box} autoFocus rows={2} value={reason} placeholder={p.type === 'question' ? t('windows.yourAnswer') : t('windows.tellItWhyOrEnter')} onChange={e => setReason(e.target.value)}
@@ -340,14 +365,20 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
               if (paste.key(e)) return;
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                const answer = withFiles(reason);
-                if (answer === null) { SFX.notAllowed(); return; }
-                if (p.type === 'question' && question) { const r = { ...responses, [question.question]: answer }; if (qi + 1 < (p.questions?.length ?? 0)) { setResponses(r); setPq(qi + 1); setReason(null); } else respond('si', undefined, r); } else respond('no', answer);
+                const text = withFiles(reason);
+                if (text === null) { SFX.notAllowed(); return; }
+                if (p.type === 'question' && question) {
+                  const all = multi ? multiAnswer(question, ticked, text) : text;
+                  if (multi && !all) { SFX.notAllowed(); return; }
+                  answer(all);
+                } else respond('no', text);
               }
               if (e.key === 'Escape') { e.preventDefault(); setReason(null); }
             }} />
-        </div>
+        </div></>
       )}
+      {/* the focused option's preview (a mockup or code, in markdown), read-only like the log */}
+      {reason === null && preview && <div className="request-preview" dangerouslySetInnerHTML={{ __html: markdown(preview, folderOf(s)) }} />}
       {reason !== null && <AttachmentsTray list={files} remove={id => setFiles(l => l.filter(a => a.id !== id))} insert={a => { setFiles(l => l.filter(x => x.id !== a.id)); paste.insert(a.text!); }} />}
     </div>
   );

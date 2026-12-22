@@ -22,6 +22,7 @@ import { gitEnvironment } from './gitEnv.ts';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { query, listSessions, getSessionMessages, getSessionInfo, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type Options, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionSummary, LogInput, PendingRequest, Helper, WorkOptions, HistoryElement, Command, Question, Attachment, InputView, MessageOrigin, QueuedMessage } from '../shared/protocol.ts';
+import type { Annotations } from '../shared/questions.ts';
 import { applyLifecycle, originLabel, takeConsumed, withdrawable, type QueueOutcome } from '../shared/messageQueue.ts';
 import { separateAttachments, type Attachments } from './attachments.ts';
 import { capText } from './longText.ts';
@@ -981,7 +982,7 @@ export class Sessions extends EventEmitter {
   }
   private emptyPending(x: Session, message: string) { for (const p of x.pending.splice(0)) p.resolver({ behavior: 'deny', message: message }); }
 
-  respond(id: string, requestId: string, decision: 'si' | 'always' | 'no', message?: string, responses?: Record<string, string>) {
+  respond(id: string, requestId: string, decision: 'si' | 'always' | 'no', message?: string, responses?: Record<string, string>, annotations?: Annotations) {
     const x = this.must(id);
     const i = x.pending.findIndex(p => p.pet.id === requestId);
     if (i < 0) return;
@@ -996,7 +997,7 @@ export class Sessions extends EventEmitter {
       p.resolver({ behavior: 'allow', updatedInput: {} });
       this.add(x, this.input('usuario', decision === 'always' ? t('server.trustAlways') : t('server.trustOnce')));
     } else if (type === 'question') {
-      p.resolver({ behavior: 'allow', updatedInput: { ...p.input, answers: responses ?? {} } });
+      p.resolver({ behavior: 'allow', updatedInput: { ...p.input, answers: responses ?? {}, ...(annotations && Object.keys(annotations).length ? { annotations } : {}) } });
       this.add(x, this.input('usuario', Object.entries(responses ?? {}).map(([q, a]) => `**${q}** → ${a}`).join('\n') || t('server.answered'), { question: true }));
     } else if (type === 'plan') {
       p.resolver({ behavior: 'allow', updatedInput: p.input });

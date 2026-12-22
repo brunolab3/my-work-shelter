@@ -239,6 +239,24 @@ describe('mando a distancia por Slack', () => {
     expect(answers).toEqual([['a', 'p3', 'si', { '¿Qué base?': 'develop', '¿Push?': 'Sí' }]]);
   });
 
+  it('multi-select questions tick and untick on the same message, and Send answers with the labels joined by ", "', async () => {
+    const pet: PendingRequest = { id: 'p4', type: 'question', tool: 'AskUserQuestion', title: 'Tengo una pregunta para ti', canAlways: false, questions: [
+      { question: 'Which features?', multiSelect: true, options: [{ label: 'Search' }, { label: 'Export' }, { label: 'Dark mode' }] }] };
+    const s = session('a', { state: 'waiting', pending: pet });
+    const { sk, calls, answers } = await paired([s]);
+    await sk.request(s);
+    const first = calls.find(l => l.method === 'chat.postMessage' && values(l.p.blocks).includes('qs:1'))!;
+    expect(values(first.p.blocks)).toEqual(['x:1:0', 'x:1:1', 'x:1:2', 'qs:1', 'rc:a']);
+    await sk.receive(button('qs:1'));
+    expect(answers).toEqual([]);   // nothing ticked yet
+    for (const b of ['x:1:2', 'x:1:1', 'x:1:0', 'x:1:1']) await sk.receive(button(b));
+    const shown = calls.filter(l => l.method === 'chat.update').at(-1)!;
+    expect(JSON.stringify(shown.p.blocks)).toContain('✅ A) Search');
+    expect(JSON.stringify(shown.p.blocks)).toContain('⬜ B) Export');
+    await sk.receive(button('qs:1'));
+    expect(answers).toEqual([['a', 'p4', 'si', { 'Which features?': 'Search, Dark mode' }]]);
+  });
+
   it('respetan los límites de Block Kit: secciones de menos de 3000, 25 botones por bloque y 75 caracteres por botón', () => {
     const b = blocks({ text: ('linea de prueba\n').repeat(400), rows: Array.from({ length: 60 }, (_, i) => [{ text: 'x'.repeat(100), data: `rc:${i}` }]) });
     const sections = b.filter(x => x.type === 'section'), actions = b.filter(x => x.type === 'actions');
