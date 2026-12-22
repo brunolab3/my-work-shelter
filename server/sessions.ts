@@ -291,13 +291,19 @@ export class Sessions extends EventEmitter {
   live() { return [...this.s.values()].filter(x => x.alive); }
   private must(id: string) { const x = this.s.get(id); if (!x) throw new Error(t('server.unknownSession')); return x; }
 
+  /** Where the shell's cwd puts the conversation (cwdMove), from a `cd` (CwdChanged) or a turn's init */
+  private moveTo(x: Session, newCwd: string) {
+    const m = newCwd ? cwdMove(x.home, !!x.options.worktree, x.r, newCwd) : undefined;
+    if (m) { x.r.worktree = m.worktree; x.r.cwd = m.cwd; this.play(x); }
+  }
+
   private lastEmission = new Map<string, { t: number; key: string; queue: string; timer?: NodeJS.Timeout }>();
   private play(x: Session) {
     x.r.place = sessionPlace(x.r);
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
     x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();
-    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.chrome, x.r.chromeOffline, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
+    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.chrome, x.r.chromeOffline, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.cwd, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
     const key = signature();
     const u = this.lastEmission.get(x.r.id);
     if (u && u.key === key) return;
@@ -412,7 +418,7 @@ export class Sessions extends EventEmitter {
       // resumed there; otherwise relaunching it (after an interrupt or a game restart) would return it to the main copy.
       // A `cd` back to the main copy it was started in returns it there (cwdMove); one started in a worktree stays in it
       hooks: {
-        CwdChanged: [{ hooks: [async (h: any) => { const m = cwdMove(x.home, !!o.worktree, x.r, String(h?.new_cwd ?? '')); if (m) { x.r.worktree = m.worktree; x.r.cwd = m.cwd; this.play(x); } return {}; }] }],
+        CwdChanged: [{ hooks: [async (h: any) => { this.moveTo(x, String(h?.new_cwd ?? '')); return {}; }] }],
         // `gh pr merge` is denied: merging a PR into its base is the Overseer's, in GitHub. `git merge` is never gated. A hook,
         // not canUseTool, so it holds in every permission mode
         PreToolUse: [
@@ -438,7 +444,8 @@ export class Sessions extends EventEmitter {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
       ...(x.r.roomId === 'git' ? { additionalDirectories: this.resolver.reposOfShelter?.() ?? [] } : {}),
       includePartialMessages: true,
-      settings: { skillOverrides: Object.fromEntries(HIDDEN_SKILLS.map(n => [n, 'off' as const])), ...(this.resolver.autoCompactWindow?.() ? { autoCompactWindow: this.resolver.autoCompactWindow() } : {}), ...(withoutWorkConnectors(x.r.roomId) ? { disableClaudeAiConnectors: true } : {}) },
+      // Claude Code only emits CwdChanged when a settings hook asks for it: this no-op one makes the callback above fire
+      settings: { hooks: { CwdChanged: [{ hooks: [{ type: 'command', command: 'true' }] }] }, skillOverrides: Object.fromEntries(HIDDEN_SKILLS.map(n => [n, 'off' as const])), ...(this.resolver.autoCompactWindow?.() ? { autoCompactWindow: this.resolver.autoCompactWindow() } : {}), ...(withoutWorkConnectors(x.r.roomId) ? { disableClaudeAiConnectors: true } : {}) },
       env: { ...cleanEnvironment(), [CONVERSATION_MARK]: x.r.id },
       stderr: d => { x.stderr = (x.stderr + d).slice(-4000); },
     };
@@ -833,8 +840,10 @@ export class Sessions extends EventEmitter {
           this.add(x, this.input('error', t('server.thisSessionWasGoingTo', { apiKeySource: m.apiKeySource })));
           x.closing = true; x.q?.close(); return;
         }
-        r.claudeId = m.session_id; r.cwd = m.cwd; r.model = m.model; r.permissionMode = m.permissionMode;
-        r.worktree = worktreeRoot(m.cwd) ?? r.worktree;
+        r.claudeId = m.session_id; r.model = m.model; r.permissionMode = m.permissionMode;
+        // init reports the shell's cwd at each turn: the same rules as a `cd` (cwdMove) decide where that puts it, so a
+        // --worktree launch or a resume lands in its worktree and a later turn never undoes what CwdChanged did
+        this.moveTo(x, String(m.cwd ?? ''));
         if (r.state === 'starting') r.state = 'working';
         if (x.options.chrome) this.checkChrome(x);
         this.measureContext(x);   // al retomar una conversación ya llega con contexto

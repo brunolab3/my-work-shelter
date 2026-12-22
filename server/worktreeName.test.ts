@@ -36,6 +36,14 @@ describe('cwdMove', () => {
     expect(cwdMove(main, false, { cwd: wt, worktree: wt }, '/r/application')).toBeUndefined();
     expect(cwdMove(main, false, { cwd: wt, worktree: wt }, '/tmp')).toBeUndefined();
   });
+  it("a turn's init (the shell's cwd) follows the same rules: no stale worktree, nothing one turn late", () => {
+    let at: { cwd: string; worktree?: string } = { cwd: main };
+    for (const [cwd, expected] of [[wt, { cwd: wt, worktree: wt }], [`${main}/.claude/worktrees`, { cwd: wt, worktree: wt }], [main, { cwd: main }], [wt, { cwd: wt, worktree: wt }]] as const) {
+      at = cwdMove(main, false, at, cwd) ?? at;
+      expect(at).toEqual(expected);
+    }
+    expect(cwdMove(main, true, { cwd: main }, wt)).toEqual({ cwd: wt, worktree: wt });
+  });
   it('one started in a worktree stays in it', () => {
     expect(cwdMove(wt, false, { cwd: wt, worktree: wt }, main)).toBeUndefined();
     expect(cwdMove(main, true, { cwd: wt, worktree: wt }, main)).toBeUndefined();
