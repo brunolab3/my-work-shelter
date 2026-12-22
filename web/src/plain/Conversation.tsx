@@ -26,7 +26,7 @@ import { DeploymentBoard } from '../ui/Deploy';
 import { inspectWorktree, mergeAndClean, discardWorktree, type WorktreeInfo } from '../ui/worktreeActions';
 import { SFX } from '../ui-core/audio';
 import type { View, TabCom } from '../ui/intercomSync';
-import { isJumpKey, railActions, sectionOf } from './model';
+import { isJumpKey, railActions, roomTabs, sectionOf } from './model';
 import { view, go, showPanel, foldRail } from './view';
 import { usePlaceOf } from './world';
 import { Stage, repoPath, openTerminalOf } from './panels';
@@ -35,6 +35,7 @@ import '../ui/styles.css';
 import './conversation.css';   // after the game's styles: the docked parts' look is plain's
 
 // Esc at the top of a tab leaves the page as it is (the window's would minimise it): only the composer lets go of the keys
+const roomType = (roomId: string): string => live.get().state?.rooms?.find((r: any) => r.id === roomId)?.type ?? '';
 const letGo = () => (document.activeElement as HTMLElement | null)?.blur();
 
 export function Conversation({ roomId, task }: PanelProps) {
@@ -173,7 +174,7 @@ function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSum
       {copy ? <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>
         : repo?.branch && <div className="console-data">{t('windows.branch')} <b>{repo.branch}</b>{repo.changes ? ` · ${t('windows.nChanges', { n: repo.changes })}` : ''}</div>}
       <ModelUsage s={s} />
-      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={place.task ? () => showPanel('taskprs') : undefined} />
+      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={place.task && roomTabs(roomType(place.roomId), true).includes('taskprs') ? () => showPanel('taskprs') : undefined} />
     </div>
   );
 }
@@ -186,7 +187,7 @@ function PlaceActions({ roomId, task }: PanelProps) {
   const path = repoPath(roomId, task);
   const changes = () => client.action<{ file: string } | null>('compares.ofWorktree', { path })
     .then(r => { if (r?.file) openLocalPage(Promise.resolve(r.file)); else openGit({ path, view: 'changes' }); }, () => openGit({ path, view: 'changes' }));
-  const actions = railActions(!!task);
+  const actions = railActions(!!task, roomType(roomId));
   return (
     <div className="plain-rail-actions">
       {path && <button className="plain-chip" data-testid="plain-rail-changes" title={t('plain.convo.changesHint')} onClick={changes}>{t('plain.convo.changes')}</button>}
@@ -200,7 +201,7 @@ function TaskCleanup({ roomId, path }: { roomId: string; path: string }) {
   const roomName: string = live.use(e => e.state?.rooms?.find((r: any) => r.id === roomId)?.name ?? roomId);
   const [asking, setAsking] = useState<WorktreeInfo | null>(null);
   const [notice, setNotice] = useState('');
-  const mainCopy = () => go(roomId, sectionOf(live.get().state?.rooms?.find((r: any) => r.id === roomId)?.type) ?? 'rooms', null);
+  const mainCopy = () => go(roomId, sectionOf(roomType(roomId)) ?? 'rooms', null);
   const merge = () => mergeAndClean(roomId, path)
     .then(() => dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId, place: roomPlace(roomId), talk: true } })), e => setNotice((e as Error).message));
   const discard = () => { setNotice(''); inspectWorktree(path).then(info => {

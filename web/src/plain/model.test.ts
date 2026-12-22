@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions } from './model';
+import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -133,8 +133,8 @@ describe('which tabs a room gets', () => {
       expect(roomTabs(type, true)).toEqual(['conversation', 'taskprs']);
     }
   });
-  it('Review its board and Git, Version Control its Git client, the rest only their board', () => {
-    expect(roomTabs('review', false)).toEqual(['review', 'git']);
+  it('Review its board, conversation and Git, Version Control its Git client, the rest only their board', () => {
+    expect(roomTabs('review', false)).toEqual(['review', 'conversation', 'git']);
     expect(roomTabs('git', false)).toEqual(['git']);
     for (const type of ['logistics', 'comms', 'calendar', 'vault', 'gate']) expect(roomTabs(type, false)).toEqual(['room']);
   });
@@ -144,5 +144,28 @@ describe('the conversation rail\'s actions', () => {
   it('a task can be merged and cleaned or discarded; a room\'s main copy can\'t', () => {
     expect(railActions(true)).toEqual(['changes', 'terminal', 'merge', 'discard']);
     expect(railActions(false)).toEqual(['changes', 'terminal']);
+  });
+  it('a review\'s copy is retired from the Review board, not merged or discarded', () => {
+    expect(railActions(true, 'review')).toEqual(['changes', 'terminal']);
+    expect(railActions(true, 'repo')).toEqual(['changes', 'terminal', 'merge', 'discard']);
+  });
+});
+
+describe('«go to» (shelter:go)', () => {
+  const shown = (type: string, to: ReturnType<typeof goTarget>) => to.panel && roomTabs(type, !!to.task).includes(to.panel);
+  it('a review\'s copy, a compare reviewer or the Review room\'s main copy: its conversation tab, docked', () => {
+    const copy = goTarget('review', 'wt:/reviews/web-12', { room: 'review' }, 'review', 'review', true);
+    expect(copy).toEqual({ go: true, roomId: 'review', section: 'review', task: taskId('review', '/reviews/web-12'), panel: 'conversation' });
+    expect(shown('review', copy)).toBe(true);
+    const main = goTarget('review', 'room:review', { room: 'review' }, 'review', 'a', true);
+    expect(main).toEqual({ go: true, roomId: 'review', section: 'review', task: null, panel: 'conversation' });
+    expect(shown('review', main)).toBe(true);
+  });
+  it('a task in a repo room, from anywhere; a room alone keeps its view and, in front, stays', () => {
+    const to = goTarget('review', 'wt:/a/.claude/worktrees/ABC-12', { room: 'a' }, 'repo', 'review', true);
+    expect(to).toMatchObject({ go: true, roomId: 'a', section: 'rooms', task: taskId('a', '/a/.claude/worktrees/ABC-12'), panel: 'conversation' });
+    expect(shown('repo', to)).toBe(true);
+    expect(goTarget('a', undefined, undefined, 'repo', 'b')).toEqual({ go: true, roomId: 'a', section: 'rooms', task: undefined });
+    expect(goTarget('a', undefined, undefined, 'repo', 'a').go).toBe(false);
   });
 });

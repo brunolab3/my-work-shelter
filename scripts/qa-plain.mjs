@@ -4,7 +4,7 @@
 // has only its conversation and room panel (no generic tabs) and Version Control its Git client, a room's conversation is
 // its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
 // Terminal, the task's PRs tab, the task's Merge and clean and Discard, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
-// Planning has trophies and the career ladder, R opens the logbook, and no request or module loads Three.js (the
+// Planning has trophies and the career ladder, a review's copy (a compare reviewer) opens docked in the Review room's conversation tab, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-board-task-<id>, plain-board-others, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
 // plain-panel-<name>, plain-switcher.
@@ -41,6 +41,9 @@ for (const cwd of new Set([path.join(REPOS, 'qa-alpha'), realpathSync(path.join(
     { ...base, type: 'assistant', uuid: 'a2', parentUuid: 'a1', timestamp: at, message: { role: 'assistant', model: 'x', content: [{ type: 'text', text: 'ok' }] } },
   ].map(x => JSON.stringify(x)).join('\n') + '\n');
 }
+// qa-alpha's compare reviewer, a copy in the Review room's folder: a review's hologram there, as a PR's review's
+const REVIEWER = path.join(DATA, 'salas', 'review', 'reviewer-qa-alpha'); mkdirSync(REVIEWER, { recursive: true });
+writeFileSync(path.join(DATA, 'compare-reviews.json'), JSON.stringify({ reviewers: { 'qa-alpha': { roomId: 'qa-alpha', folder: REVIEWER, repo: 'qa/qa-alpha' } }, queue: {} }));
 // a scheduled message for the Command Bridge a day from now: its ⏰ goes on the bridge's row in the sidebar
 writeFileSync(path.join(DATA, 'scheduled-messages.json'), JSON.stringify({ items: [{ id: 'qa-mark', created: Date.now(), when: Date.now() + 86_400_000, requested: '', message: 'QA', origin: { roomId: 'gate' }, target: { type: 'room', room: 'bridge' } }] }));
 const up = () => fetch(`http://127.0.0.1:${PORT}/salud`).then(() => true, () => false);
@@ -185,7 +188,19 @@ try {
   if (reviewRoom) {
     await pg.click(id('plain-room-' + reviewRoom)); await sleep(300);
     const tabs = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
-    check(tabs.join() === 'review,git', `the Review room has its board and Git: ${tabs.join(', ')}`);
+    check(tabs.join() === 'review,conversation,git', `the Review room has its board, conversation and Git: ${tabs.join(', ')}`);
+    // the board's ways to a review's conversation (a PR's «Review», Enter, «💬 open conversation») go to its copy's place
+    // with `talk` (Review.tsx: goA, reviewConversation.ts): docked in its task's conversation tab, not a hidden intercom
+    await pg.click(id('plain-paneltab-review')); await sleep(200);
+    await pg.evaluate(p => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'review', place: 'wt:' + p, talk: true } })), REVIEWER); await sleep(400);
+    const onCopy = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
+    check(onCopy.join() === 'conversation,review' && await pg.isVisible(id('plain-panel-conversation')) && !!(await pg.$(`${id('plain-sidebar')} .plain-task.selected`)),
+      `a review's copy opens docked in its conversation tab, its task selected: ${onCopy.join(', ')}`);
+    check(!!(await pg.$(id('plain-rail-terminal'))) && !(await pg.$(id('plain-rail-merge'))) && !(await pg.$(id('plain-rail-discard'))), 'its rail has no Merge and clean or Discard (the board retires it)');
+    await pg.click(id('plain-paneltab-review')); await sleep(200);
+    await pg.evaluate(() => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'review', place: 'room:review', talk: true } }))); await sleep(400);
+    check(await pg.isVisible(id('plain-panel-conversation')) && !(await pg.$(`${id('plain-sidebar')} .plain-task.selected`)), 'the Review room\'s main copy (a review with no copy left) opens its conversation tab');
+    await pg.click(id('plain-room-' + reviewRoom)); await pg.click(id('plain-paneltab-review')); await sleep(200);
   } else check(false, 'Review lists its room');
   await pg.click(id('plain-tab-rooms')); await sleep(300);
   // the repo room's menu (open in, plans folder, link, hide, remove…); on a task, no room tab

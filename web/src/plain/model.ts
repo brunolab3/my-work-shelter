@@ -21,17 +21,20 @@ export const sectionOf = (roomType: string): Section | undefined => SECTION_OF[r
 export const hasSidebar = (s: Section) => s !== 'board' && s !== 'deploy';
 
 /** A room's tabs, by its type, the first one where it opens: where one talks to a dweller (repo rooms, Logistics, the
- *  Bridge) the conversation and the room panel, or on a task the conversation and its PRs; the Review room its board
- *  and Git; Version Control its Git client; the rest (Planning, Comms, Calendar, Vault, Gate) only their board */
+ *  Bridge) the conversation and the room panel, or on a task the conversation and its PRs; the Review room its board,
+ *  its conversation and Git, or on a review's copy (its tasks: a PR's review, a compare reviewer) its conversation and
+ *  the board, so the board's ways to a review's conversation (`shelter:go` with `talk`, world.ts) land there; Version
+ *  Control its Git client; the rest (Planning, Comms, Calendar, Vault, Gate) only their board */
 export function roomTabs(roomType: string, onTask: boolean): (PanelId | 'room')[] {
   if (roomType === 'repo' || roomType === 'coordination' || roomType === 'bridge') return onTask ? ['conversation', 'taskprs'] : ['conversation', 'room'];
-  return roomType === 'review' ? ['review', 'git'] : roomType === 'git' ? ['git'] : ['room'];
+  if (roomType === 'review') return onTask ? ['conversation', 'review'] : ['review', 'conversation', 'git'];
+  return roomType === 'git' ? ['git'] : ['room'];
 }
 
 /** The conversation rail's own actions: its changes and terminal and, on a task, merging and cleaning up or discarding
- *  its worktree (the copy's panel's, ui/worktreeActions.ts) */
+ *  its worktree (the copy's panel's, ui/worktreeActions.ts); not a review's copy, which the Review board retires (X) */
 export type RailAction = 'changes' | 'terminal' | 'merge' | 'discard';
-export const railActions = (onTask: boolean): RailAction[] => ['changes', 'terminal', ...(onTask ? ['merge', 'discard'] as const : [])];
+export const railActions = (onTask: boolean, roomType = ''): RailAction[] => ['changes', 'terminal', ...(onTask && roomType !== 'review' ? ['merge', 'discard'] as const : [])];
 
 export type Urgency = 'waiting' | 'error' | 'unread' | 'working' | 'idle';
 // hologram: a dweller works in its worktree (an open conversation there), shown in the task's color
@@ -110,6 +113,17 @@ export function matches(rooms: PlainRoom[], query: string): Match[] {
 export function placeOfView(roomId: string, taskPath: string | undefined, copies: { place: string; room: string; copy?: { path: string } }[]): string | undefined {
   if (taskPath) return copies.find(c => c.room === roomId && trim(c.copy?.path ?? '') === trim(taskPath))?.place;
   return 'room:' + roomId;
+}
+/** Where «go to» (`shelter:go`, world.ts) takes the view: `talker` is the place's (its room may differ from `roomId`),
+ *  `roomType` that room's. A worktree's place is its room's task, a room's its main copy (task null), a room alone keeps
+ *  its view (task undefined) and, already in front, doesn't move (`go` false); `talk` shows its conversation tab
+ *  (roomTabs: the Review room's copies have one too) */
+export function goTarget(roomId: string | undefined, place: string | undefined, talker: { room: string } | undefined, roomType: string | undefined, current: string | undefined, talk = false):
+  { go: boolean; roomId?: string; section: Section; task?: string | null; panel?: 'conversation' } {
+  const room = talker?.room ?? roomId;
+  const task = talker && place?.startsWith('wt:') ? taskId(room!, place.slice(3)) : talker ? null : undefined;
+  const panel = talker && talk ? 'conversation' as const : undefined;
+  return { go: !!room && (task !== undefined || room !== current), roomId: room, section: (roomType && sectionOf(roomType)) || 'rooms', task, ...(panel ? { panel } : {}) };
 }
 /** The shell's own single keys (1–9 a task, j/k the next or previous one, t its terminal): typing them away from the
  *  composer jumps instead of writing */
