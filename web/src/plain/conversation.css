@@ -1,110 +1,47 @@
-/* A room's or task's conversation (Conversation.tsx): the intercom's parts in plain's look. Loaded after the game's
-   styles.css: its variables are remapped to plain's palette here and its CRT touches (glow, scan lines, cream keys)
-   taken off, only inside .plain-convo, so the game's window keeps its own. */
+/* A room's or task's conversation (Conversation.tsx): the intercom's parts docked, in the game's own look (styles.css,
+   loaded before). Only layout here, plus plain's tabs, start page and rail drawn with the game's variables. */
 .plain-panel:has(> .plain-convo), .plain-panel:has(> .plain-convo-none) { padding: 0; overflow: hidden; display: flex; }
-.plain-convo { flex: 1; display: flex; min-width: 0; min-height: 0;
-  --u: 15px; --phosphor: var(--text); --phosphor-dim: var(--dim); --phosphor-bg: var(--bg); --amber: #f0c674; --cream: var(--text); --cream-dim: var(--dim);
-  --t-mono: Menlo, ui-monospace, monospace; --t-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --t-label: var(--t-sans); }
-.plain-convo * { text-shadow: none !important; }
+.plain-convo { flex: 1; display: flex; gap: 10px; min-width: 0; min-height: 0; padding: 0 10px 10px; }
 .plain-convo-none { flex: 1; display: flex; align-items: center; justify-content: center; }
 .plain-convo-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .plain-convo-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.plain-convo .session, .plain-convo .screen-console { flex: 1; min-height: 0; }
+.plain-convo .screen-console { border-radius: 0 0 10px 10px / 0 0 14px 14px; }
 
-/* the tabs and, in a room with several dwellers, whom to talk to */
-.plain-convo-tabs { display: flex; align-items: stretch; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.plain-convo-tab { display: flex; align-items: center; max-width: 240px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--dim); }
-.plain-convo-tab:hover { background: #20242b; }
-.plain-convo-tab.selected { color: var(--text); background: var(--panel); border-color: var(--line); margin-bottom: -1px; }
-.plain-convo-tab-name { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 4px 5px 10px; }
+/* the tabs (the game's .vt-tab look) and, in a room with several dwellers, whom to talk to */
+.plain-convo-tabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 6px 0; background: #1f1c18; border-bottom: 1px solid var(--bg); border-radius: 3px 3px 0 0; overflow-x: auto; scrollbar-width: none; user-select: none; }
+.plain-convo-tab { display: flex; align-items: center; max-width: 240px; font: 500 11px var(--t-mono); color: var(--cream-dim); background: #2b2722; border: 1px solid var(--bg); border-bottom: 0; border-radius: 4px 4px 0 0; }
+.plain-convo-tab.selected { color: var(--phosphor); background: var(--phosphor-bg); }
+.plain-convo-tab-name { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 4px 3px 9px; }
 .plain-convo-tab-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plain-convo-tab-x { padding: 0 8px; color: var(--dim); opacity: .6; }
-.plain-convo-tab-x:hover { opacity: 1; color: var(--text); }
-.plain-convo-plus { padding: 4px 10px; color: var(--dim); font-size: 15px; }
-.plain-convo-plus:hover { color: var(--text); }
-.plain-convo-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; background: #2a2414; border-bottom: 1px solid #5c4a1a; }
+.plain-convo-tab-x, .plain-convo-plus { font: 600 12px var(--t-mono); line-height: 1; color: var(--cream-dim); border-radius: 3px; padding: 1px 5px; margin-right: 3px; }
+.plain-convo-tab-x { visibility: hidden; }
+.plain-convo-tab:hover .plain-convo-tab-x, .plain-convo-tab.selected .plain-convo-tab-x { visibility: visible; }
+.plain-convo-tab-x:hover, .plain-convo-plus:hover { color: #1b1a17; background: #c9bd9f; }
+.plain-convo-plus { align-self: center; margin-left: 4px; }
+.plain-convo-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; color: var(--amber); background: #2a1f0e; border-bottom: 1px solid #6a4a1a; }
 
-/* with nothing open: start a new one or resume */
-.plain-start { flex: 1; overflow: auto; padding: 24px 28px; max-width: 760px; }
+/* with nothing open: start a new one or resume, on the phosphor screen */
+.plain-start { flex: 1; overflow: auto; padding: 22px 26px; }
 .plain-start-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
-.plain-button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; }
-.plain-button:hover { background: #252931; }
-.plain-button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: 600; }
-.plain-button.primary:hover { background: #388bfd; }
-.plain-start h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-.plain-start-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.plain-start-list button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 5px; }
-.plain-start-list button:hover { background: #252931; }
+.plain-start h3 { margin: 0 0 8px; font: 700 14px var(--t-label); letter-spacing: .14em; text-transform: uppercase; color: var(--amber); text-shadow: 0 0 6px rgba(255,179,71,.35); }
+.plain-start-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-width: 900px; }
+.plain-start-list button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 4px 8px; color: var(--phosphor); }
+.plain-start-list button:hover { background: rgba(157,255,184,.08); }
 .plain-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain-start .plain-dim { color: var(--phosphor-dim); }
 
-/* the right rail: who, state, model and usage, then the actions; folded, only its handle */
-.plain-rail { position: relative; width: 250px; flex: none; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
-.plain-rail.folded { width: 22px; overflow: visible; }
-.plain-rail-fold { position: absolute; top: 6px; left: 4px; width: 16px; color: var(--dim); text-align: center; }
-.plain-rail-fold:hover { color: var(--text); }
-.plain-rail-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px 14px 26px; }
-.plain-rail-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
-.plain-rail-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plain-rail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.plain-rail-actions .plain-chip.danger { color: #f0883e; }
-.plain-rail-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; width: 100%; padding: 8px; background: #2a2414; border: 1px solid #5c4a1a; border-radius: 6px; }
+/* the right rail: the intercom's side column (.console-bevel) docked; folded, only its handle */
+.plain-rail { width: 250px; flex: none; overflow-y: auto; }
+.plain-rail.folded { width: 22px; padding: 0; overflow: visible; }
+.plain-rail.folded::before, .plain-rail.folded::after { display: none; }
+.plain-rail-fold { position: absolute; top: 8px; left: 4px; width: 16px; color: var(--cream-dim); text-align: center; z-index: 1; }
+.plain-rail-fold:hover { color: var(--amber); }
+.plain-rail-body { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 4px 22px 14px; }
+.plain-rail-who { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; max-width: 100%; text-align: center; }
+.plain-rail-who b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 calc(var(--u) * 1.3)/1.1 var(--t-title); color: var(--cream); text-shadow: 0 2px 0 #000; }
+.plain-rail-who .plain-dim { font: 700 calc(var(--u) * 0.88)/1.1 var(--t-label); color: var(--amber); }
+.plain-rail-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.plain-rail-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; width: 100%; padding: 8px; color: var(--amber); background: #2a1f0e; border: 1px solid #6a4a1a; border-radius: 3px; }
 .plain-rail-confirm b { width: 100%; }
-.plain-rail-notice { width: 100%; margin: 0; color: #f0883e; font-size: 12px; }
-.plain-convo .console-data { font: 12px var(--t-mono); color: var(--dim); text-align: left; }
-.plain-convo .console-data b { color: var(--text); }
-.plain-convo .chip-state { font: 600 11px var(--t-mono); border-radius: 8px; padding: 1px 8px; animation: none; }
-.plain-convo .chip-state.work, .plain-convo .chip-state.end { background: #238636; color: #fff; }
-.plain-convo .chip-state.hold { background: #e3b341; color: #1b1a17; }
-.plain-convo .chip-state.rest { background: #30363d; color: var(--text); }
-.plain-convo .console-actions { border-top-color: var(--line); margin-top: 4px; padding-top: 10px; }
-.plain-convo .console-actions-title { text-align: left; font: 600 11px var(--t-sans); color: var(--dim); }
-.plain-convo .console-x { font: 12px var(--t-sans); color: var(--text); background: #21262d; border: 1px solid var(--line); border-radius: 6px; box-shadow: none; }
-.plain-convo .console-x:hover { background: #30363d; }
-.plain-convo .console-actions .pages-session > .console-x { font: 12px var(--t-sans); padding: 5px 8px; }
-.plain-convo .console-actions .pages-main > .console-x { font-size: 12px; font-weight: 600; padding: 6px 8px; }
-.plain-convo .console-actions .compares-session .console-x { font: 12px var(--t-sans); padding: 5px 8px; }
-.plain-convo .console-actions .pages-session > .console-x.urgent { background: #4d3a0f; border-color: #e3b341; color: #f0d58a; box-shadow: none; }
-.plain-convo .console-actions .pages-session > .console-x.button-mark.checked { background: #4a1f1c; border-color: #f85149; color: #ffb3ad; }
-.plain-convo .console-actions .scheduled-session > .console-x { background: transparent; color: var(--dim); border-color: var(--line); }
-.plain-convo .pages-list { background: var(--panel); border-color: var(--line); color: var(--text); font: 12px var(--t-sans); border-radius: 6px; box-shadow: 0 8px 28px #0009; }
-.plain-convo .pages-list li { border-top-color: var(--line); }
-.plain-convo .pages-list .page-name { color: var(--accent); }
-
-/* the tab's body: the game's phosphor screen, flat */
-.plain-convo .phosphor { background: none; color: var(--text); border: 0; box-shadow: none; }
-.plain-convo .phosphor::after { display: none; }
-.plain-convo .screen-console { border-radius: 0; padding: 12px 18px 10px; font: 14px/1.55 var(--t-sans); }
-.plain-convo .screen-console .voice::before { content: none; }
-.plain-convo .screen-console code, .plain-convo .ent pre { font-family: var(--t-mono); font-size: 12.5px; background: #ffffff0d; }
-.plain-convo .session .title-session { font: 600 12px var(--t-sans); color: var(--dim); }
-.plain-convo .session .canvas { scrollbar-color: #3a3f48 transparent; }
-.plain-convo .ent h1, .plain-convo .ent h2, .plain-convo .ent h3 { font: 700 1.05em var(--t-sans); color: #fff; }
-.plain-convo .ent.user { color: var(--text); background: #1f2a3a; border-radius: 8px; padding: 6px 10px; }
-.plain-convo .ent.user .who { color: var(--accent); }
-.plain-convo .ent.tool { font: 12px var(--t-mono); color: var(--dim); }
-.plain-convo .ent.error, .plain-convo .ent.tool.error { color: #f85149; }
-.plain-convo .ent a, .plain-convo .request a { color: var(--accent); text-decoration-color: #58a6ff66; }
-.plain-convo .ent a:hover, .plain-convo .request a:hover { color: #79c0ff; }
-.plain-convo .request { border-color: #e3b341; border-radius: 8px; background: #e3b3410f; }
-.plain-convo .request-title, .plain-convo .request-question { color: #f0d58a; }
-.plain-convo .options-console li { padding: 4px 8px; border-radius: 5px; }
-.plain-convo .options-console li .cursor { color: var(--accent); }
-.plain-convo .options-console li.active { background: #263449; box-shadow: inset 2px 0 0 var(--accent); }
-.plain-convo .options-console li.danger { color: #f0883e; }
-.plain-convo .line-entry { border-color: var(--line); border-radius: 8px; background: #0f1115; padding: 8px 10px; }
-.plain-convo .line-entry.active { border-color: #3d6fb4; box-shadow: none; }
-.plain-convo .line-entry .prompt-sim { display: none; }
-.plain-convo .line-entry textarea { color: var(--text); caret-color: var(--accent); font: 14px/1.5 var(--t-sans); }
-.plain-convo .line-entry textarea::placeholder { color: var(--dim); }
-.plain-convo .button-entry { border-color: var(--line); border-radius: 5px; color: var(--dim); }
-.plain-convo .button-entry:hover { color: var(--text); border-color: var(--dim); box-shadow: none; }
-.plain-convo .help-console kbd, .plain-convo .button-entry kbd { color: var(--dim); background: none; border: 1px solid var(--line); box-shadow: none; font: 10px var(--t-mono); }
-.plain-convo .help-console { font-size: 11px; }
-.plain-convo .shortcuts-panel { background: var(--panel); border-color: var(--line); color: var(--text); border-radius: 6px; }
-.plain-convo .chip { font: 12px var(--t-sans); color: var(--text); border-color: var(--line); border-radius: 12px; padding: 2px 10px; }
-.plain-convo .chip.on { background: #263449; color: #fff; border-color: var(--accent); }
-.plain-convo .row-chips .lbl { color: var(--dim); }
-.plain-convo .row-chips.active { background: #ffffff08; box-shadow: inset 2px 0 0 var(--accent); }
-.plain-convo .list-scrollable.mini { border-left-color: var(--line); }
-.plain-convo .attachments-tray .attachment { border-color: var(--line); background: #ffffff08; color: var(--text); font: 12px var(--t-sans); border-radius: 5px; }
-.plain-convo .notice-console { color: #f0c674; }
-.plain-convo .screen-console.dropping { outline-color: var(--accent); background-color: #58a6ff0a; }
+.plain-rail-notice { width: 100%; margin: 0; color: var(--amber); font-size: 12px; }

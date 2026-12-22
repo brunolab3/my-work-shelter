@@ -28,7 +28,7 @@ function useAction<T>(name: string, ms = REFRESH_MS): { data?: T; error?: string
 const usePRs = () => { const r = useAction<{ prs?: PRBoard[]; error?: string }>('git.prsBoard'); return { prs: r.data?.prs, error: r.data?.error ?? r.error }; };
 
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return <section className="plain-block" data-testid={`plain-board-${id}`}><h2>{title}</h2>{children}</section>;
+  return <section className="plain-block plate" data-testid={`plain-board-${id}`}><h2>{title}</h2>{children}</section>;
 }
 const Empty = ({ text }: { text: string }) => <p className="plain-dim">{text}</p>;
 const WINDOW_TEXT: Record<string, string> = { five_hour: 'plain.board.window.fiveHour', seven_day: 'plain.board.window.sevenDay' };

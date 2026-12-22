@@ -10,7 +10,7 @@ import { Shell } from './Shell';
 import './world';
 import './panels';
 import { Windows, qaWindows } from './windows';
-import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx): the page's look wins over the game's
+import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx): plain's layout on the game's variables and classes
 
 hiddenNoticeGroups.add('reward');   // the economy is the game's: no «Néstor has finished: +n scrap» here (rewardNotice.ts)
 document.documentElement.lang = language();

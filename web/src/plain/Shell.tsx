@@ -135,7 +135,7 @@ function Switcher({ rooms }: { rooms: PlainRoom[] }) {
   const section = (m?: Item) => m && (m.place ? t('plain.switcherPlaces') : m.row.section);
   return (
     <div className="plain-switcher-back" onMouseDown={e => { if (e.target === e.currentTarget) openSwitcher(false); }}>
-      <div className="plain-switcher" role="dialog" data-testid="plain-switcher">
+      <div className="plain-switcher plate" role="dialog" data-testid="plain-switcher">
         <input ref={input} value={query} placeholder={t('plain.switcherPlaceholder')} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setAt(i => Math.min(list.length - 1, i + 1)); }

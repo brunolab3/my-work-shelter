@@ -49,11 +49,32 @@ function useWindowsTop() {
   }, [v]);
 }
 
+// the COM bar (fixed, bottom left) gets a strip of its own at the page's foot, so it never covers the composer or the
+// sidebar's last rows (plain.css: --plain-com-h); measured whenever the bar changes (rows added, a second group)
+function useComStrip() {
+  useLayoutEffect(() => {
+    const column = document.querySelector('#ui > .column-left');
+    if (!column) return;
+    let last = '';
+    const set = () => {   // (the bar's chips change text often: the page's style is touched only when the height does)
+      const bar = column.querySelector('.bar-windows');
+      const h = `${bar ? Math.max(0, Math.round(innerHeight - bar.getBoundingClientRect().top) + 6) : 0}px`;
+      if (h !== last) document.documentElement.style.setProperty('--plain-com-h', last = h);
+    };
+    set();
+    addEventListener('resize', set);
+    const ro = new ResizeObserver(set), mo = new MutationObserver(set);
+    ro.observe(column); mo.observe(column, { childList: true, subtree: true, characterData: true });
+    return () => { removeEventListener('resize', set); ro.disconnect(); mo.disconnect(); };
+  }, []);
+}
+
 // each window under a box of its own (display: contents) for QA: plain-window-<name>
 const Win = ({ name, children }: { name: string; children: ReactNode }) => <div data-testid={`plain-window-${name}`} className="plain-window">{children}</div>;
 
 export function Windows() {
   useWindowsTop();
+  useComStrip();
   return (
     <div id="ui">
       <Win name="panels"><Panels plain /></Win>

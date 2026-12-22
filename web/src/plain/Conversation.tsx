@@ -32,7 +32,7 @@ import { usePlaceOf } from './world';
 import { Stage, repoPath, openTerminalOf } from './panels';
 import type { PanelProps } from './slots';
 import '../ui/styles.css';
-import './conversation.css';   // after the game's styles: the docked parts' look is plain's
+import './conversation.css';   // after the game's styles: layout of the docked parts, in the game's look
 
 // Esc at the top of a tab leaves the page as it is (the window's would minimise it): only the composer lets go of the keys
 const roomType = (roomId: string): string => live.get().state?.rooms?.find((r: any) => r.id === roomId)?.type ?? '';
@@ -90,7 +90,7 @@ function Docked({ h, v, place }: { h: DwellerSummary; v: WindowCom; place: Panel
             : <IntercomTab h={h} v={v} p={p} s={s} view={shown} onExit={letGo} frameKeys={isJumpKey} />}
         </div>
       </div>
-      <aside className={'plain-rail' + (folded ? ' folded' : '')} data-testid="plain-rail">
+      <aside className={'plain-rail console-bevel' + (folded ? ' folded' : '')} data-testid="plain-rail">
         <button className="plain-rail-fold" title={t('plain.convo.rail')} aria-expanded={!folded} onClick={() => foldRail(!folded)}>{folded ? '‹' : '›'}</button>
         {!folded && <Rail h={h} s={s} shown={shown} flags={flags} place={place} />}
       </aside>
@@ -141,7 +141,7 @@ function Start({ h, v, p }: { h: DwellerSummary; v: WindowCom; p: TabCom }) {
   useEffect(() => { let alive = true; loadHistory(h.room, h.copy?.path).then(r => { if (alive) setList(r.list); }); return () => { alive = false; }; }, [h.room, h.copy?.path]);
   const recent = (list ?? []).filter(x => !x.outside).sort((a, b) => b.modified - a.modified).slice(0, RECENT);
   return (
-    <div className="plain-start" data-testid="plain-convo-start">
+    <div className="plain-start phosphor" data-testid="plain-convo-start">
       <div className="plain-start-actions">
         <button className="plain-button primary" data-testid="plain-convo-newconv" onClick={() => go({ type: 'new' })}>{t('plain.convo.new')}</button>
         <button className="plain-button" onClick={() => go({ type: 'history' })}>{t('plain.convo.history')}</button>
