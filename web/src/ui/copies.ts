@@ -73,11 +73,14 @@ export function branchCaption(branch: string) { return (branch || t('windows.noB
 export const copyTask = (w: { path: string; branch?: string; review?: ReviewCopy }) => w.review ? taskKey(w.review.task) : worktreeTask(w);
 
 /** A copy's caption: its task with the title when known (Jira board), otherwise `otherwise` (the key, or its branch); a
- *  review's, its task and PR number (`ABC-1 #12`, or the PR alone) and title, then its repos */
+ *  PR review's, its task, PR (`ABC-1 web#12`, or the PR alone), the PR's own title (stacked PRs share the task's) and
+ *  its column on the board; a compare reviewer's, its title and repo */
 export function copyCaption(w: { path: string; branch: string; review?: ReviewCopy }, otherwise = branchCaption(w.branch)) {
   if (w.review) {
-    const k = w.review.key, task = copyTask(w), pr = /#\d+$/.exec(k)?.[0];
-    return `${taskCaption(task ? (pr ? `${task} ${pr}` : task) : k.split('/').pop()!, taskTitle(task) ?? w.review.title)} · ${w.review.repos.map(r => r.split('/').pop()).join(' ')}`;
+    const k = w.review.key, task = copyTask(w);
+    if (!/#\d+$/.test(k)) return `${taskCaption(k.split('/').pop()!, w.review.title)} · ${w.review.repos.map(r => r.split('/').pop()).join(' ')}`;
+    const pr = k.split('/').pop()!, title = w.review.title.replace(/^[A-Z][A-Z0-9]+-\d+\s*[-:·]?\s*/, '') || taskTitle(task);
+    return taskCaption(task ? `${task} ${pr}` : pr, title) + (w.review.column ? ` · ${t(`reviews.column.${w.review.column}`)}` : '');
   }
   const key = worktreeTask(w), title = taskTitle(key);
   return key && title ? taskCaption(key, title) : otherwise;

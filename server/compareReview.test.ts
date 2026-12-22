@@ -97,6 +97,24 @@ describe('compare reviewers', { timeout: 90_000 }, () => {
     expect([g('for-each-ref'), g('worktree', 'list', '--porcelain'), g('status', '--porcelain')]).toEqual([refs, list, '']);
   });
 
+  it("a reviewer whose page's worktree is gone (its task finished) leaves with its copy; one with a live task stays", async () => {
+    const a = repo(), other = a.d + '-PROJ-2';
+    a.g('worktree', 'add', '-q', '-b', 'PROJ-2-other', other);
+    const { reviewer, pages, started } = setup();
+    const page = (await buildCompare(other, { base: 'main' }, pages)).file;
+    await reviewer.start(page);
+    await until(async () => (await readSidecar(page))?.review?.sessionId === 's1');
+    const folder = started[0].folder;
+    expect(await reviewer.stale()).toEqual([]);   // reviewing now
+    await reviewer.ended('s1');
+    await reviewer.prune();
+    expect(existsSync(folder)).toBe(true);        // its task's worktree is still there
+    a.g('worktree', 'remove', '--force', other);
+    expect((await reviewer.stale()).map(r => r.folder)).toEqual([folder]);
+    await reviewer.prune();
+    expect([existsSync(folder), reviewer.list()]).toEqual([false, []]);
+  });
+
   it('takes one review at a time per room: the next waits queued until the first ends', async () => {
     // two tasks of the same repo room: its main copy and a worktree of another branch
     const a = repo(), other = a.d + '-PROJ-2';

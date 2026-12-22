@@ -997,7 +997,7 @@ function reviewCopies() {
     worktrees: [
       // ⏳ while its AI review waits for the Overseer's notes (prAiReview.ts, in that review's conversation)
       ...reviewRoom.startedReviews().filter(r => existsSync(r.folder)).map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, author: reviewAuthor(r.folder, r.repos),
-        review: { key: r.key, ...r.task ? { task: r.task } : {}, title: r.title, repos: r.repos, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
+        review: { key: r.key, ...r.task ? { task: r.task } : {}, title: r.title, repos: r.repos, column: r.column, ...prAiReviews.waiting(r.folder) ? { waiting: true } : {} } })),
       // each repo room's compare reviewer, with that room dweller's look (compareReview.ts)
       ...compareReviewer.list().map(r => ({ path: r.folder, branch: '', main: false, changes: 0, advanced: 0, room: r.roomId, author: r.author ?? lupe,
         review: { key: 'reviewer:' + r.roomId, title: t('reviewer.hologram', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId }), repos: [r.repo], ...r.file && existsSync(r.file) ? { page: r.file } : {} } })),
@@ -1116,6 +1116,11 @@ const reviewRoom = new ReviewRoom(DATA, {
     if (o) return ctxPlan.notify(o.id, text);
     return !!(await resumeInFolder(REVIEW_ROOM, folder, text, 'auto'));
   },
+  // the game closing an idle conversation (not the Overseer: what it started is left alone), waiting for its claude
+  close: async id => {
+    sessions.close(id);
+    for (let k = 0; k < 100 && sessions.get(id)?.alive; k++) await new Promise(r => setTimeout(r, 100));
+  },
   jira: jiraContext,
   aiPage: url => prAiReviews.page(url),
   aiFollows: url => prAiReviews.follows(url),
@@ -1127,9 +1132,32 @@ const reviewRoom = new ReviewRoom(DATA, {
 async function pollReviews() {
   const c = await connectionGitHub();
   if (!c.real) { if (reviewState.state !== 'off') { reviewState = { state: 'off' }; broadcast({ t: 'reviews', board: reviewBoard() }); } return; }
-  try { await reviewRoom.poll(); reviewState = { state: 'ok' }; await prAiReviews.follow(reviewRoom.reviews().flatMap(r => r.prs)).catch(e => console.error('PR AI reviews:', firstLineOf(e))); }
+  try {
+    await reviewRoom.poll(); reviewState = { state: 'ok' };
+    await prAiReviews.follow(reviewRoom.reviews().flatMap(r => r.prs)).catch(e => console.error('PR AI reviews:', firstLineOf(e)));
+    await offerStaleCleanup().catch(e => console.error('Review cleanup:', firstLineOf(e)));
+  }
   catch (err) { reviewState = { state: reviewRoom.ready ? 'ok' : 'error', error: String((err as Error).message).split('\n')[0].slice(0, 200) }; console.error('Review room:', reviewState.error); }
   broadcast({ t: 'reviews', board: reviewBoard() });
+}
+// once, after GitHub's first answer with a window open: what is stale in the Review room's folder now (reviews whose PR
+// left the board, reviews with nothing in them, compare reviewers whose task is finished), listed for the Overseer, who
+// confirms before anything goes. From then on the rules retire them by themselves (reviewRoom.ts, compareReview.ts)
+async function offerStaleCleanup() {
+  const settings = store.state.settings as any;
+  if (settings.reviewCleanupOffered || ![...clients].some(c => c.readyState === c.OPEN)) return;
+  const reviews = reviewRoom.stale(), reviewers = await compareReviewer.stale();
+  if (!reviews.length && !reviewers.length) return;
+  settings.reviewCleanupOffered = true; store.save();
+  const lines = [
+    ...reviews.map(r => t(r.why === 'gone' ? 'reviews.staleGone' : 'reviews.staleEmpty', { key: r.key, title: r.title })),
+    ...reviewers.map(r => t('reviews.staleReviewer', { room: store.state.rooms.find(x => x.id === r.roomId)?.name ?? r.roomId })),
+  ];
+  ask(t('reviews.staleCleanup', { n: lines.length, list: lines.map(l => `- ${l}`).join('\n') }), { si: t('reviews.staleRemove'), no: t('reviews.keep') }, async si => {
+    if (!si) return;
+    await reviewRoom.cleanStale(reviews.map(r => r.key));
+    await compareReviewer.prune();
+  });
 }
 setTimeout(() => { pollReviews().catch(() => {}); }, 5_000).unref();
 setInterval(() => { pollReviews().catch(() => {}); }, 60_000).unref();

@@ -37,7 +37,7 @@ const node = (head: string, o: any = {}) => ({ number: 12, url: 'https://github.
   reviewRequests: { nodes: [] }, latestOpinionatedReviews: { nodes: [] }, latestReviews: { nodes: [] }, ...o });
 
 function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: 'acme/web' }) {
-  const told: string[] = [], opened: string[] = [], asked: { text: string; yes: () => Promise<void> }[] = [], notices: string[] = [];
+  const told: string[] = [], opened: string[] = [], closed: string[] = [], asked: { text: string; yes: () => Promise<void> }[] = [], notices: string[] = [];
   let answer: any = { data: { viewer: { login: 'me' }, requested: { nodes: [node(s.head)] }, reviewed: { nodes: [] } } };
   let sessions: SessionSummary[] = [], ai = false;
   const ctx: CtxReviewRoom = {
@@ -49,6 +49,7 @@ function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: '
     sessions: () => sessions,
     open: async (folder, text) => { opened.push(text); return 'sess-1'; },
     tell: async (folder, text) => { told.push(text); return true; },
+    close: async id => { closed.push(id); sessions = sessions.map(x => x.id === id ? { ...x, state: 'closed' } : x); },
     jira: async () => ({ title: 'The thing', status: 'In review', description: 'Do the thing' }),
     trash: async paths => { for (const p of paths) rmSync(p, { recursive: true, force: true }); },
     ask: (text, yes) => { asked.push({ text, yes }); },
@@ -57,7 +58,7 @@ function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: '
     aiFollows: () => ai,
   };
   const r = new ReviewRoom(s.tmp, ctx);
-  return { r, told, opened, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; }, setAi: (x: boolean) => { ai = x; } };
+  return { r, told, opened, closed, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; }, setAi: (x: boolean) => { ai = x; } };
 }
 const K = 'acme/web#12';
 /** What the repo room's .git says: its refs, its worktrees, its last fetch (a copy must change none of it) */
@@ -91,7 +92,7 @@ describe('ReviewRoom', () => {
     expect(statSync(path.join(dir, '.git')).isDirectory()).toBe(true);
     expect((await worktreeList(s.clone)).map(w => w.path)).toEqual([s.clone]);
     expect(roomGit(s.clone)).toEqual(before);
-    expect(x.r.startedReviews()).toEqual([{ key: K, task: 'ABC-1', folder: dir, title: 'ABC-1 Thing', repos: ['acme/web'] }]);
+    expect(x.r.startedReviews()).toEqual([{ key: K, task: 'ABC-1', folder: dir, title: 'ABC-1 Thing', repos: ['acme/web'], number: 12, column: 'review' }]);
   });
 
   it('follows new commits when nothing was changed in the copy, and says so when something was', async () => {
@@ -162,24 +163,65 @@ describe('ReviewRoom', () => {
     expect(x.told.at(-1)).toContain('ana');
   });
 
-  it('retires when no PR is left: waits for an open conversation, asks once with changes left, otherwise removes everything', async () => {
+  it('retires when no PR is left: waits for a working conversation, asks once with changes left, closes an idle one and removes everything', async () => {
     const s = setup(), x = room(s), before = roomGit(s.clone);
     await x.r.poll(); await x.r.open(K);
     const folder = path.join(s.root, 'web-12'), dir = folder;
-    x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
+    x.setSessions([{ id: 'sess-1', state: 'working', cwd: folder } as SessionSummary]);
     x.set(empty);
     await x.r.poll();
     expect(existsSync(dir)).toBe(true);
-    x.setSessions([]);
+    x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder, background: 1 } as SessionSummary]);   // a subagent still running
+    await x.r.poll();
+    expect([existsSync(dir), x.closed]).toEqual([true, []]);
+    x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
     writeFileSync(path.join(dir, 'a.txt'), 'mine\n');
     await x.r.poll(); await x.r.poll();
     expect(x.asked.length).toBe(1);
-    expect(existsSync(dir)).toBe(true);
+    expect([existsSync(dir), x.closed]).toEqual([true, []]);   // the conversation stays while the Overseer decides
     await x.asked[0].yes();
+    expect(x.closed).toEqual(['sess-1']);
     expect(existsSync(folder)).toBe(false);
     expect(roomGit(s.clone)).toEqual(before);   // the room's .git untouched
     expect(sh(s.clone, 'status', '--porcelain')).toBe('');
     expect(x.r.startedReviews()).toEqual([]);
+  });
+
+  it('a merged or closed PR with nothing changed retires by itself in one round, closing its idle conversation', async () => {
+    const s = setup(), x = room(s);
+    await x.r.poll(); await x.r.open(K);
+    const folder = path.join(s.root, 'web-12');
+    x.setSessions([{ id: 'sess-1', state: 'finished', cwd: folder } as SessionSummary, { id: 'other', state: 'idle', cwd: s.clone } as SessionSummary]);
+    x.set(empty);
+    await x.r.poll();
+    expect([existsSync(folder), x.closed, x.asked.length, x.r.startedReviews()]).toEqual([false, ['sess-1'], 0, []]);
+  });
+
+  it('a review with nothing in it (its repo has no room) has no hologram, and the one-time cleanup lists and removes it', async () => {
+    const s = setup(), x = room(s, {});
+    await x.r.poll(); await x.r.open(K);
+    const folder = path.join(s.root, 'web-12');
+    expect([existsSync(folder), existsSync(path.join(folder, '.git'))]).toEqual([true, false]);
+    x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
+    expect(x.r.startedReviews().map(r => [r.key, r.number, r.column])).toEqual([[K, 12, 'review']]);   // its conversation is open
+    expect(x.r.stale()).toEqual([]);
+    x.setSessions([]);
+    expect([x.r.startedReviews(), x.r.stale()]).toEqual([[], [{ key: K, title: 'ABC-1 Thing', why: 'empty' }]]);
+    await x.r.cleanStale([K]);
+    expect([existsSync(folder), x.r.reviews().map(v => [v.key, v.started])]).toEqual([false, [[K, false]]]);
+  });
+
+  it('the one-time cleanup lists a review whose PR left the board before the round retires it', async () => {
+    const s = setup(), x = room(s);
+    await x.r.poll(); await x.r.open(K);
+    const folder = path.join(s.root, 'web-12');
+    x.setSessions([{ id: 'sess-1', state: 'working', cwd: folder } as SessionSummary]);
+    x.set(empty);
+    await x.r.poll();
+    expect(x.r.stale()).toEqual([{ key: K, title: 'ABC-1 Thing', why: 'gone' }]);
+    x.setSessions([]);
+    await x.r.cleanStale([K]);
+    expect([existsSync(folder), x.r.stale()]).toEqual([false, []]);
   });
 
   it('a failed read never retires anything', async () => {

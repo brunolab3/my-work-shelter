@@ -2,7 +2,7 @@
 // player's own account, like every dweller; Sonnet at medium effort) that sees only the change and its Jira task, never
 // the dweller's conversation. Each repo room has one reviewer: a copy of its repo in the Review room's folder
 // (reviewCopy.ts: nothing of it in the room's .git), detached at the head under review, shown there as a hologram with
-// that room dweller's look. It takes one review at a time, the rest wait queued, and every review is a new
+// that room dweller's look, until it is idle and the worktree of the page it reviewed is gone (prune). It takes one review at a time, the rest wait queued, and every review is a new
 // conversation that closes when its turn ends (main.ts). Read-only: its only way out is `report_findings`, which writes up to
 // MAX_FINDINGS findings into the page's sidecar (server/compare.ts); server/page/notes.js draws them on the lines. When
 // an earlier review's head is an ancestor, only the new commits are reviewed. Advisory: the push gate never waits for it
@@ -198,12 +198,23 @@ export class CompareReviewer {
   /** The reviewer's tool, for the conversation reviewing `file` */
   mcp(file: string, sessionId: string) { return reportServer(findings => this.report(file, sessionId, findings)); }
 
-  /** Reviewers of rooms that are gone leave with their copy */
-  async prune() {
-    const rooms = new Set(this.ctx.rooms());
-    let changed = false;
+  /** Reviewers with nothing left to do: idle, nothing queued, and the worktree of the page they reviewed gone (its task
+   *  finished) or their room gone */
+  async stale(): Promise<Reviewer[]> {
+    const rooms = new Set(this.ctx.rooms()), out: Reviewer[] = [];
     for (const [id, r] of Object.entries(this.reviewers)) {
-      if (rooms.has(id) || this.active.has(id)) continue;
+      if (this.active.has(id) || this.queue[id]?.length) continue;
+      const worktree = r.file ? (await readSidecar(r.file).catch(() => undefined))?.parts[0]?.worktree : undefined;
+      if (!rooms.has(id) || !worktree || !existsSync(worktree)) out.push(r);
+    }
+    return out;
+  }
+  /** Stale reviewers leave with their copy */
+  async prune() {
+    let changed = false;
+    for (const r of await this.stale()) {
+      const id = r.roomId;
+      if (this.active.has(id) || this.queue[id]?.length) continue;
       await removeCopy(this.ctx.git, this.ctx.root(), r.folder).catch(() => {});
       delete this.reviewers[id]; delete this.queue[id]; changed = true;
     }

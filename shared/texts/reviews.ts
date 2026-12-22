@@ -43,6 +43,11 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.workLeft': { es: '{key} ya no espera tu revisión, pero hay cambios en su copia ({where}). ¿La quito igualmente?', en: '{key} no longer awaits your review, but its copy has changes ({where}). Remove it anyway?' },
   'reviews.removeAnyway': { es: 'Quitarla', en: 'Remove it' },
   'reviews.keep': { es: 'Dejarla', en: 'Keep it' },
+  'reviews.staleCleanup': { es: 'Hay {n} copias de revisión que sobran en la sala de Revisión:\n{list}\n¿Las quito? Las que tengan cambios te lo preguntarán antes.', en: 'There are {n} review copies left over in the Review room:\n{list}\nRemove them? Any with changes in it will ask you first.' },
+  'reviews.staleGone': { es: '{key} «{title}»: ya no está en el tablero (fusionado, cerrado o ya no te lo piden)', en: '{key} “{title}”: no longer on the board (merged, closed or no longer requested)' },
+  'reviews.staleEmpty': { es: '{key} «{title}»: vacía (su repo no tiene sala, sin copia ni conversación abierta)', en: '{key} “{title}”: empty (its repo has no room; no copy, no open conversation)' },
+  'reviews.staleReviewer': { es: 'el revisor de comparaciones de {room}: la tarea que revisó ya terminó', en: "{room}'s compare reviewer: the task it reviewed is finished" },
+  'reviews.staleRemove': { es: 'Quitarlas', en: 'Remove them' },
   'reviews.retired': { es: 'Revisión {key} terminada: su copia y su holograma se han ido.', en: 'Review {key} done: its copy and its hologram are gone.' },
   // to the review's conversation
   'reviews.prompt': {

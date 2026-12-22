@@ -130,6 +130,7 @@ export interface InfoWorktree { path: string; branch: string; main: boolean; cha
  *  review's own, one per PR (reviewKey, `owner/repo#12`; a compare reviewer's `reviewer:<room>`); `task`: its PR's task,
  *  for its colour and grouping only (stacked PRs share it) */
 export interface ReviewCopy { key: string; task?: string; title: string; repos: string[];
+  column?: 'review' | 'changes' | 'approved';   // a PR review's column on the board (shared/reviews.ts ReviewColumn)
   waiting?: boolean;   // a PR's AI review waiting for the Overseer (server/prAiReview.ts)
   page?: string }      // the compare page a repo room's reviewer reviews or last reviewed (server/compareReview.ts)
 

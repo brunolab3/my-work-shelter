@@ -77,9 +77,10 @@ describe('talkers (what the world and the plain client publish)', () => {
     const { copies } = talkers({ ...state, rooms: [...state.rooms, { id: 'review', name: 'Review', path: '/rv' }] }, repos, {});
     expect(copies.map(c => c.id)).toEqual(['wt:/rv/web-93', 'wt:/rv/web-94']);
     expect([review(93), review(94)].map(copyTask)).toEqual(['MUSIC-1053', 'MUSIC-1053']);
-    expect(copyCaption(review(94))).toBe('MUSIC-1053 #94 · MUSIC-1053 part 94 · web');
+    expect(copyCaption(review(94))).toBe('MUSIC-1053 web#94 · part 94');
+    expect(copyCaption({ ...review(94), review: { ...review(94).review, column: 'approved' } })).toMatch(/^MUSIC-1053 web#94 · part 94 · (Approved|Aprobados)$/);
     // a lone PR (no task): the PR itself; a compare reviewer: no task
-    expect(copyCaption({ ...review(5), review: { key: 'acme/web#5', title: 'Fix', repos: ['acme/web'] } })).toBe('web#5 · Fix · web');
+    expect(copyCaption({ ...review(5), review: { key: 'acme/web#5', title: 'Fix', repos: ['acme/web'] } })).toBe('web#5 · Fix');
     expect(copyTask({ path: '/rv/reviewer-web', review: { key: 'reviewer:web', title: 'Web', repos: ['acme/web'] } })).toBeUndefined();
   });
 });
