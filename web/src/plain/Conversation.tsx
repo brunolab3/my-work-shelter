@@ -18,8 +18,6 @@ import { interlocutor, roomPlace } from '../ui/copies';
 import { intercoms, ensureIntercom, activate, newTab, askClose, closeAlready, update, goView, tabItem, useFlags, inRunning, sessionOf, ago, withText, type WindowCom } from '../ui/intercom/state';
 import { tabInView, ModelUsage, IntercomActions, IntercomTab, resumeInTab } from '../ui/intercom/parts';
 import { StateChip, openLocalPage } from '../ui/intercom/actions';
-import { ChromeSwitch } from '../ui/intercom/chrome';
-import { PhoneSwitch } from '../ui/intercom/phone';
 import { openGit } from '../ui/git/window';
 import { MAC } from '../ui/windows';
 import { DeploymentBoard } from '../ui/Deploy';
@@ -169,11 +167,9 @@ function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSum
       <div className="plain-rail-who"><b>{copy ? `◇ ${copy.branch || t('windows.noBranch')}` : t('plain.mainCopy')}</b><span className="plain-dim">{h.nameRoom}</span></div>
       <PlaceActions {...place} />
       <StateChip s={s} />
-      {s && <ChromeSwitch s={s} className="plain-chip" />}
-      {s && <PhoneSwitch s={s} className="plain-chip" />}
       {copy ? <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>
         : repo?.branch && <div className="console-data">{t('windows.branch')} <b>{repo.branch}</b>{repo.changes ? ` · ${t('windows.nChanges', { n: repo.changes })}` : ''}</div>}
-      <ModelUsage s={s} />
+      <ModelUsage s={s} usageOnly />
       <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={place.task && roomTabs(roomType(place.roomId), true).includes('taskprs') ? () => showPanel('taskprs') : undefined} />
     </div>
   );

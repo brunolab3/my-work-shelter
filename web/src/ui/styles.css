@@ -1621,3 +1621,13 @@ html.in-background *, html.in-background *::before, html.in-background *::after 
 .bar-find-partial { color: #8a8070; white-space: nowrap; cursor: help; }
 ::highlight(shelter-find) { background-color: rgba(255,196,0,.35); color: inherit; }
 ::highlight(shelter-find-current) { background-color: #ff9632; color: #000; }
+/* the capabilities menu (CapsPicker in intercom/composer.tsx): model and effort rows of values, headings, held capabilities */
+.pages-list.caps-list { min-width: 30em; max-height: 70vh; }
+.caps-list li.caps-values { gap: .25em; flex-wrap: wrap; }
+.caps-list li.caps-values .chip { width: auto; padding: 0 .45em; }
+.caps-list li.caps-values .chip.on:focus-visible { outline: 1px solid var(--phosphor); outline-offset: 1px; }
+.caps-list .caps-label { width: 5.5em; flex: none; }
+.caps-list li.caps-heading { padding-top: .5em; font-size: .85em; text-transform: uppercase; letter-spacing: .05em; }
+.caps-list li.held .chip { opacity: .55; cursor: not-allowed; }
+.caps-picker .mode-current .urgent { color: #ffb000; }
+.caps-list li.next .chip { color: #ffb000; }

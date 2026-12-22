@@ -76,8 +76,8 @@ room's terminal. It is for starting new sessions from the phone; the game's own 
 
 The conversation stays in the game and is also reachable from the Claude app on your phone and claude.ai/code: Remote
 Control is turned on in its live Claude Code process (`enableRemoteControl` on the SDK query, `sessions.phone` in
-`server/sessions.ts`), named by its place and title («Room · KEY · title»). The intercom's status line and the plain
-rail have a ○/◉ 📱 Phone switch, with «Open at claude.ai» (its `session_url`) while on; the 📱 window button, «… to
+`server/sessions.ts`), named by its place and title («Room · KEY · title»). The capabilities menu at the right of the
+conversation's status line has a ○/◉ 📱 Phone row, with «Open at claude.ai» (its `session_url`) while on; the 📱 window button, «… to
 your phone» in ⌘K and the remote bot's buttons turn it on too, and "Everything to your phone" (Esc → Leave the shelter,
 or ⌘K) does it for every open conversation. The queue, the gates (`mergeGate`, `reviewGate`, own worktree) and Pending
 hold for turns sent from the phone: they run in the same process. A request answered on the phone is withdrawn by

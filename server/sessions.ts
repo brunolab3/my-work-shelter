@@ -35,7 +35,7 @@ import { t } from '../shared/language.ts';
 import { CONVERSATION_MARK, processesOf, stopProcesses } from './sessionProcesses.ts';
 import { resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
 import { ANNEX, bridgeAnnex, annexGit, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
-import { chromeAllowed, chromeArgs, chromeBlocked, chromeOffline, chromeTabBlocked, chromeTabsSeen } from '../shared/chrome.ts';
+import { chromeAllowed, chromeArgs, chromeDue, chromeBlocked, chromeOffline, chromeTabBlocked, chromeTabsSeen } from '../shared/chrome.ts';
 
 class Queue<T> implements AsyncIterable<T> {
   private items: T[] = []; private waits: ((r: IteratorResult<T>) => void)[] = []; private end = false;
@@ -78,6 +78,9 @@ interface Session {
   textInTurn?: boolean; askHeld?: boolean;
   reviewGranted?: boolean;   // the Overseer allowed posting on PRs from this conversation (reviewGate)
   relaunching?: boolean;     // closed by the Chrome switch to launch again with resume (chrome()): not an error
+  // the Chrome switch chosen during a turn or a question (chrome()): applied once the turn ends (chromeDue); meanwhile
+  // the messages sent are held here, out of Claude Code's input, so the next turn already runs with or without Chrome
+  chromeNext?: boolean; held?: Set<string>; chromeApplying?: boolean;
   // the last URL Claude in Chrome reported per tab (chromeSeen), what chromeGate checks a call's tab against; each launch
   // starts it empty, as tabs may have moved while it was off
   chromeTabs: Map<number, string>;
@@ -304,11 +307,17 @@ export class Sessions extends EventEmitter {
 
   private lastEmission = new Map<string, { t: number; key: string; queue: string; timer?: NodeJS.Timeout }>();
   private play(x: Session) {
+    x.r.chromeNext = x.chromeNext;
+    if (x.chromeNext !== undefined && !x.chromeApplying) {
+      const due = chromeDue({ state: x.r.state, pending: x.pending.length, background: x.awaitingBackground, closing: x.closing });
+      if (due === 'drop') this.dropChromeNext(x);
+      else if (due === 'apply') { x.chromeApplying = true; queueMicrotask(() => this.applyChromeNext(x)); }
+    }
     x.r.place = sessionPlace(x.r);
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
     x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();
-    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.chrome, x.r.chromeOffline, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.cwd, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
+    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.effort, x.r.chrome, x.r.chromeNext, x.r.chromeOffline, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.cwd, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
     const key = signature();
     const u = this.lastEmission.get(x.r.id);
     if (u && u.key === key) return;
@@ -589,6 +598,12 @@ export class Sessions extends EventEmitter {
     // replying is carrying on: the new-session notice goes
     if (x.r.handoff === 'offered') x.r.handoff = undefined;
     if (x.r.limit) { x.r.limit = undefined; if (x.r.claudeId) this.emit('limitCleared', x.r.claudeId); }
+    // while a Chrome switch waits for the turn, or is relaunching, a message is held for after it (releaseHeld)
+    if (x.chromeApplying || (busy && x.chromeNext !== undefined)) {
+      const id = randomUUID(); (x.held ??= new Set()).add(id);
+      x.queue.push({ id, ts: Date.now(), text, origin, ...attachments.length ? { attachments } : {} });
+      x.r.unread = false; this.play(x); return;
+    }
     const uuid = this.enqueue(x, text, attachments);
     if (busy) x.queue.push({ id: uuid, ts: Date.now(), text, origin, ...attachments.length ? { attachments } : {} });
     else this.add(x, this.logged(text, origin, attachments));
@@ -622,6 +637,7 @@ export class Sessions extends EventEmitter {
     return outcome;
   }
   private async takeBack(x: Session, messageId: string): Promise<'ok' | 'taken' | 'failed'> {
+    if (x.held?.delete(messageId)) { x.queue = x.queue.filter(q => q.id !== messageId); return 'ok'; }
     // still being prepared, or still in the input the SDK has not read: never reaches Claude Code; else, from its queue
     if (x.unsent.has(messageId)) x.withdrawn.add(messageId);
     else if (!x.input?.remove(u => u.uuid === messageId)) {
@@ -715,6 +731,7 @@ export class Sessions extends EventEmitter {
       }
       case 'assistant': {
         const parent = m.parent_tool_use_id;
+        if (!parent && typeof m.message?.model === 'string' && m.message.model.startsWith('claude-') && m.message.model !== r.model) r.model = m.message.model;
         for (const b of ((m.message?.content ?? []) as any[])) {
           if (b.type === 'text' && !parent && String(b.text).trim()) { x.partialText = ''; x.textInTurn = true; this.add(x, this.input('asistente', b.text)); r.lastText = capText(b.text).text; }
           else if (b.type === 'thinking' && !parent) r.activity = { tool: '', text: t('windows.thinking'), mode: 'think' };
@@ -1048,6 +1065,24 @@ export class Sessions extends EventEmitter {
 
   markRead(id: string) { const x = this.s.get(id); if (!x) return; x.r.unread = false; if (x.r.state === 'finished') x.r.state = 'idle'; this.play(x); }
 
+  // model and effort of a live conversation (the intercom's capabilities menu): applied from its next turn and kept in its
+  // options, so a relaunch (Chrome switch, resume) keeps them. '' goes back to Claude Code's default
+  async model(id: string, model: string) {
+    const x = this.must(id);
+    if (x.r.state === 'closed' || x.closing) throw new Error(t('server.thatConversationIsClosedResume'));
+    if (x.options.reviewer) throw new Error(t('server.caps.notHere'));
+    if (x.alive) await x.q?.setModel(model || undefined);
+    x.options = { ...x.options, model: model || undefined };
+    x.r.model = model || undefined; this.play(x);
+  }
+  async effort(id: string, effort: string) {
+    const x = this.must(id);
+    if (x.r.state === 'closed' || x.closing) throw new Error(t('server.thatConversationIsClosedResume'));
+    if (x.options.reviewer) throw new Error(t('server.caps.notHere'));
+    if (x.alive) await x.q?.applyFlagSettings({ effortLevel: (effort || null) as any });
+    x.options = { ...x.options, effort: effort || undefined };
+    x.r.effort = effort || undefined; this.play(x);
+  }
   async mode(id: string, mode: string) { const x = this.must(id); try { await x.q?.setPermissionMode(mode as any); x.r.permissionMode = mode; this.play(x); } catch {} }
 
   // The Claude in Chrome switch (shared/chrome.ts): Claude Code takes --chrome only at launch, so a live conversation is
@@ -1055,22 +1090,59 @@ export class Sessions extends EventEmitter {
   async chrome(id: string, on: boolean) {
     const x = this.must(id);
     if (!chromeAllowed(x.r.roomId) || x.options.reviewer) throw new Error(t('server.chrome.notHere'));
-    if (!!x.options.chrome === on) return;
     if (x.r.state === 'closed') throw new Error(t('server.thatConversationIsClosedResume'));
-    if (x.trustWaiting || (x.alive && ['starting', 'working', 'waiting'].includes(x.r.state))) throw new Error(t('server.chrome.busy'));
+    if (x.trustWaiting) throw new Error(t('server.chrome.busy'));
+    // during a turn or a question: after it (chromeNext); choosing what it already is cancels a pending switch
+    if (x.alive && !x.chromeApplying && ['starting', 'working', 'waiting'].includes(x.r.state)) {
+      if (!!x.options.chrome === on) { if (x.chromeNext !== undefined) { this.dropChromeNext(x); this.add(x, this.input('system', t('server.chrome.nextCancelled'))); this.play(x); } return; }
+      await this.holdQueue(x);
+      x.chromeNext = on;
+      this.add(x, this.input('system', t(on ? 'server.chrome.nextOn' : 'server.chrome.nextOff')));
+      this.play(x);
+      return;
+    }
+    if (!!x.options.chrome === on) return;
     x.options = { ...x.options, chrome: on || undefined };
     x.r.chrome = on || undefined; x.r.chromeOffline = undefined;
     if (x.alive) {
       x.relaunching = true; x.input?.close(); try { x.q?.close(); } catch {}
+      const kept = x.queue; x.queue = [];
       const gone = await wait(() => !x.alive, 8000);
       x.relaunching = false;
-      if (!gone) throw new Error(t('server.isNotFinishingClosingIn', { title: x.r.title }));
+      if (!gone) { x.queue = kept; throw new Error(t('server.isNotFinishingClosingIn', { title: x.r.title })); }
       await this.launch(x, x.r.claudeId);
+      x.queue = kept;
       // init comes with the next message; until then, ask once it had time to connect
       if (on) setTimeout(() => this.checkChrome(x), CHROME_CHECK_MS).unref();
     }
     this.add(x, this.input('system', t(on ? 'server.chrome.on' : 'server.chrome.off')));
     this.play(x);
+  }
+
+  // a scheduled switch (chromeNext) at the end of its turn: relaunched with or without Chrome, then the held messages go,
+  // in order, as if just sent
+  private async applyChromeNext(x: Session) {
+    const on = x.chromeNext;
+    try { if (on !== undefined && !x.closing) { x.chromeNext = undefined; await this.chrome(x.r.id, on); } }
+    catch (e) { this.add(x, this.input('error', (e as Error).message)); }
+    finally { x.chromeApplying = false; this.releaseHeld(x); }
+  }
+  private dropChromeNext(x: Session) { x.chromeNext = undefined; x.r.chromeNext = undefined; this.releaseHeld(x); }
+  // the held messages to Claude Code's input, in queue order (a closed conversation already reported them undelivered)
+  private releaseHeld(x: Session) {
+    const held = x.queue.filter(q => x.held?.has(q.id));
+    x.held = undefined;
+    if (!held.length) { this.play(x); return; }
+    x.queue = x.queue.filter(q => !held.includes(q));
+    if (x.closing || x.r.state === 'closed') { this.play(x); return; }
+    for (const q of held) this.send(x.r.id, q.text, q.attachments ?? [], q.origin);
+  }
+  // what is already queued in Claude Code and can still be taken back waits too (held), so it runs after the switch
+  private async holdQueue(x: Session) {
+    for (const q of [...x.queue]) {
+      if (x.held?.has(q.id)) continue;
+      if (await this.takeBack(x, q.id) === 'ok') { (x.held ??= new Set()).add(q.id); x.queue.push(q); }
+    }
   }
 
   // whether a browser answers, from the SDK's internal getChromeDialog() and getChromeBrowsers() (not in its types;

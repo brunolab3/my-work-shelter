@@ -85,6 +85,7 @@ export interface SessionSummary {
   effort?: string;
   permissionMode?: string;
   chrome?: boolean;              // Claude in Chrome on (shared/chrome.ts): the switch's state
+  chromeNext?: boolean;          // the Chrome switch chosen during a turn: on (true) or off (false) once it ends
   chromeOffline?: ChromeOffline; // on, but the extension didn't answer: the notice and its install or reconnect page
   phone?: boolean;               // Remote Control on in place: reachable from claude.ai/code and the Claude phone app
   phoneUrl?: string;             // its page at claude.ai/code (enableRemoteControl's session_url)
@@ -173,6 +174,7 @@ export type ClientMessage =
   | { t: 'permissionMode'; sessionId: string; mode: string }
   | { t: 'chrome'; sessionId: string; on: boolean; request?: string }   // the Claude in Chrome switch: relaunches it with resume
   | { t: 'phone'; sessionId: string; on: boolean; request?: string }    // Remote Control in place on the live conversation
+  | { t: 'model' | 'effort'; sessionId: string; value: string; request?: string }   // the capabilities menu: from the next turn
   | { t: 'history'; roomId: string; cwd?: string; request: string }   // cwd: un worktree de la sala (el archivo de una copia holográfica)
   | { t: 'loadConversation'; roomId: string; claudeId: string; limit?: number; request: string }   // limit: only the last ones
   | { t: 'log'; sessionId: string; request: string }

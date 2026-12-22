@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chromeAllowed, chromeArgs, chromeOffline, chromeSwitch, isChromeTool } from './chrome.ts';
+import { chromeAllowed, chromeArgs, chromeDue, chromeOffline, chromeSwitch, isChromeTool } from './chrome.ts';
 
 const urls = { install: 'https://example.test/install', reconnect: 'https://example.test/reconnect', permissions: 'https://example.test/perm' };
 const dialog = (o: Record<string, unknown> = {}) => ({ allowed: true, subscriber: true, wsl: false, installed: true, connected: true, enabled_by_default: false, urls, ...o });
@@ -49,5 +49,19 @@ describe('Claude in Chrome per conversation', () => {
   it('its tools are told apart (their «always» is a per-site rule)', () => {
     expect(isChromeTool('mcp__claude-in-chrome__navigate')).toBe(true);
     expect(isChromeTool('mcp__rooms__send_to_room')).toBe(false);
+  });
+});
+
+describe('a Chrome switch waiting for the turn (chromeDue)', () => {
+  const at = (state: string, o: Partial<{ pending: number; background: boolean; closing: boolean }> = {}) => chromeDue({ state, pending: 0, background: false, closing: false, ...o });
+  it('applies once the turn ended with nothing pending or in the background', () => {
+    expect(at('finished')).toBe('apply'); expect(at('idle')).toBe('apply');
+  });
+  it('waits during a turn, a question or background work', () => {
+    expect(at('working')).toBe('wait'); expect(at('starting')).toBe('wait'); expect(at('waiting', { pending: 1 })).toBe('wait');
+    expect(at('finished', { pending: 1 })).toBe('wait'); expect(at('working', { background: true })).toBe('wait');
+  });
+  it('is dropped when the conversation closes or fails', () => {
+    expect(at('error')).toBe('drop'); expect(at('closed')).toBe('drop'); expect(at('finished', { closing: true })).toBe('drop');
   });
 });

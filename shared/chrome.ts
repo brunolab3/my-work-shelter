@@ -34,6 +34,14 @@ export const isChromeTool = (name: string) => name.startsWith('mcp__claude-in-ch
 export const chromeSwitch = (s: { roomId: string; state: string }): 'hidden' | 'busy' | 'ready' =>
   !chromeAllowed(s.roomId) || s.state === 'closed' ? 'hidden' : ['starting', 'working', 'waiting'].includes(s.state) ? 'busy' : 'ready';
 
+// a switch chosen during a turn or a question (Session.chromeNext in server/sessions.ts) is applied once the turn has
+// ended with nothing pending and nothing left in the background, before any held message goes; a closing or failed
+// conversation drops it
+export function chromeDue(x: { state: string; pending: number; background: boolean; closing: boolean }): 'apply' | 'wait' | 'drop' {
+  if (x.closing || x.state === 'closed' || x.state === 'error') return 'drop';
+  return (x.state === 'finished' || x.state === 'idle') && !x.pending && !x.background ? 'apply' : 'wait';
+}
+
 // ---------------------------------------------------------------- production gate
 // A Claude in Chrome call may only act on, or aim at, localhost or one of the room's staging hosts
 // (SavedRoom.stagingHosts): anything else is denied by a PreToolUse hook (server/sessions.ts), in every permission mode.

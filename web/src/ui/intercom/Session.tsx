@@ -21,9 +21,8 @@ import { chooseFiles, uploading, listsPaths, AttachmentsTray, SentAttachments, u
 import { type TabCom } from '../intercomSync';
 import { setTab, changeAttachments, attach, removeAttachment } from './state';
 import { answerWithFiles } from '@shared/pastedText';
-import { useEscDouble, useDrop, laterDone, ModePicker, ComposerHelp } from './composer';
-import { ChromeSwitch, ChromeNotice } from './chrome';
-import { PhoneSwitch } from './phone';
+import { useEscDouble, useDrop, laterDone, CapsPicker, ComposerHelp } from './composer';
+import { ChromeNotice } from './chrome';
 import { isChromeTool } from '@shared/chrome';
 
 // ---------------------------------------------------------------- conversación viva
@@ -223,9 +222,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
         {helpers > 0 && <span className="dim"> · {helpers > 1 ? t('windows.nHelpers', { n: helpers }) : t('windows.nHelper', { n: helpers })}</span>}
         {s.lateral && !s.lateral.answer && <span className="dim"> · {t('windows.sideQuestion')}</span>}
         <Usage s={s} compact={compact} />
-        <ChromeSwitch s={s} />
-        <PhoneSwitch s={s} />
-        <ModePicker s={s} open={modeOpen} setOpen={setModeOpen} />
+        <CapsPicker s={s} open={modeOpen} setOpen={setModeOpen} />
       </div>}
       {!s.pending && (
         <div className="line-entry active">

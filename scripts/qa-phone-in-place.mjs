@@ -1,7 +1,7 @@
 // QA of Remote Control in place (sessions.phone in server/sessions.ts), with its own server in a test shelter, over the
 // WebSocket, and a real Claude Code session (Haiku, short replies) in a throwaway repo: «to the phone» turns Remote
 // Control on in the live query and a claude.ai/code session_url comes back while the conversation stays in the game; the
-// plain rail shows the ◉ 📱 Phone switch and its link; a relaunch (the Chrome switch) turns it on again in the new
+// plain client's capabilities chip shows 📱 and its menu the ◉ Phone switch and link; a relaunch (the Chrome switch) turns it on again in the new
 // process; the second turn still runs in the game; off with false; «Everything to your phone» (surface.phone) turns it
 // on for every open one. Phone turns and phone approvals were checked by hand in the spike (rc-wait).
 // Needs the built client (npx vite build). Usage: node scripts/qa-phone-in-place.mjs   (SHELTER_PUERTO_QA, 3798)
@@ -65,17 +65,22 @@ try {
   check(CODE.test(sessions[id]?.phoneUrl ?? ''), `a session_url comes back: ${sessions[id]?.phoneUrl}`);
   check(sessions[id]?.state !== 'closed' && pidOf(id) === pid, 'it stays in the game, in the same process');
 
-  // the plain rail: the switch on, with its link
+  // the plain client: the conversation's chip and menu, with its link
   const pg = await b.newPage({ viewport: { width: 1400, height: 900 } });
   await pg.addInitScript(() => { try { localStorage.setItem('shelter.language', 'en'); } catch {} });
   await pg.goto(`http://127.0.0.1:${PORT}/plain.html#t=${token}`, { waitUntil: 'load' });
   await pg.waitForFunction(() => !!window.__live?.get().state, null, { timeout: 30000 });
   await pg.click('[data-testid="plain-tab-rooms"]').catch(() => {});
   await pg.click(`[data-testid="plain-room-${room}"]`).catch(() => {});
-  const mark = await pg.waitForSelector('[data-testid="phone-switch"][aria-pressed="true"]', { timeout: 15000 }).then(() => true, () => false);
-  check(mark, 'the rail marks it ◉ 📱 Phone');
+  const chip = () => pg.$eval('[data-testid="caps-chip"]', el => el.textContent).catch(() => '');
+  const seen = await until(async () => (await chip()).includes('📱'), 15000);
+  if (!seen) await pg.screenshot({ path: path.join(DATA, 'phone-debug.png') }).then(() => console.log('     debug:', path.join(DATA, 'phone-debug.png')));
+  check(seen, `the conversation's chip shows 📱: ${await chip()}`);
+  await pg.click('[data-testid="caps-chip"]');
+  check(await pg.waitForSelector('[data-testid="phone-switch"][aria-checked="true"]', { timeout: 5000 }).then(() => true, () => false), 'its menu marks ◉ 📱 Phone');
   check(await pg.isVisible('[data-testid="phone-url"]'), 'and links its claude.ai page');
   await pg.screenshot({ path: path.join(DATA, 'phone-rail.png') });
+  await pg.keyboard.press('Escape');
   console.log('     screenshot:', path.join(DATA, 'phone-rail.png'));
 
   // a relaunch (the Chrome switch) turns it on again in the new process
@@ -90,7 +95,7 @@ try {
 
   const off = await ask({ t: 'phone', sessionId: id, on: false });
   check(!off.error && await until(() => sessions[id]?.phone === undefined && !sessions[id]?.phoneUrl, 10000), 'turned off with false');
-  check(await pg.waitForSelector('[data-testid="phone-switch"][aria-pressed="false"]', { timeout: 10000 }).then(() => true, () => false), 'the rail shows it off');
+  check(await until(async () => !(await chip()).includes('📱'), 10000), 'the chip shows it off');
 
   const all = await ask({ t: 'action', name: 'surface.phone', data: {} });
   check(!all.error && all.data?.sessions >= 1, `«Everything to your phone»: ${JSON.stringify(all.data ?? all.error)}`);

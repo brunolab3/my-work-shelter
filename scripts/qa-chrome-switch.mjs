@@ -1,7 +1,9 @@
 // QA of the Claude in Chrome switch per conversation (shared/chrome.ts, sessions.chrome in server/sessions.ts), with its
 // own server in a test shelter, over the WebSocket, and a real Claude Code session (Haiku, short replies) in a throwaway
 // repo: a conversation started with Chrome on runs `claude --chrome` and sees the claude-in-chrome tools; switching it
-// off between turns relaunches it with `--no-chrome --resume` and it still remembers the first turn; the Bridge refuses it.
+// off between turns relaunches it with `--no-chrome --resume` and it still remembers the first turn; switched on mid-turn it
+// is scheduled (cancelled by choosing it again), a message sent meanwhile waits, and right after the turn it relaunches
+// with `--chrome` and the message runs already seeing the Chrome tools; the Bridge refuses it.
 // The «no browser» notice (chromeOffline) is printed, not checked: it depends on this Mac's Chrome.
 // Usage: node scripts/qa-chrome-switch.mjs   (SHELTER_PUERTO_QA, 3799)
 // Careful: it starts a real Claude Code session (it uses your plan), in a test shelter, never yours.
@@ -72,6 +74,26 @@ try {
   check(/pelican/i.test(second), `the same conversation: it remembers the word («${second.trim().slice(0, 80)}»)`);
   check(/\b0\b/.test(second), 'and no longer sees the Chrome tools');
   check(sessions[id]?.claudeId === claudeId, 'the same Claude Code id');
+
+  // mid-turn: scheduled for when the turn ends (chromeNext), choosing it again cancels, a message sent meanwhile is held
+  // and runs after the relaunch, with Chrome
+  ws.send(JSON.stringify({ t: 'send', sessionId: id, text: 'Write the numbers from 1 to 300 in English words, one per line. Use no tools.' }));
+  check(await until(() => sessions[id]?.state === 'working', 20000), 'a long turn runs');
+  const pidBefore = argsOf(id);
+  const later = await ask({ t: 'chrome', sessionId: id, on: true });
+  check(!later.error && await until(() => sessions[id]?.chromeNext === true, 3000), 'switching Chrome on mid-turn is scheduled, not refused' + (later.error ? ': ' + later.error : ''));
+  await ask({ t: 'chrome', sessionId: id, on: false });
+  check(await until(() => sessions[id]?.chromeNext === undefined, 3000), 'choosing it again cancels it');
+  await ask({ t: 'chrome', sessionId: id, on: true });
+  check(await until(() => sessions[id]?.chromeNext === true, 3000), 'and once more schedules it');
+  ws.send(JSON.stringify({ t: 'send', sessionId: id, text: 'How many of your tools start with mcp__claude-in-chrome__ now? Reply with the number only. Use no tools.' }));
+  check(await until(() => sessions[id]?.queue?.length === 1, 3000), 'a message sent meanwhile waits in the queue');
+  check(sessions[id]?.state === 'working' && argsOf(id) === pidBefore, 'the turn is not cut');
+  check(await until(() => / --chrome( |$)/.test(argsOf(id)) && argsOf(id).includes(`--resume=${claudeId}`), 180000), 'right after the turn it is relaunched with --chrome --resume');
+  check(sessions[id]?.chrome === true && sessions[id]?.chromeNext === undefined, 'its summary says Chrome is on, nothing pending');
+  check(await until(() => sessions[id]?.state === 'working', 20000) && await until(() => idle(id) && !sessions[id]?.queue?.length, 120000), 'the queued message then runs');
+  const third = sessions[id]?.lastText ?? '';
+  check(Number(third.match(/\d+/)?.[0] ?? 0) > 0, `and already sees the Chrome tools («${third.trim().slice(0, 40)}»)`);
 
   const bridge = await ask({ t: 'start', roomId: 'bridge', prompt: '', options: { chrome: true } });
   const bid = bridge.data;

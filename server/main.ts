@@ -1813,6 +1813,10 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'inUse': inUse.set(ws, new Set(Array.isArray(m.sessions) ? m.sessions.map(String) : [])); break;
     case 'sideQuestion': await sessions.lateral(m.sessionId, m.question); break;
     case 'permissionMode': await sessions.mode(m.sessionId, m.mode); break;
+    case 'model': case 'effort':
+      try { await (m.t === 'model' ? sessions.model(m.sessionId, String(m.value ?? '')) : sessions.effort(m.sessionId, String(m.value ?? ''))); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
+      catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }
+      break;
     case 'phone':
       try { await sessions.phone(m.sessionId, !!m.on); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
       catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }

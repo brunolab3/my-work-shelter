@@ -23,10 +23,10 @@ export function tabInView(v: WindowCom, sessions: Record<string, SessionSummary>
   return { p, s, view };
 }
 
-/** The conversation's model and its usage, each hidden without it */
-export function ModelUsage({ s }: { s?: SessionSummary }) {
+/** The conversation's model and its usage, each hidden without it; `usageOnly` where the status line's chip shows the model */
+export function ModelUsage({ s, usageOnly }: { s?: SessionSummary; usageOnly?: boolean }) {
   return <>
-    {s?.model && <div className="console-data">{s.model.replace('claude-', '')}</div>}
+    {s?.model && !usageOnly && <div className="console-data">{s.model.replace('claude-', '')}</div>}
     {s && (s.context || s.tokens) ? <div className="console-data"><Usage s={s} length /></div> : null}
   </>;
 }
