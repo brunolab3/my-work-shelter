@@ -9,6 +9,7 @@ import { mcpReview } from './compare.ts';
 import { REVIEWER_TOOLS } from './compareReview.ts';
 import { SELF_GATED, MCP, mcpTool } from './mcpServers.ts';
 import { prMergeOf } from '../shared/preflight.ts';
+import { pushGate, gitRun } from './pushGate.ts';
 import { reviewPostOf } from '../shared/reviews.ts';
 import { COMPACT_URGE, handoffDue } from '../shared/compact.ts';
 import { newWorktreeOf, ghCreateOf, githubRepoOf, isOriginalRepo, ORIGINAL_REPO, sessionPlace } from '../shared/tasks.ts';
@@ -437,6 +438,8 @@ export class Sessions extends EventEmitter {
         // not canUseTool, so it holds in every permission mode
         PreToolUse: [
           { matcher: 'Bash', hooks: [async (h: any) => mergeGate(String(h?.tool_input?.command ?? ''))] },
+          // a `git push` to main, master or the remote's default branch of any repo but the game's own is denied (pushGate.ts)
+          { matcher: 'Bash', hooks: [async (h: any) => pushGate(String(h?.tool_input?.command ?? ''), x.r.worktree ?? x.r.cwd, { git: gitRun, free: GAME_ROOT })] },
           // posting on a PR (a review, a comment, a reply) always asks the Overseer first, from any conversation: the Review
           // room's dwellers draft reviews, never publish them on their own
           { matcher: 'Bash', hooks: [async (h: any) => this.reviewGate(x, String(h?.tool_input?.command ?? ''))] },

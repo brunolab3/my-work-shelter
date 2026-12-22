@@ -23,7 +23,7 @@ It is designed as a local application for a single person on their Mac:
 
 - **Read-only outwards**, with one exception list. The only external writes are: Linear, from a Planning room
   conversation with the official MCP; git push, pull and fetch from the git client, only with the Overseer's button
-  (and a session's own `git push`, which goes through the permission dialog and the pre-flight gate; a session's
+  (and a session's own `git push`, which goes through the permission dialog; to main, master or the remote's default branch of any repo but the game's own it is denied, `server/pushGate.ts`; a session's
   `gh pr merge` is always denied: merging a PR is the Overseer's, in GitHub, `mergeGate` in `server/sessions.ts`); a session's own
   post on a PR (`gh pr review`, `gh pr comment`, `gh api` writes to a PR's reviews or comments, GraphQL mutations), which
   always asks the Overseer first, in every permission mode (`reviewGate` in `server/sessions.ts`; the Review room's
@@ -95,7 +95,7 @@ It is designed as a local application for a single person on their Mac:
 - **Remote Control in place** (`sessions.phone` in `server/sessions.ts`): only when you turn it on for a
   conversation, its live Claude Code process is reachable from claude.ai/code and the Claude phone app on your own
   account, until you turn it off or the conversation closes. It is not a new writer: turns sent from there run in the
-  same process, under the same permission mode, Pending and hooks (`mergeGate`, `reviewGate`, own worktree). A request
+  same process, under the same permission mode, Pending and hooks (`mergeGate`, `pushGate`, `reviewGate`, own worktree). A request
   can be answered there instead of in the game. Anyone signed in to your Claude account can reach it while it is on.
 - **Slack remote control** (optional, with your own app; `server/remoteBot.ts` and `server/slackBot.ts`): over Socket
   Mode (no open ports: the server opens the connection to Slack), with only `chat:write` and `im:history` and the

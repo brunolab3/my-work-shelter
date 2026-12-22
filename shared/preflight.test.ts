@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blockersBetween } from './deploy';
-import { checklistCell, checklistFromClaudeMd, compareCell, conflictsCell, gateMissing, mergeReady, prMergeOf, preflightTask, pushOf, taskHasPRs, reviewCell, syncCell, type CompareRecord, type LocalBranch, type RoomRepo } from './preflight';
+import { checklistCell, checklistFromClaudeMd, compareCell, conflictsCell, gateMissing, mergeReady, prMergeOf, preflightTask, pushOf, pushesOf, taskHasPRs, reviewCell, syncCell, type CompareRecord, type LocalBranch, type RoomRepo } from './preflight';
 import type { PRBoard } from './board';
 
 // repos, salas y personas inventados
@@ -204,6 +204,11 @@ describe('la puerta de git push', () => {
     expect(pushOf('git status; git log --oneline')).toBeNull();
     expect(pushOf('echo "git push"')).toBeNull();
     expect(pushOf('gh pr ready 12')).toBeNull();          // decisión del Supervisor: solo git push
+  });
+  it('pushesOf lists every push in the line, with its folder and arguments', () => {
+    expect(pushesOf('git push origin feature && cd ../api && git push origin HEAD:main')).toEqual([{ cwd: undefined, args: ['origin', 'feature'] }, { cwd: '../api', args: ['origin', 'HEAD:main'] }]);
+    expect(pushesOf(`sh -c 'git push origin a; git push origin HEAD:main'`)).toHaveLength(2);
+    expect(pushesOf('git push -n origin HEAD:main; git status')).toEqual([]);
   });
   it('only gh pr merge is a PR merge; git merge never is', () => {
     expect(prMergeOf('gh pr merge 12 --squash')).toBe(true);

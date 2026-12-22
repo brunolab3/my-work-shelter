@@ -204,10 +204,15 @@ export function gateMissing(p: PartPreflight): string[] {
  *  tras un `cd` o dentro de `sh -c "…"`; no un `--dry-run`. Devuelve la carpeta en la que sube (relativa a la de la
  *  conversación, si un `cd` o un -C la cambian) o null */
 export const pushOf = (cmd: string, dir?: string): { cwd?: string } | null => { const g = gitOf(cmd, dir, 'push'); return g && { cwd: g.cwd }; };
+/** Every `git push` in a Bash line (same reading as pushOf), with its folder and its arguments after `push` */
+export const pushesOf = (cmd: string, dir?: string): { cwd?: string; args: string[] }[] => gitAll(cmd, dir, 'push').map(g => ({ cwd: g.cwd, args: g.args }));
 /** Does this Bash line merge a PR on GitHub (`gh pr merge`, after a `cd` or inside `sh -c`)? Denied: merging a PR into its
  *  base is the Overseer's, in GitHub. A plain `git merge` is never gated */
 export const prMergeOf = (cmd: string): boolean => !!gitOf(cmd, undefined, 'merge');
-function gitOf(cmd: string, dir: string | undefined, verb: 'push' | 'merge'): { cwd?: string; args: string[]; gh?: boolean } | null {
+type GitCall = { cwd?: string; args: string[]; gh?: boolean };
+const gitOf = (cmd: string, dir: string | undefined, verb: 'push' | 'merge'): GitCall | null => gitAll(cmd, dir, verb, true)[0] ?? null;
+function gitAll(cmd: string, dir: string | undefined, verb: 'push' | 'merge', first = false): GitCall[] {
+  const out: GitCall[] = [];
   const join = (a: string | undefined, b: string) => !a || /^[/~]/.test(b) ? b : `${a.replace(/\/+$/, '')}/${b}`;
   let cwd = dir;
   for (const chunk of shellPieces(String(cmd ?? ''))) {
@@ -219,11 +224,11 @@ function gitOf(cmd: string, dir: string | undefined, verb: 'push' | 'merge'): { 
     if ((w[i] === 'cd' || w[i] === 'pushd') && w[i + 1] !== '-') { cwd = join(cwd, w[i + 1] ?? '~'); continue; }
     if (/(^|\/)(ba|z)?sh$/.test(w[i] ?? '')) {                                          // sh -c "git push"
       const c = w.findIndex((x, j) => j > i && /^-[a-z]*c$/.test(x));   // -c, -lc
-      const inside = c > 0 ? gitOf(w[c + 1] ?? '', cwd, verb) : null;
-      if (inside) return inside;
+      if (c > 0) out.push(...gitAll(w[c + 1] ?? '', cwd, verb, first));
+      if (first && out.length) return out;
       continue;
     }
-    if (verb === 'merge' && /(^|\/)gh$/.test(w[i] ?? '') && w[i + 1] === 'pr' && w[i + 2] === 'merge') return { cwd, args: w.slice(i + 3), gh: true };
+    if (verb === 'merge' && /(^|\/)gh$/.test(w[i] ?? '') && w[i + 1] === 'pr' && w[i + 2] === 'merge') { out.push({ cwd, args: w.slice(i + 3), gh: true }); if (first) return out; continue; }
     if (verb === 'merge' || !/(^|\/)git$/.test(w[i] ?? '')) continue;
     i++;
     let here = cwd;
@@ -233,9 +238,10 @@ function gitOf(cmd: string, dir: string | undefined, verb: 'push' | 'merge'): { 
       else i++;
     }
     if (w[i] !== 'push' || w.slice(i + 1).some(a => a === '--dry-run' || a === '-n')) continue;
-    return { cwd: here, args: w.slice(i + 1) };
+    out.push({ cwd: here, args: w.slice(i + 1) });
+    if (first) return out;
   }
-  return null;
+  return out;
 }
 
 /** Los trozos de una línea de shell, separados por `&&`, `||`, `;`, `|` o saltos de línea fuera de comillas */
