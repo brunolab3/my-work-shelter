@@ -21,6 +21,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async orig => ({
 }));
 
 const { Sessions } = await import('./sessions.ts');
+const { t } = await import('../shared/language.ts');
 
 function session(answer: unknown = { session_url: 'https://claude.ai/code/session_1', bridge_session_id: 'cse_1' }, extra: Record<string, unknown> = {}) {
   const sess = new Sessions({ pathRoom: () => undefined, phoneName: s => `web · ${s.title}` }) as any;
@@ -76,7 +77,7 @@ describe('Remote Control in place', { timeout: 20_000 }, () => {
     expect(s.x.entries.at(-1).text).toContain('📱');
   });
 
-  it('a launch (Chrome switch, resume) turns it on again in the new process; its end takes it away', async () => {
+  it('a launch (Chrome switch, resume) turns it on again in the new process; its end takes it away, wish included', async () => {
     const s = session();
     await s.sess.phone('w1', true);
     s.x.alive = false;
@@ -86,7 +87,45 @@ describe('Remote Control in place', { timeout: 20_000 }, () => {
     expect(q.calls).toEqual([[true, 'web · Fix dates']]);
     q.close();
     await vi.waitFor(() => expect(s.x.alive).toBe(false));
-    expect([s.r.phone, s.r.phoneUrl, s.x.phone]).toEqual([undefined, undefined, true]);
+    expect([s.r.phone, s.r.phoneUrl, s.x.phone]).toEqual([undefined, undefined, false]);
+    expect(s.x.entries.at(-1).text).toContain('Remote Control');
+  });
+
+  it('a relaunch while it is turning on: the old query failing leaves the wish and the new launch turns it on', async () => {
+    const s = session();
+    let fail!: (e: Error) => void;
+    const old = { enableRemoteControl: (on: boolean) => on ? new Promise((_, no) => { fail = no; }) : Promise.resolve() };
+    s.x.q = old;
+    const asked = s.sess.phone('w1', true);
+    await s.sess.phone('w1', true);   // a second click while it is turning on asks nothing again
+    s.x.relaunching = true; s.x.alive = false;
+    await s.sess.launch(s.x, s.r.claudeId);
+    s.x.relaunching = false;
+    fail(new Error('process closed'));
+    await expect(asked).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(s.r.phone).toBe(true));
+    expect(s.x.phone).toBe(true);
+    expect(launched.at(-1).calls).toEqual([[true, 'web · Fix dates']]);
+    expect(s.x.entries.some((e: any) => e.type === 'error')).toBe(false);
+  });
+
+  it('a second click while it is turning on calls it once', async () => {
+    const s = session();
+    let ok!: (v: unknown) => void;
+    const calls: unknown[][] = [];
+    s.x.q = { enableRemoteControl: (...a: unknown[]) => { calls.push(a); return new Promise(r => { ok = r; }); } };
+    const first = s.sess.phone('w1', true);
+    await s.sess.phone('w1', true);
+    ok({ session_url: 'https://claude.ai/code/session_1' });
+    await first;
+    expect([calls.length, s.r.phone]).toEqual([1, true]);
+  });
+
+  it('while the folder trust question waits, it says to answer it first', async () => {
+    const s = session(undefined, { trustWaiting: true, alive: false });
+    s.x.q = undefined;
+    await expect(s.sess.phone('w1', true)).rejects.toThrow(t('server.phone.trustFirst'));
+    expect(s.x.phone).toBeFalsy();
   });
 
   it('closing the conversation forgets it', async () => {

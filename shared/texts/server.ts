@@ -153,6 +153,7 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.phone.answered': { es: '📱 «{title}» se ha respondido en el móvil', en: '📱 “{title}” was answered on the phone' },
   'server.phone.failed': { es: 'No se ha podido activar Remote Control: {error}', en: 'Remote Control could not be turned on: {error}' },
   'server.phone.unsupported': { es: 'esta versión de Claude Code no lo admite', en: 'this version of Claude Code does not support it' },
+  'server.phone.trustFirst': { es: 'Responde primero si confías en esta carpeta; luego activa Remote Control', en: 'Answer whether you trust this folder first, then turn Remote Control on' },
   'server.phone.notHere': { es: 'Remote Control no se usa en esta conversación', en: 'Remote Control is not used in this conversation' },
   'server.conversationResumed': { es: '— Conversación retomada —', en: '— Conversation resumed —' },
   'server.itCanRunCommandsWithout': { es: 'Puede ejecutar órdenes sin preguntar (hooks), arrancar servidores MCP, darse permisos y dar instrucciones al habitante. Cárgala solo si el repo es tuyo o te fías de quien lo hizo; si no, se trabaja sin ella, con tus ajustes.', en: 'It can run commands without asking (hooks), start MCP servers, grant itself permissions and give instructions to the dweller. Load it only if the repo is yours or you trust whoever made it; otherwise work goes on without it, with your settings.' },

@@ -78,7 +78,8 @@ interface Session {
   textInTurn?: boolean; askHeld?: boolean;
   reviewGranted?: boolean;   // the Overseer allowed posting on PRs from this conversation (reviewGate)
   relaunching?: boolean;     // closed by the Chrome switch to launch again with resume (chrome()): not an error
-  phone?: boolean;           // Remote Control wanted on (phone()): turned on again at each launch, off when it closes
+  phone?: boolean;           // Remote Control wanted on (phone()): turned on again at each relaunch, off when the process ends otherwise
+  phoneAsking?: unknown;     // the query whose enableRemoteControl(true) hasn't answered yet (remoteControl())
   // an API error in this turn (a usage limit, overloaded...): the SDK may still end the turn as a success
   apiErrorInTurn?: { error: string; text: string };
   shipments: Promise<void>;   // los mensajes con imágenes tardan un poco en prepararse: salen en orden
@@ -638,9 +639,11 @@ export class Sessions extends EventEmitter {
     } finally {
       if (x.q === q) {
         x.alive = false;
-        // Remote Control lives in the process: gone with it (wanted still, unless it closed: the next launch turns it on)
+        // Remote Control lives in the process: gone with it, and so is the wish (the switch shows ○), unless the Chrome
+        // switch is relaunching it: then the new launch turns it on again
+        if (x.r.phone && !x.closing && !x.relaunching) this.add(x, this.input('system', t('server.phone.off')));
         x.r.phone = x.r.phoneUrl = undefined;
-        if (x.closing) x.phone = false;
+        if (!x.relaunching) x.phone = false;
         this.emptyPending(x, t('server.sessionEnded'));
         if (x.queue.length && !x.closing) this.add(x, this.input('system', t('server.queueNotDelivered', { texts: quotedList(x.queue.map(q => q.text)) })));
         x.queue = [];
@@ -1056,18 +1059,24 @@ export class Sessions extends EventEmitter {
       this.play(x);
       return;
     }
-    if (x.phone && x.r.phone) return;
+    if (x.phone && (x.r.phone || (x.phoneAsking && x.phoneAsking === x.q))) return;   // on, or turning on
+    if (x.trustWaiting) throw new Error(t('server.phone.trustFirst'));
     if (!x.r.claudeId && !x.alive) throw new Error(t('server.isStillStartingTakeIt', { title: x.r.title }));
     x.phone = true;
     if (!x.alive && !x.trustWaiting) { await this.launch(x, x.r.claudeId); return; }   // launch() turns it on
     try { await this.remoteControl(x); } catch (e) { x.phone = false; this.play(x); throw new Error(t('server.phone.failed', { error: (e as Error).message })); }
   }
 
-  // enableRemoteControl isn't in the SDK's types (as the Chrome calls): guarded. Its answer carries the session's page
+  // enableRemoteControl isn't in the SDK's types (as the Chrome calls): guarded. Its answer carries the session's page.
+  // A query replaced meanwhile (a relaunch) is ignored, also its failure: the new launch asks on its own
   private async remoteControl(x: Session) {
     const q = x.q as any;
     if (typeof q?.enableRemoteControl !== 'function') throw new Error(t('server.phone.unsupported'));
-    const answer = await q.enableRemoteControl(true, this.resolver.phoneName?.(x.r) ?? x.r.title);
+    let answer: any;
+    x.phoneAsking = q;
+    try { answer = await q.enableRemoteControl(true, this.resolver.phoneName?.(x.r) ?? x.r.title); }
+    catch (e) { if (x.q === q) throw e; return; }
+    finally { if (x.phoneAsking === q) x.phoneAsking = undefined; }
     if (x.q !== q) return;
     if (!x.phone) { await q.enableRemoteControl(false).catch(() => {}); return; }   // switched off while it answered
     const url = answer?.session_url;
