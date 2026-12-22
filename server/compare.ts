@@ -7,6 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { gitEnvironment } from './gitEnv.ts';
@@ -14,6 +15,7 @@ import { DATA, ROOMS_FOLDERS } from './state.ts';
 import { pageLink, compareRows, COMPARE_DAYS, type CompareRow } from '../shared/sessionPages.ts';
 import { t, language } from '../shared/language.ts';
 import { MCP } from './mcpServers.ts';
+import { exportMarkdown } from './localPages.ts';
 import { followFindings, type CompareReview, type PRRef } from '../shared/compareReview.ts';
 
 /** Where the pages are saved: in the game's data (git-ignored), never in the compared repo. A path without spaces, so
@@ -343,6 +345,12 @@ export function mcpReview(cwd: () => string, preflight?: { state(cwd: string): P
           { item: z.string(), status: z.enum(['ok', 'n/a', 'pending']), note: z.string().optional() },
           async a => text(await preflight.respond(cwd(), a.item, a.status === 'pending' ? 'pending' : a.status, a.note).catch(e => (e as Error).message))),
       ] : []),
+      // «Export HTML» of a Markdown page, for a dweller asked for an .html to send (so it doesn't write a converter of its own)
+      tool('export_page_html', t('tool.exportHtml.description'), { path: z.string().describe(t('tool.exportHtml.paramPath')) },
+        async a => {
+          const p = /^(file:|~)/i.test(a.path.trim()) ? a.path : path.resolve(cwd(), a.path.trim());
+          return exportMarkdown(p, os.homedir(), async () => {}).then(out => text(pageLink(out)), e => ({ ...text(t('tool.exportHtml.failed', { error: (e as Error).message })), isError: true }));
+        }),
       tool('compare_changes', t('tool.compare.description'),
         { base: z.string().optional().describe(t('tool.compare.paramBase')), uncommitted: z.boolean().optional().describe(t('tool.compare.paramUncommitted')),
           head: z.string().optional().describe(t('tool.compare.paramHead')), title: z.string().optional(),

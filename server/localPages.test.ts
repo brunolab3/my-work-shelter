@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeF
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { openLink, linkKind, imageThumbnail, servePage, exportMarkdown, PAGE_CSP, TEXT_CAP, withNotes } from './localPages.ts';
+import { openLink, linkKind, imageThumbnail, servePage, exportMarkdown, markdownPage, PAGE_CSP, TEXT_CAP, withNotes } from './localPages.ts';
+import { mcpReview } from './compare.ts';
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'paginas-'));
 const folder = path.join(base, 'repo', 'tmp'); mkdirSync(folder, { recursive: true });
@@ -92,6 +93,80 @@ describe('páginas HTML del Mac en el juego', () => {
     expect((await request(`/pagina/${key}/..%2Fsecreto.env`)).status).toBe(404);
     expect((await request(`/pagina/${key}/atajo.env`)).status).toBe(404);
     expect((await request(`/pagina/${'0'.repeat(32)}/mi%20plan.html`)).status).toBe(404);
+  });
+});
+
+describe('Markdown pages: code blocks and images', () => {
+  const docs = path.join(base, 'docs'); mkdirSync(path.join(docs, 'img'), { recursive: true });
+  const shots = path.join(base, 'shots'); mkdirSync(shots);
+  writeFileSync(path.join(docs, 'img', 'sub.png'), 'SUB'); writeFileSync(path.join(shots, 'abs.png'), 'ABS');
+  writeFileSync(path.join(shots, 'beside.png'), 'BESIDE'); writeFileSync(path.join(shots, 'notes.txt'), 'secret');
+  const TREE = 'master\n└─ #18965  form\n   ├── a\t<b>\n   │  └─ c\n';
+  const md = [
+    '# Doc', '', '```ts', 'const a: number = 1 < 2 ? 1 : 2;', '```', '', '```', TREE + '```', '', '    indented  block', '',
+    '![sub](img/sub.png) ![up](../shots/beside.png)', `![abs](${path.join(shots, 'abs.png')}) ![file](file://${path.join(shots, 'abs.png')}) ![home](~/shots/abs.png)`,
+    '![pixel](https://tracker.example.com/p.gif?u=1&v=2) <img src="img/sub.png" alt="raw"> ![gone](img/missing.png) ![txt](../shots/notes.txt)', '',
+  ].join('\n');
+  writeFileSync(path.join(docs, 'doc.md'), md);
+  // the server resolves ~/ with the Mac's home: here, the test's folder
+  const served = async () => {
+    const { page } = await openLink(path.join(docs, 'doc.md'), base) as any;
+    const home = process.env.HOME; process.env.HOME = base;
+    try { return { page, p: await request(page.url) }; } finally { process.env.HOME = home; }
+  };
+
+  it('code keeps its whitespace and tree glyphs, scrolls sideways in a font with box drawing, and only blocks with a language are highlighted', async () => {
+    const html = await markdownPage(md, 'doc.md');
+    expect(html).toContain('<pre><code class="language-ts">const a: number = 1 &lt; 2 ? 1 : 2;\n</code></pre>');
+    expect(html).toContain('<pre><code>master\n└─ #18965  form\n   ├── a\t&lt;b&gt;\n   │  └─ c\n</code></pre>');
+    expect(html).toContain('<pre><code>indented  block\n</code></pre>');
+    expect(html).toMatch(/pre\{[^}]*overflow-x:auto[^}]*white-space:pre[^}]*tab-size:4/);
+    expect(html).toMatch(/code\{[^}]*font-family:Menlo,/);
+    expect(html).toContain('highlight.min.js'); expect(html).toContain('github-dark.min.css');
+    expect(html).toContain(`querySelectorAll('pre code[class*="language-"]')`);
+    const plain = await markdownPage('```\n' + TREE + '```\n', 'tree.md');
+    expect(plain).not.toContain('highlight.min.js');
+    expect(PAGE_CSP.split('; ').find(d => d.startsWith('script-src '))).toContain('https://cdn.jsdelivr.net');
+  });
+  it('images: one below the folder uses the page\'s key, any other of the Mac a key for that image only, a remote one is never loaded', async () => {
+    const { page, p } = await served();
+    const key = page.url.split('/')[2];
+    expect(p.text).toContain('<img src="img/sub.png" alt="sub">');
+    expect(p.text).toContain('<img src="img/sub.png" alt="raw">');
+    expect((await request(page.url.replace('doc.md', 'img/sub.png'))).text).toBe('SUB');
+    const own = [...p.text.matchAll(/<img src="(\/pagina\/([0-9a-f]{32})\/[^"]+)" alt="(\w+)">/g)].map(m => ({ alt: m[3], url: m[1], key: m[2] }));
+    expect(own.map(o => o.alt)).toEqual(['up', 'abs', 'file', 'home']);
+    expect(own.every(o => o.key !== key)).toBe(true);
+    expect(new Set(own.slice(1).map(o => o.key)).size).toBe(1);   // the same image, the same key
+    expect((await request(own[0].url)).text).toBe('BESIDE');
+    expect((await request(own[1].url)).text).toBe('ABS');
+    expect((await request(own[1].url.replace('abs.png', 'beside.png'))).status).toBe(404);   // only that image
+    expect((await request(own[1].url.replace('abs.png', 'notes.txt'))).status).toBe(404);
+    expect(p.text).not.toMatch(/<img[^>]*tracker\.example\.com/);
+    expect(p.text).toContain('<a class="remote-img" href="https://tracker.example.com/p.gif?u=1&amp;v=2" target="_blank" rel="noopener noreferrer"');
+    expect(p.text).toContain('tracker.example.com');
+    expect(p.text).toContain('<img src="img/missing.png" alt="gone">');   // missing: left as it was
+    expect(p.text).toContain('<img src="../shots/notes.txt" alt="txt">');   // not an image: no key
+    expect(PAGE_CSP.split('; ').find(d => d.startsWith('img-src '))).toBe("img-src 'self' data: blob:");
+  });
+  it('«Export HTML» puts the local images inside, keeps remote ones as images and highlights the same way', async () => {
+    const out = await exportMarkdown(path.join(docs, 'doc.md'), base, async () => {});
+    const html = readFileSync(out, 'utf8');
+    expect(html).toContain(`<img src="data:image/png;base64,${Buffer.from('SUB').toString('base64')}" alt="sub">`);
+    expect(html).toContain(`<img src="data:image/png;base64,${Buffer.from('ABS').toString('base64')}" alt="home">`);
+    expect(html).toContain(`<img src="data:image/png;base64,${Buffer.from('BESIDE').toString('base64')}" alt="up">`);
+    expect(html).toContain('<img src="https://tracker.example.com/p.gif?u=1&amp;v=2" alt="pixel">');
+    expect(html).not.toContain('/pagina/');
+    expect(html).toContain('highlight.min.js');
+    expect(html).toContain('└─ #18965');
+  });
+  it('dwellers export with export_page_html: a path relative to their folder, its link back; not a .md, an error', async () => {
+    const tools = (mcpReview(() => docs) as any).instance._registeredTools;
+    const call = (args: unknown) => { const x = tools.export_page_html; return (x.handler ?? x.callback)(args, {}); };
+    const ok = await call({ path: 'doc.md' });
+    expect(ok.isError).toBeUndefined();
+    expect(ok.content[0].text).toContain(path.join(realpathSync(docs), 'doc.html'));
+    expect((await call({ path: 'img/sub.png' })).isError).toBe(true);
   });
 });
 

@@ -31,7 +31,7 @@ describe('game MCP tools', () => {
     expect(servers.map(s => s.name)).toEqual([MCP.rooms, MCP.review, MCP.assignment, MCP.plan, MCP.shelter]);
     expect(servers.map(s => s.name)).toEqual(['rooms', 'review', 'assignment', 'plan', 'shelter']);
     const all = servers.flatMap(s => Object.entries(tools(s)));
-    expect(all.map(([n]) => n).sort()).toEqual(['apply_decor', 'assign_work', 'compare_changes', 'current_decor', 'notify_room', 'preflight_answer', 'preflight_status',
+    expect(all.map(([n]) => n).sort()).toEqual(['apply_decor', 'assign_work', 'compare_changes', 'current_decor', 'export_page_html', 'notify_room', 'preflight_answer', 'preflight_status',
       'propose_plan_change', 'props_catalogue', 'read_plan', 'remove_decor', 'request_worktree_cleanup', 'send_to_room', 'shared_plan', 'shelter_rooms', 'update_plan', 'view_room']);
     const byName = Object.fromEntries(all);
     expect(params(byName.send_to_room)).toEqual(['room', 'message', 'purpose', 'key', 'thread', 'important']);

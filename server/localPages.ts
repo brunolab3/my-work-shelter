@@ -14,6 +14,8 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import os from 'node:os';
 import type http from 'node:http';
 import { marked } from 'marked';
 import { linkPath, localKind, openLocal, realInside, realOfLink, revealLocal, OF_TEXT } from './open.ts';
@@ -44,16 +46,55 @@ export interface LocalPage { url: string; title: string; path: string; review?: 
 const NOTES_LAYER = `<script>${readFileSync(path.join(import.meta.dirname, 'page', 'notes.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`;
 export const withNotes = (html: string) => (/<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${NOTES_LAYER}</body>`) : html + NOTES_LAYER);
 
-// un .md como página: oscura, y los bloques ```mermaid, dibujados
+// a .md as a page: dark, its ```mermaid blocks drawn and the code blocks with a language highlighted (highlight.js). Its
+// images: one in its folder (or below) loads with the page's key; any other image of the Mac (../, /Users/…, file://,
+// ~/) gets a key for that image only; a remote one is not loaded (it would tell its server the page was opened): it
+// becomes a link that opens it in the browser. Exported (`inline`), the local ones go inside the .html and the remote
+// ones stay images, so the file opens the same anywhere.
 const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
-const MD_STYLE = 'body{background:#0d1117;color:#e6edf3;font:15px/1.6 -apple-system,sans-serif;margin:0 auto;max-width:980px;padding:24px 40px}a{color:#58a6ff}h1,h2{border-bottom:1px solid #30363d;padding-bottom:.3em}table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #30363d;padding:6px 10px;vertical-align:top}th{background:#161b22}code{background:#161b22;padding:2px 5px;border-radius:4px;font-size:13px}pre{background:#161b22;padding:12px;border-radius:6px;overflow:auto}pre code{padding:0}pre.mermaid{text-align:center}blockquote{color:#8b949e;border-left:3px solid #30363d;margin:0;padding-left:12px}img{max-width:100%}';
+const HLJS = 'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11';
+const MONO = "Menlo,ui-monospace,SFMono-Regular,Consolas,'DejaVu Sans Mono',monospace";   // Menlo first: it has every box-drawing glyph (├── └─ │)
+const MD_STYLE = `body{background:#0d1117;color:#e6edf3;font:15px/1.6 -apple-system,sans-serif;margin:0 auto;max-width:980px;padding:24px 40px}a{color:#58a6ff}h1,h2{border-bottom:1px solid #30363d;padding-bottom:.3em}table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #30363d;padding:6px 10px;vertical-align:top}th{background:#161b22}code{background:#161b22;padding:2px 5px;border-radius:4px;font-size:13px;font-family:${MONO}}pre{background:#161b22;padding:12px 14px;border-radius:6px;overflow-x:auto;white-space:pre;tab-size:4;line-height:1.35}pre code,body pre code.hljs{padding:0;background:none;white-space:inherit;display:block}pre.mermaid{text-align:center;line-height:normal}blockquote{color:#8b949e;border-left:3px solid #30363d;margin:0;padding-left:12px}img{max-width:100%}a.remote-img{display:inline-block;border:1px dashed #30363d;border-radius:6px;padding:6px 10px;color:#8b949e;text-decoration:none;font-size:13px}`;
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-export function markdownPage(md: string, title: string) {
-  const body = (marked.parse(md, { async: false, gfm: true }) as string)
+const unescapeHtml = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e as string]!);
+const INLINE_CAP = 8 * 1024 * 1024;   // an exported image bigger than this stays a file:// link
+export interface MarkdownImages { folder: string; home: string; inline?: boolean }
+export async function markdownPage(md: string, title: string, images?: MarkdownImages) {
+  let body = (marked.parse(md, { async: false, gfm: true }) as string)
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_, c) => `<pre class="mermaid">${c}</pre>`);
+  if (images) body = await withImages(body, images);
   const diagrams = body.includes('<pre class="mermaid">') ? `<script src="${MERMAID}"></script><script>mermaid.initialize({startOnLoad:true,theme:'dark'})</script>` : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${MD_STYLE}</style></head><body>${body}${diagrams}</body></html>`;
+  // only blocks that name their language: guessing would colour a tree or a log at random
+  const code = /<pre><code class="language-/.test(body)
+    ? `<link rel="stylesheet" href="${HLJS}/styles/github-dark.min.css"><script src="${HLJS}/highlight.min.js"></script><script>document.querySelectorAll('pre code[class*="language-"]').forEach(e=>{try{hljs.highlightElement(e)}catch{}})</script>` : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${MD_STYLE}</style></head><body>${body}${diagrams}${code}</body></html>`;
 }
+// every <img src="…"> of the page (from ![](…) or raw HTML), pointed at what the game can serve
+async function withImages(html: string, o: MarkdownImages) {
+  const folder = await fs.realpath(o.folder).catch(() => o.folder);
+  const tags = [...html.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"[^>]*>/gi)];
+  const done = await Promise.all(tags.map(async ([tag, raw]) => {
+    const src = unescapeHtml(raw);
+    if (/^https?:\/\//i.test(src)) return o.inline ? tag : remoteImage(tag, src);
+    if (/^(data|blob):/i.test(src)) return tag;
+    const p = /^(file:|\/|~\/)/i.test(src) ? linkPath(src, o.home) : (() => { try { return path.resolve(folder, decodeURIComponent(src.replace(/[?#].*$/, ''))); } catch { return null; } })();
+    const real = p && IMAGE_FILE.test(p) ? await fs.realpath(p).catch(() => null) : null;
+    const st = real && IMAGE_FILE.test(real) ? await fs.stat(real).catch(() => null) : null;
+    if (!real || !st?.isFile()) return tag;   // missing: a broken image, as anywhere
+    let url: string;
+    if (o.inline) url = st.size <= INLINE_CAP ? `data:${TYPES[path.extname(real).toLowerCase()]};base64,${(await fs.readFile(real)).toString('base64')}` : pathToFileURL(real).href;
+    else if (!/^(file:|\/|~\/)/i.test(src) && real.startsWith(folder + path.sep)) return tag;   // the page's own key serves it
+    else url = registerImage(real).url;
+    return tag.replace(`src="${raw}"`, () => `src="${escapeHtml(url)}"`);
+  }));
+  let i = 0;
+  return html.replace(/<img\b[^>]*?\ssrc="([^"]*)"[^>]*>/gi, () => done[i++]);
+}
+const remoteImage = (tag: string, src: string) => {
+  const alt = unescapeHtml(/\salt="([^"]*)"/i.exec(tag)?.[1] ?? '');
+  let host = src; try { host = new URL(src).host; } catch {}
+  return `<a class="remote-img" href="${escapeHtml(src)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(src)}">🖼 ${escapeHtml(t('server.remoteImage', { alt: alt || path.basename(src.replace(/[?#].*$/, '')), host }))}</a>`;
+};
 
 // a text file as a page: each line a numbered <span id="L…">, the linked one highlighted (:target)
 const TEXT_STYLE = 'body{background:#0d1117;color:#e6edf3;margin:0;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}pre{margin:0;padding:8px 0;font:inherit;counter-reset:n}.l{display:block;padding-right:16px;white-space:pre-wrap;word-break:break-all;padding-left:5.5em;text-indent:-5.5em;counter-increment:n;scroll-margin-top:35vh}.l::before{content:counter(n);display:inline-block;width:4.5em;margin-right:1em;text-align:right;color:#6e7681;text-indent:0;user-select:none}.l:target{background:#bb800933}.l:target::before{color:#e3b341}.cap{position:sticky;top:0;background:#3d2e00;color:#e3b341;padding:6px 14px;font:13px -apple-system,sans-serif;border-bottom:1px solid #9e6a03}';
@@ -97,7 +138,7 @@ export async function exportMarkdown(link: string, home: string, reveal = reveal
   const md = await linkedFile(link, home, OF_MARKDOWN);
   if (!md) throw new Error(t('server.notAMarkdownPage'));
   const out = md.replace(OF_MARKDOWN, '.html');
-  await fs.writeFile(out, markdownPage(await fs.readFile(md, 'utf8'), path.basename(md)));
+  await fs.writeFile(out, await markdownPage(await fs.readFile(md, 'utf8'), path.basename(md), { folder: path.dirname(md), home, inline: true }));
   await reveal(out, home);
   return out;
 }
@@ -162,7 +203,7 @@ export async function servePage(req: http.IncomingMessage, res: http.ServerRespo
   }
   if (OF_PAGE.test(real)) {
     const text = await fs.readFile(real, 'utf8');
-    const html = Buffer.from(withNotes(OF_MARKDOWN.test(real) ? markdownPage(text, path.basename(real)) : text));
+    const html = Buffer.from(withNotes(OF_MARKDOWN.test(real) ? await markdownPage(text, path.basename(real), { folder: path.dirname(real), home: os.homedir() }) : text));
     res.writeHead(200, { ...headers, 'Content-Type': TYPES['.html'], 'Content-Length': html.length }); res.end(html);
     return true;
   }

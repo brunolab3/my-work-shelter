@@ -53,6 +53,10 @@ It is designed as a local application for a single person on their Mac:
   Markdown page is served behind a random key for its folder, an image (linked, or embedded as a thumbnail in a reply)
   behind a key for that file only; never outside them (links resolved), with a `sandbox` CSP and no connections. The
   keys aren't the game's secret: any local process that learns one can read that folder or image.
+  A Markdown page's images of the Mac outside its folder (`/Users/…`, `~/…`, `../`) each get a key for that image only
+  (only image files, resolved), and its remote images are never fetched (no `https` in `img-src`, so no tracking pixel
+  learns a page was opened): they show as a link that opens in the browser. «Export HTML» (and the dwellers'
+  `export_page_html`) only writes `<name>.html` next to the `.md`, its local images inside.
 - **Commands**: launched with `execFile`/`spawn`, with separate arguments. The git the game runs on its own (each
   room's status, every 20 s) ignores `core.fsmonitor` from the repo's local config, and diffs run without `textconv`
   or an external diff.
