@@ -90,9 +90,9 @@ export abstract class ConnectorBase implements Adapter {
   protected good(detail?: string) { this.situation = { state: 'connected', detail }; this.error = undefined; }
   protected fail(detail: string) { this.situation = { state: 'error', detail }; this.error = detail; }
 
-  async poll() {
+  async poll(force = false) {
     if (!this.ready()) { this.situation = { state: 'not-configured', detail: this.missingConfig() }; return {}; }
-    if (Date.now() < this.waitUntil) return {};
+    if (!force && Date.now() < this.waitUntil) return {};
     try { const r = await this.pollReal(); this.last = Date.now(); return r; }
     catch (e) {
       if (e instanceof ErrorSource && e.retryIn) this.waitUntil = Date.now() + e.retryIn;

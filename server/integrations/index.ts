@@ -32,9 +32,9 @@ export class Integrations {
     for (const [id, state] of Object.entries(this.states())) send(ws, { t: 'integration', id, state });
   }
 
-  private async pollOne(a: Adapter) {
+  private async pollOne(a: Adapter, force = false) {
     try {
-      const r = await a.poll();
+      const r = await a.poll(force);
       if (r.complete || r.notifications?.length) this.receive(a.id, r.notifications ?? [], !!r.complete);
       if (r.read?.length) this.read(a.id, r.read);
       if (r.events) { this.events = [...this.events.filter(e => e.source !== a.id), ...r.events].sort((x, y) => x.start - y.start); this.broadcast({ t: 'events', list: this.events }); }
@@ -104,7 +104,7 @@ export class Integrations {
         this.store.change(e => { const r = e.integrations[a.id] ??= { mode }; r.options = { ...r.options, demoChosen: mode === 'demo' || undefined }; });
         return this.changeMode(a, mode);
       }
-      case 'refresh': if (!a) throw new Error(t('integrations.unknownSource')); await this.pollOne(a); return a.state();
+      case 'refresh': if (!a) throw new Error(t('integrations.unknownSource')); await this.pollOne(a, true); return a.state();
       case 'forget': if (!a?.action) throw new Error(t('integrations.unknownSource')); { await a.action('forget', d); return this.changeMode(a, 'off'); }
       default: if (a?.action) return a.action(name, d); throw new Error(t('integrations.unknownAction', { name: name }));
     }

@@ -87,7 +87,7 @@ class Google extends ConnectorBase {
   protected ready() { return this.ofGws || (this.ownClient && this.session); }
   protected missingConfig() { return this.ownClient ? WITHOUT_SESSION() : WITHOUT_CLIENT(); }
   protected onRestart() { this.access = null; this.email = null; this.lastCalendar = 0; this.metadata.clear(); }
-  async poll() { this.session = await hasSessionGoogle(); return super.poll(); }
+  async poll(force = false) { this.session = await hasSessionGoogle(); return super.poll(force); }
 
   // ------------------------------------------------ OAuth
   private async token(body: Record<string, string>) {

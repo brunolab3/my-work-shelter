@@ -12,7 +12,7 @@ import { roomPlace } from './copies';
 import { describeWhenShort, describeWhen } from '@shared/scheduled';
 import { scheduledSender, scheduledTarget } from './scheduledSender';
 import { openBrowser, openLink, openNotice, SPOTS } from './Browsers';
-import { SOURCES as IDS_SOURCES, ACTIVE_SOURCES, CALENDAR_SOURCES, INFO_SOURCE, active } from '@shared/sources';
+import { SOURCES as IDS_SOURCES, ACTIVE_SOURCES, CALENDAR_SOURCES, INFO_SOURCE, active, calendarProblems } from '@shared/sources';
 import { PLANNING_ROOM } from '@shared/layout';
 import { openGit } from './git/window';
 import { openPreflight } from './Preflight';
@@ -104,6 +104,7 @@ export function PanelPlanning() {
   const events: any[] = live.use(e => e.events);
   const scheduled = live.use(e => e.scheduled);
   const rooms: any[] = live.use(e => e.state?.rooms ?? []);
+  const problems = calendarProblems(live.use(e => e.integrations));   // what only the Overseer can fix: a login, a permission, an app to open
   const [day, setDay] = useState(0);
   const [i, setI] = useState(0);
   const dayStart = (k: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k); return d.getTime(); };
@@ -115,7 +116,7 @@ export function PanelPlanning() {
   const next = events.filter(ev => ev.end > now).sort((a, b) => a.start - b.start)[0];
   const [agenda, setAgenda] = useState(false);
   const [notice, setNotice] = useState('');
-  const refresh = async () => { setNotice(t('panels.readingCalendars')); await Promise.all(CALENDAR_SOURCES.map(f => client.action('integration.refresh', { source: f }).catch(() => {}))); setNotice(t('panels.upToDate')); SFX.shortSuccess(); };
+  const refresh = async () => { setNotice(t('panels.readingCalendars')); await Promise.all(CALENDAR_SOURCES.map(f => client.action('integration.refresh', { source: f }).catch(() => {}))); if (calendarProblems(live.get().integrations).length) { setNotice(t('panels.someCalendarsNotRead')); SFX.notAllowed(); } else { setNotice(t('panels.upToDate')); SFX.shortSuccess(); } };
   useKeys(e => {
     if (e.code === 'Escape') closePanel();
     else if (e.code === 'KeyA') { setAgenda(x => !x); SFX.toggle(); }
@@ -130,6 +131,10 @@ export function PanelPlanning() {
     <Device label={t('panels.agendaCalendar')} width={80}>
       <p>{next ? <>{t('panels.next')} <b>{next.title}</b> <span className="dim">· {next.start <= now ? t('windows.justNow') : fmtDayShort.format(next.start) + ' ' + fmtHour.format(next.start)} · {SOURCES[next.source]}</span></> : <span className="dim">{t('panels.noUpcomingEvents')}</span>}</p>
       {notice && <p className="dim">{notice}</p>}
+      {problems.length > 0 && <div className="calendar-problems">
+        {problems.map(x => <p key={x.source}>{t('panels.calendarNotRead', { source: tIs(INFO_SOURCE[x.source].name), detail: x.detail })}</p>)}
+        <p className="dim">{t('panels.calendarFixThenRefresh')}</p>
+      </div>}
       {agenda ? <ul className="agenda">{events.filter(ev => ev.end > now).sort((a, b) => a.start - b.start).slice(0, 14).map(ev => (
         <li key={ev.id} className={'f-' + ev.source + (ev.start <= now ? ' now' : '')} onDoubleClick={() => (ev.videollamada ? openOutside(ev.videollamada) : openNotice(ev))}>
           <span className="when">{ev.start <= now ? t('windows.now') : ev.start - now < 3600_000 ? t('panels.inNMin', { n: Math.round((ev.start - now) / 60000) }) : fmtDayShort.format(ev.start) + ' ' + fmtHour.format(ev.start)}</span>

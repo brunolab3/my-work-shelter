@@ -36,7 +36,7 @@ export interface Adapter {
   error?: string;
   notify?: (a: Notice) => void;
   state(): SourceState;
-  poll(): Promise<Polling>;
+  poll(force?: boolean): Promise<Polling>;   // force: an explicit refresh, which skips the wait after an error
   attempt(fields: Record<string, string>): Promise<{ ok: boolean; detail: string }>;
   configure(fields: Record<string, string>): Promise<{ ok: boolean; detail: string }>;
   restart(): void;
@@ -73,13 +73,13 @@ class SourceAdapter implements Adapter {
     if (this.real) { const e = this.real.state(); return { ...e, mode: 'real', last: e.last ?? this.last }; }
     return { mode: 'real', state: this.error ? 'error' : 'not-configured', detail: this.error, last: this.last };
   }
-  async poll() {
+  async poll(force = false) {
     // apagada: no lee nada (ni toca el conector real); lo que hubiera de ella se vacía
     if (this.mode === 'off') return { notifications: [], events: CALENDAR_SOURCES.includes(this.id) ? [] : undefined, complete: true };
     this.last = Date.now();
     if (this.mode === 'demo') { this.error = undefined; return { notifications: demoNotifications(this.id), events: CALENDAR_SOURCES.includes(this.id) ? demoEvents(this.id) : undefined }; }
     const r = await this.withReal(); if (!r) throw new Error(this.error || t('integrations.connectorUnavailable'));
-    return r.poll();
+    return r.poll(force);
   }
   async attempt(c: Record<string, string>) { const r = await this.withReal(); if (!r) return { ok: false, detail: this.error || t('integrations.connectorUnavailable') }; return r.attempt(c); }
   async configure(c: Record<string, string>) { const r = await this.withReal(); if (!r) return { ok: false, detail: this.error || t('integrations.connectorUnavailable') }; return r.configure(c); }

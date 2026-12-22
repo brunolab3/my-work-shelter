@@ -44,7 +44,7 @@ class Outlook extends ConnectorBase {
   protected ready() { return !!this.client && this.session; }
   protected missingConfig() { return this.client ? WITHOUT_SESSION() : WITHOUT_CLIENT(); }
   protected onRestart() { this.access = null; this.me = null; this.lastCalendar = 0; }
-  async poll() { this.session = await hasSessionMicrosoft(); return super.poll(); }
+  async poll(force = false) { this.session = await hasSessionMicrosoft(); return super.poll(force); }
 
   // ------------------------------------------------ OAuth
   private async token(body: Record<string, string>) {

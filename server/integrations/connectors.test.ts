@@ -17,6 +17,7 @@ import { create as createDiscord } from './discord.ts';
 import { create as createJira, JQL_MY_TASKS, epicOf, jiraTasks } from './jira.ts';
 import { create as createMail } from './mail.ts';
 import { create as createCalendar } from './calendar.ts';
+import { ErrorSource } from './common.ts';
 
 const fx = (n: string) => JSON.parse(readFileSync(path.join(import.meta.dirname, '../../test/fixtures', n), 'utf8'));
 function fakeStore(): Store {
@@ -464,5 +465,18 @@ describe('Calendario del Mac', () => {
     answer = { calendarios: [], eventos: [] };
     expect((await c.attempt({})).detail).toMatch(/Cuentas de internet/);
     expect(keychain.data.size).toBe(0);
+  });
+});
+
+describe('Explicit refresh', () => {
+  it('skips the wait an error set, so R reads again right after the Overseer fixes it', async () => {
+    let fail = true, reads = 0;
+    const c = createCalendar(fakeStore(), async () => { reads++; if (fail) throw new ErrorSource('Calendar is not allowed', 120_000); return { calendarios: ['Work'], eventos: [] }; });
+    await expect(c.poll()).rejects.toThrow(/not allowed/);
+    fail = false;
+    expect(await c.poll()).toEqual({});   // the regular poll waits
+    expect(reads).toBe(1);
+    expect((await c.poll(true)).events).toEqual([]);
+    expect(c.state().state).toBe('connected');
   });
 });
