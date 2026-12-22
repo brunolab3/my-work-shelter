@@ -56,6 +56,13 @@ It is designed as a local application for a single person on their Mac:
 - **Commands**: launched with `execFile`/`spawn`, with separate arguments. The git the game runs on its own (each
   room's status, every 20 s) ignores `core.fsmonitor` from the repo's local config, and diffs run without `textconv`
   or an external diff.
+- **Claude in Chrome** (`shared/chrome.ts`): a session drives your real Chrome only when you turn it on for that
+  conversation, never in the Command Bridge or the leisure rooms. Every Chrome tool goes through the permission dialog,
+  and Claude Code asks per site (the «always» there allows that site for that conversation only). A hook denies, in
+  every permission mode and over those per-site allowances, any Chrome call whose URL (a navigation, also inside a
+  batch, or a URL written in a script or typed text) isn't localhost or one of the room's «Staging hosts» (room panel,
+  `chromeGate` in `server/sessions.ts`): in auto and «skip permissions» modes the extension skips its own checks, so
+  that hook is what keeps production out.
 - **Sessions' permissions**: shown as literal text (the command or the diff, with invisible characters made visible)
   and you resolve them.
 - **Folder trust**: if a repo ships Claude Code project config (`.claude/` with settings, hooks, rules, commands or
@@ -97,6 +104,11 @@ What it **doesn't** cover, by design or because nobody has solved it:
 
 - **Sessions are Claude Code with your permissions** (a dweller is only their picture in the game): whatever you approve runs on your Mac. The "edit without asking"
   and "skip permissions" modes do exactly that.
+- **Claude in Chrome acts in your real browser, signed in as you**: a session with it on can read and do whatever your
+  sign-ins allow on the hosts it may open. The production hook looks at the URLs a call carries, not at where a page
+  then goes: a click on a link, a form or a redirect from a staging page can still land elsewhere (in default mode,
+  Claude Code asks before a cross-site navigation; in auto or «skip permissions», nothing does). Keep it off unless
+  you are watching, and list only real staging hosts.
 - **Outside folders**: the trust question only covers Claude Code configuration. A foreign folder can bring other
   things that run when touched, such as filters or hooks in its `.git/config`, or tasks your editor opens. Don't link
   as a room a folder you don't trust, and keep only repos you trust directly inside the repos root: each one becomes a

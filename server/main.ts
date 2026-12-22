@@ -64,6 +64,7 @@ import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand,
 import { tonesForRepeated } from '../shared/recruits.ts';
 import { startPlace } from './startPlace.ts';
 import { placeLabel, pRTask, remoteName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
+import { stagingHost, stagingHostsOf } from '../shared/chrome.ts';
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
@@ -291,6 +292,7 @@ const sessions = new Sessions({
   reviewDraftPending: cwd => prAiReviews.pendingDraft(cwd),
   mcpPlan: id => { const s = store.state.rooms.find(x => x.id === id && x.type === 'repo'); return s && plans.ofRoom(id).length ? mcpPlan(ctxPlan, { roomId: id, room: s.name }) : undefined; },
   preflight: { state: cwd => preflightToolset.state(cwd), respond: (cwd, item, state, note) => preflightToolset.respond(cwd, item, state, note) },
+  stagingHosts: roomId => stagingHostsOf(store.state.rooms.find(s => s.id === roomId)?.stagingHosts),
   trustedFolders: () => ((store.state.settings as any).trustedFolders ?? []) as string[],
   trust: filePath => { const a = store.state.settings as any; a.trustedFolders = [...new Set([...(a.trustedFolders ?? []).filter((r: string) => existsSync(r)), path.resolve(filePath)])]; store.save(); },
   clonedFolders: () => ((store.state.settings as any).clonedFolders ?? []) as string[],
@@ -1331,6 +1333,19 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       const raw = String(d.path ?? '').trim(), folder = raw ? path.resolve(raw.replace(/^~(?=\/|$)/, os.homedir())) : undefined;
       if (folder && !existsSync(folder)) throw new Error(t('server.plansFolderMissing', { path: folder }));
       store.change(x => { const s = x.rooms.find(y => y.id === sr.id); if (s) { if (folder) s.plansFolder = folder; else delete s.plansFolder; } });
+      broadcast({ t: 'state', state: store.state as any });
+      return true;
+    }
+    // the hosts Claude in Chrome may open in the room besides localhost (chromeGate in server/sessions.ts): a list typed
+    // with commas, spaces or lines; empty: localhost only
+    case 'room.stagingHosts': {
+      const sr = e.rooms.find(s => s.id === d.roomId);
+      if (!sr) throw new Error(t('server.thatRoomDoesNotExist'));
+      const typed = String(d.hosts ?? '').split(/[\s,]+/).filter(Boolean);
+      const bad = typed.filter(h => !stagingHost(h));
+      if (bad.length) throw new Error(t('server.stagingHostsBad', { hosts: bad.join(', ') }));
+      const hosts = stagingHostsOf(typed);
+      store.change(x => { const s = x.rooms.find(y => y.id === sr.id); if (s) { if (hosts.length) s.stagingHosts = hosts; else delete s.stagingHosts; } });
       broadcast({ t: 'state', state: store.state as any });
       return true;
     }

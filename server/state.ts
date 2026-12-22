@@ -151,6 +151,7 @@ export interface SavedRoom {
   area?: RepoArea;               // repos: frontend, backend o servicio crítico (su sector y su color)
   decor?: Decor;          // la escena que le ha diseñado su habitante («Adaptar la sala al repo»); sin él, su plantilla
   plansFolder?: string;   // where its tasks' plans and reports go, `<folder>/<KEY>/` (server/taskPages.ts); none: the worktree's tmp/
+  stagingHosts?: string[];  // hosts Claude in Chrome may open besides localhost (chromeGate, server/sessions.ts); `*.` for subdomains
   lastSession?: string;   // the Claude Code id of its last conversation (any place: main copy or task), never a visitor's
 }
 export interface SavedDweller { id: string; name: string; nickname: string; type: string; bio: string; roomId: string; tint?: string; tone?: number; voice: number; accessories?: string[]; look?: Look }

@@ -35,7 +35,7 @@ import { t } from '../shared/language.ts';
 import { CONVERSATION_MARK, processesOf, stopProcesses } from './sessionProcesses.ts';
 import { resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
 import { ANNEX, bridgeAnnex, annexGit, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
-import { chromeAllowed, chromeArgs, chromeOffline } from '../shared/chrome.ts';
+import { chromeAllowed, chromeArgs, chromeBlocked, chromeOffline } from '../shared/chrome.ts';
 
 class Queue<T> implements AsyncIterable<T> {
   private items: T[] = []; private waits: ((r: IteratorResult<T>) => void)[] = []; private end = false;
@@ -109,6 +109,8 @@ export interface RoomsResolver {
     state(cwd: string): Promise<string>;
     respond(cwd: string, item: string, state: 'ok' | 'n/a' | 'pending', note?: string): Promise<string>;
   };
+  // the hosts Claude in Chrome may open in a room besides localhost (SavedRoom.stagingHosts, chromeGate)
+  stagingHosts?(roomId: string): string[];
   // carpetas que el Supervisor ha marcado de confianza en el juego (ver confianza())
   trustedFolders?(): string[]; trust?(filePath: string): void; clonedFolders?(): string[];
   // the window Claude Code auto-compacts at (vault setting, shared/compact.ts); undefined: Claude Code's own
@@ -226,6 +228,15 @@ export function reviewerBash(cmd: string): Record<string, unknown> {
 export function mergeGate(cmd: string): Record<string, unknown> {
   if (!prMergeOf(cmd)) return {};
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.prMergeIsTheOverseers') } };
+}
+
+/** The PreToolUse hook on Claude in Chrome: a call aiming at a host that isn't localhost or one of the room's staging
+ *  hosts is denied, saying how to allow it (shared/chrome.ts) */
+export function chromeGate(tool: string, input: unknown, staging: readonly string[] = []): Record<string, unknown> {
+  const hosts = chromeBlocked(tool, input, staging);
+  if (!hosts.length) return {};
+  const list = hosts.map(h => h || t('server.chromeGate.noHost')).join(', ');
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.chromeGate.denied', { hosts: list }) } };
 }
 
 export class Sessions extends EventEmitter {
@@ -374,6 +385,9 @@ export class Sessions extends EventEmitter {
           { matcher: 'Bash', hooks: [async (h: any) => this.originalRepoGate(x, String(h?.tool_input?.command ?? ''))] },
           { matcher: 'EnterWorktree', hooks: [async () => this.noOwnWorktree()] },
           { matcher: 'Agent', hooks: [async (h: any) => h?.tool_input?.isolation === 'worktree' ? this.noOwnWorktree() : {}] },
+          // Claude in Chrome only opens localhost and the room's staging hosts: a hook, so it holds in auto and bypass (the
+          // extension then skips its own checks) and over the conversation's «allow this site» rules
+          { matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => chromeGate(String(h?.tool_name ?? ''), h?.tool_input, this.resolver.stagingHosts?.(x.r.roomId))] },
         ],
       },
       systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
