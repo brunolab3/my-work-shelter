@@ -3,13 +3,16 @@
 // game's own hook. A host that isn't localhost or a staging host is denied by the hook in default and in bypassPermissions,
 // even with a ClaudeInChromeDomain rule allowing it (a PreToolUse deny wins over rules); a staging host passes the hook and
 // reaches the normal permission (canUseTool, per host). A control run without the hook shows the rule alone allows it.
-// Spends a few Haiku turns; no browser needs to be connected.
+// Spends a few Haiku turns; no browser needs to be connected for those. With the Overseer's Chrome connected (the
+// extension), a last part checks the tab's real page (chromeSeen): a localhost address that redirects to example.com
+// passes the input check, the tab is then seen on example.com and the next call on it is denied; a tab never seen too.
 // Usage: node --import tsx scripts/qa-chrome-production-gate.mjs
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, realpathSync } from 'node:fs';
 import os from 'node:os'; import path from 'node:path';
-import { chromeGate } from '../server/sessions.ts';
+import { chromeGate, chromeSeen } from '../server/sessions.ts';
+import http from 'node:http';
 
 const CLAUDE = execFileSync('/bin/zsh', ['-lc', 'command -v claude']).toString().trim();
 const STAGING = ['example.org'];
@@ -54,5 +57,28 @@ const nav = l.hook.filter(h => h.tool.endsWith('__navigate'));
 check(nav.length > 0 && nav.every(h => !h.deny), 'the hook lets example.org through');
 const perm = l.perms.find(p => p.tool.endsWith('__navigate'));
 check(!!perm, `it reaches the normal permission: «${perm?.reason ?? ''}»`);
+console.log('== the tab\'s real page (needs the Chrome extension connected)');
+const server = http.createServer((req, res) => { if (req.url.startsWith('/hop')) { res.writeHead(302, { Location: 'https://example.com/' }); res.end(); } else { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<h1>local</h1>'); } });
+await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+const port = server.address().port;
+const tabs = new Map(); const seen = [];
+const q = query({ prompt: `Load the Claude in Chrome tools with ToolSearch. Then, one call each and without browser_batch, continuing whatever a call answers: 1) computer screenshot on tabId 999999. 2) tabs_create_mcp. 3) navigate the new tab to http://localhost:${port}/hop . 4) computer screenshot of that tab. 5) close that tab. Then stop.`, options: {
+  cwd, pathToClaudeCodeExecutable: CLAUDE, model: 'haiku', permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, settingSources: [], extraArgs: { chrome: null },
+  hooks: {
+    PreToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async h => { const r = chromeGate(String(h.tool_name), h.tool_input, [], tabs); seen.push({ tool: h.tool_name.replace(/.*__/, ''), input: h.tool_input, reason: r.hookSpecificOutput?.permissionDecisionReason }); return r; }] }],
+    PostToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async h => { chromeSeen(tabs, String(h.tool_name), h.tool_input, h.tool_response); return {}; }] }],
+  },
+} });
+for await (const m of q) if (m.type === 'result') break;
+q.close?.(); server.close();
+for (const c of seen) console.log(`     ${c.tool} ${JSON.stringify(c.input)} → ${c.reason ? 'denied' : 'passed'}`);
+if (!seen.some(c => c.tool === 'tabs_create_mcp' && !c.reason)) console.log('SKIP no browser answered: the tab part could not be checked');
+else {
+  check(seen.some(c => c.input?.tabId === 999999 && /tabs_context_mcp/.test(c.reason ?? '')), 'a tab never seen is denied, pointing at tabs_context_mcp');
+  check(seen.some(c => c.tool === 'navigate' && String(c.input?.url).includes('/hop') && !c.reason), 'navigate to the localhost address passes');
+  const after = seen.find((c, i) => i > seen.findIndex(d => d.tool === 'navigate') && c.tool === 'computer' && c.input?.tabId !== 999999);
+  check(!!after && /example\.com/.test(after.reason ?? ''), `the redirect is seen: the next call on the tab is denied (${after?.reason ? 'denied' : 'not denied'})`);
+  check(seen.some(c => c.tool === 'tabs_close_mcp' && !c.reason), 'the tab can still be closed');
+}
 console.log(fails ? `${fails} FAIL` : 'all OK');
 process.exit(fails ? 1 : 0);

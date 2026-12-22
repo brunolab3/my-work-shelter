@@ -35,15 +35,22 @@ export const chromeSwitch = (s: { roomId: string; state: string }): 'hidden' | '
   !chromeAllowed(s.roomId) || s.state === 'closed' ? 'hidden' : ['starting', 'working', 'waiting'].includes(s.state) ? 'busy' : 'ready';
 
 // ---------------------------------------------------------------- production gate
-// A Claude in Chrome call may only aim at localhost or one of the room's staging hosts (SavedRoom.stagingHosts):
-// anything else is denied by a PreToolUse hook (server/sessions.ts), in every permission mode. In auto and bypass the
-// extension gets skip_all_permission_checks, and a ClaudeInChromeDomain session rule allows a host without asking: a
-// hook's deny wins over both. Claude Code still asks per host for what passes (Pending)
+// A Claude in Chrome call may only act on, or aim at, localhost or one of the room's staging hosts
+// (SavedRoom.stagingHosts): anything else is denied by a PreToolUse hook (server/sessions.ts), in every permission mode.
+// In auto and bypass the extension gets skip_all_permission_checks, and a ClaudeInChromeDomain session rule allows a host
+// without asking: a hook's deny wins over both. Claude Code still asks per host for what passes (Pending).
+// Two checks: what a call's input aims at (a navigate's url, a URL written in a script or typed text), and the page the
+// tab it acts on is on. The extension reports every tab of the conversation's group with its URL at the end of nearly
+// every result (a «Tab Context» block; tabs_context_mcp also as JSON): a PostToolUse hook keeps the last one per tab
+// (chromeTabsSeen), and a call on a tab never seen, or last seen anywhere else, is denied (chromeTabBlocked). A navigation
+// still loading when a result was taken (a click on a link whose server hasn't answered yet) only shows in a later one
 
 const LOCAL = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?|.+\.localhost)$/;
 // keys that only filter what is read (read_network_requests), never where the browser goes
 const FILTERS = new Set(['urlPattern']);
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s'"`<>()\\]+/gi;
+// wildcards that would cover other people's sites: a two-level public suffix (`*.co.uk`) or a shared hosting domain
+const PUBLIC_SUFFIX = /^((co|com|net|org|gov|edu|ac|ne|or|go|gob|nic|mil)\.[a-z]{2}|github\.io|vercel\.app|netlify\.app|pages\.dev|web\.app|firebaseapp\.com|herokuapp\.com|appspot\.com|azurewebsites\.net|cloudfront\.net|amazonaws\.com|blogspot\.com)$/;
 
 /** A staging host as the Overseer typed it: its host name, lowercase, without scheme, port or path; `*.` kept */
 export function stagingHost(raw: string): string | undefined {
@@ -52,6 +59,7 @@ export function stagingHost(raw: string): string | undefined {
   const wild = s.startsWith('*.');
   try {
     const h = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(s) ? s : `https://${wild ? s.slice(2) : s}`).hostname;
+    if (wild && PUBLIC_SUFFIX.test(h)) return undefined;
     return h && /^[a-z0-9.-]+$/.test(h) && (h.includes('.') || h === 'localhost') ? (wild ? `*.${h}` : h) : undefined;
   } catch { return undefined; }
 }
@@ -88,4 +96,82 @@ export function chromeBlocked(tool: string, input: unknown, staging: readonly st
     catch { return ''; }
   });
   return [...new Set(hosts.filter(h => !h || !hostAllowed(h, staging)))];
+}
+
+// ---- the tab a call acts on
+
+// tools that don't act on a page: the tab list, opening, closing or sizing a tab, the browser picker, a GIF of what was
+// recorded. Any other (also one the extension adds later) needs a tabId whose page is allowed
+const NO_PAGE = new Set(['tabs_context_mcp', 'tabs_create_mcp', 'tabs_close_mcp', 'resize_window', 'list_connected_browsers', 'select_browser', 'switch_browser', 'shortcuts_list', 'gif_creator', 'update_plan']);
+
+/** Whether a page the extension reported is one Chrome may act on: http(s) on localhost or a staging host */
+export function pageAllowed(url: string | undefined, staging: readonly string[] = []): boolean {
+  if (!url) return false;
+  try { const u = new URL(url); return /^https?:$/.test(u.protocol) && hostAllowed(u.hostname, staging); } catch { return false; }
+}
+
+const shortName = (tool: string) => tool.replace(/^mcp__claude-in-chrome__/, '');
+const tabIdOf = (input: unknown) => { const id = (input as { tabId?: unknown } | undefined)?.tabId; return typeof id === 'number' ? id : undefined; };
+const isHistory = (input: unknown) => { const u = (input as { url?: unknown } | undefined)?.url; return typeof u === 'string' && ['back', 'forward'].includes(u.trim().toLowerCase()); };
+
+/** Why a Chrome call can't act on its tab: 'none' (no tabId), 'unknown' (never seen), 'blocked' (on another page),
+ *  'batch' (a browser_batch acting on a tab after navigating it); undefined when it may. `tabs` is the last URL seen per
+ *  tab (chromeTabsSeen). A navigate with a url doesn't need its tab (its url is checked; the page it leaves doesn't matter) */
+export function chromeTabBlocked(tool: string, input: unknown, tabs: ReadonlyMap<number, string>, staging: readonly string[] = []): { why: 'none' | 'unknown' | 'blocked' | 'batch'; tabId?: number; url?: string } | undefined {
+  if (!isChromeTool(tool)) return undefined;
+  const one = (name: string, inp: unknown, moved: Set<number>) => {
+    if (NO_PAGE.has(name)) return undefined;
+    const id = tabIdOf(inp);
+    if (name === 'navigate' && !isHistory(inp)) { if (id !== undefined) moved.add(id); return undefined; }
+    if (id === undefined) return { why: 'none' as const };
+    if (moved.has(id)) return { why: 'batch' as const, tabId: id };
+    const url = tabs.get(id);
+    if (url === undefined) return { why: 'unknown' as const, tabId: id };
+    return pageAllowed(url, staging) ? undefined : { why: 'blocked' as const, tabId: id, url };
+  };
+  const name = shortName(tool);
+  if (name !== 'browser_batch') return one(name, input, new Set());
+  // its calls run in order with no result in between: a tab it navigates can't be acted on later in the same batch
+  const actions = (input as { actions?: unknown } | undefined)?.actions;
+  if (!Array.isArray(actions)) return undefined;
+  const moved = new Set<number>();
+  for (const a of actions) {
+    const r = one(shortName(String((a as { name?: unknown })?.name ?? '')), (a as { input?: unknown })?.input, moved);
+    if (r) return r;
+  }
+  return undefined;
+}
+
+const JSON_STRING = '"(?:[^"\\\\]|\\\\.)*"';
+const TAB_LINE = new RegExp(`^  • tabId (\\d+): ${JSON_STRING} \\((${JSON_STRING})\\)$`);
+
+/** The URL of each tab a Chrome result reports. Only the extension's own parts are read, never a page's text: the
+ *  «Tab Context» block, a part of its own after the tool's output (a script's output or a page's text can't add one
+ *  after it), and the JSON list a tabs tool answers with. A tab a tabs_close_mcp closed is reported as '' */
+export function chromeTabsSeen(tool: string, input: unknown, response: unknown): Map<number, string> {
+  const seen = new Map<number, string>();
+  if (!isChromeTool(tool)) return seen;
+  const name = shortName(tool);
+  const parts = (Array.isArray(response) ? response : (response as { content?: unknown } | undefined)?.content);
+  if (!Array.isArray(parts)) return seen;
+  const texts = parts.map(p => (p && typeof p === 'object' && (p as { type?: unknown }).type === 'text' && typeof (p as { text?: unknown }).text === 'string' ? (p as { text: string }).text : undefined));
+  if (name === 'tabs_context_mcp' && texts[0] !== undefined) {
+    try {
+      const list = (JSON.parse(texts[0]) as { availableTabs?: unknown }).availableTabs;
+      if (Array.isArray(list)) for (const t of list) if (typeof t?.tabId === 'number' && typeof t?.url === 'string') seen.set(t.tabId, t.url);
+    } catch { /* not the list */ }
+  }
+  // the last part that isn't a reminder Claude Code appends, if it is the block and not the first part (the output)
+  let i = texts.length - 1;
+  while (i > 0 && texts[i]?.startsWith('<system-reminder>')) i--;
+  const block = texts[i];
+  if (i > 0 && block?.startsWith('\n\nTab Context:')) {
+    for (const line of block.split('\n')) {
+      const m = TAB_LINE.exec(line);
+      if (!m) continue;
+      try { const url = JSON.parse(m[2]); if (typeof url === 'string') seen.set(Number(m[1]), url); } catch { /* skipped */ }
+    }
+  }
+  if (name === 'tabs_close_mcp') { const id = tabIdOf(input); if (id !== undefined && !seen.has(id)) seen.set(id, ''); }
+  return seen;
 }

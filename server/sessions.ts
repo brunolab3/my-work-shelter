@@ -35,7 +35,7 @@ import { t } from '../shared/language.ts';
 import { CONVERSATION_MARK, processesOf, stopProcesses } from './sessionProcesses.ts';
 import { resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
 import { ANNEX, bridgeAnnex, annexGit, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
-import { chromeAllowed, chromeArgs, chromeBlocked, chromeOffline } from '../shared/chrome.ts';
+import { chromeAllowed, chromeArgs, chromeBlocked, chromeOffline, chromeTabBlocked, chromeTabsSeen } from '../shared/chrome.ts';
 
 class Queue<T> implements AsyncIterable<T> {
   private items: T[] = []; private waits: ((r: IteratorResult<T>) => void)[] = []; private end = false;
@@ -78,6 +78,9 @@ interface Session {
   textInTurn?: boolean; askHeld?: boolean;
   reviewGranted?: boolean;   // the Overseer allowed posting on PRs from this conversation (reviewGate)
   relaunching?: boolean;     // closed by the Chrome switch to launch again with resume (chrome()): not an error
+  // the last URL Claude in Chrome reported per tab (chromeSeen), what chromeGate checks a call's tab against; each launch
+  // starts it empty, as tabs may have moved while it was off
+  chromeTabs: Map<number, string>;
   phone?: boolean;           // Remote Control wanted on (phone()): turned on again at each relaunch, off when the process ends otherwise
   phoneAsking?: unknown;     // the query whose enableRemoteControl(true) hasn't answered yet (remoteControl())
   // an API error in this turn (a usage limit, overloaded...): the SDK may still end the turn as a success
@@ -247,12 +250,21 @@ export function mergeGate(cmd: string): Record<string, unknown> {
 }
 
 /** The PreToolUse hook on Claude in Chrome: a call aiming at a host that isn't localhost or one of the room's staging
- *  hosts is denied, saying how to allow it (shared/chrome.ts) */
-export function chromeGate(tool: string, input: unknown, staging: readonly string[] = []): Record<string, unknown> {
+ *  hosts, or acting on a tab not last seen on one (`tabs`, chromeTabsSeen), is denied, saying what to do (shared/chrome.ts) */
+export function chromeGate(tool: string, input: unknown, staging: readonly string[] = [], tabs: ReadonlyMap<number, string> = new Map()): Record<string, unknown> {
+  const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
   const hosts = chromeBlocked(tool, input, staging);
-  if (!hosts.length) return {};
-  const list = hosts.map(h => h || t('server.chromeGate.noHost')).join(', ');
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: t('server.chromeGate.denied', { hosts: list }) } };
+  if (hosts.length) return deny(t('server.chromeGate.denied', { hosts: hosts.map(h => h || t('server.chromeGate.noHost')).join(', ') }));
+  const tab = chromeTabBlocked(tool, input, tabs, staging);
+  if (!tab) return {};
+  if (tab.why !== 'blocked') return deny(t(`server.chromeGate.tab.${tab.why}`, { tab: String(tab.tabId ?? '') }));
+  let host = ''; try { host = new URL(tab.url ?? '').hostname; } catch { /* not a web page */ }
+  return deny(t('server.chromeGate.tab.blocked', { tab: String(tab.tabId), host: host || t('server.chromeGate.noHost') }));
+}
+
+/** The PostToolUse hook on Claude in Chrome: the URL each tab is on, from the result, into the conversation's list */
+export function chromeSeen(tabs: Map<number, string>, tool: string, input: unknown, response: unknown) {
+  for (const [id, url] of chromeTabsSeen(tool, input, response)) { if (url) tabs.set(id, url); else tabs.delete(id); }
 }
 
 export class Sessions extends EventEmitter {
@@ -353,7 +365,7 @@ export class Sessions extends EventEmitter {
       pendingCount: 0, helpers: [], tools: 0, turns: 0, model: o.model || undefined, effort: o.effort || undefined,
       permissionMode: o.permissions || 'auto', chrome: o.chrome || undefined, created: Date.now(), updated: Date.now(), claudeId: o.resume, handoffFrom: o.handoffFrom, handoffClaudeId: o.handoffClaudeId,
     };
-    const x: Session = { r, home: r.cwd, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: o, partialText: '', shipments: Promise.resolve() };
+    const x: Session = { r, home: r.cwd, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: o, chromeTabs: new Map(), partialText: '', shipments: Promise.resolve() };
     this.s.set(id, x);
     if (o.resume) {
       try { const all = await this.transcript(o.resume, r.cwd); x.entries = all.slice(-RESUMED_ENTRIES); x.olderOnDisk = all.length > RESUMED_ENTRIES; } catch {}
@@ -402,10 +414,12 @@ export class Sessions extends EventEmitter {
           { matcher: 'Bash', hooks: [async (h: any) => this.originalRepoGate(x, String(h?.tool_input?.command ?? ''))] },
           { matcher: 'EnterWorktree', hooks: [async () => this.noOwnWorktree()] },
           { matcher: 'Agent', hooks: [async (h: any) => h?.tool_input?.isolation === 'worktree' ? this.noOwnWorktree() : {}] },
-          // Claude in Chrome only opens localhost and the room's staging hosts: a hook, so it holds in auto and bypass (the
+          // Claude in Chrome only opens and acts on localhost and the room's staging hosts: a hook, so it holds in auto and bypass (the
           // extension then skips its own checks) and over the conversation's «allow this site» rules
-          { matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => chromeGate(String(h?.tool_name ?? ''), h?.tool_input, this.resolver.stagingHosts?.(x.r.roomId))] },
+          { matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => chromeGate(String(h?.tool_name ?? ''), h?.tool_input, this.resolver.stagingHosts?.(x.r.roomId), x.chromeTabs)] },
         ],
+        // where each Chrome tab is, as the extension reports it after each call: what the gate above checks a tab against
+        PostToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => { chromeSeen(x.chromeTabs, String(h?.tool_name ?? ''), h?.tool_input, h?.tool_response); return {}; }] }],
       },
       systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
       ...(x.r.roomId === 'git' ? { additionalDirectories: this.resolver.reposOfShelter?.() ?? [] } : {}),
@@ -475,7 +489,7 @@ export class Sessions extends EventEmitter {
   }
 
   private async launch(x: Session, resume?: string, queue = new Queue<SDKUserMessage>()) {
-    x.input = queue; x.alive = true; this.forgetBackground(x);
+    x.input = queue; x.alive = true; x.chromeTabs = new Map(); this.forgetBackground(x);
     // the game's self-gated servers as allow rules: in auto mode the classifier runs before canUseTool, and would judge them
     const options: Options = { ...this.optionsBase(x, resume), canUseTool: this.canUse(x), allowedTools: SELF_GATED.map(s => `mcp__${s}`) };
     // a compare page's reviewer reads and reports, nothing else: no game tools but its report, nothing asked, git's read
