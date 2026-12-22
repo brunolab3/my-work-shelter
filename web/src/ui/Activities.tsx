@@ -350,6 +350,7 @@ function Log() {
 function Transcript({ sessionId, goBack }: { sessionId: string; goBack: () => void }) {
   const [ents, setEntries] = useState<LogInput[] | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const base = live.use(e => e.sessions[sessionId]?.worktree ?? e.sessions[sessionId]?.cwd);   // its relative links resolve here
   useEffect(() => { client.ask<LogInput[]>({ t: 'log', sessionId }).then(setEntries).catch(() => setEntries([])); }, [sessionId]);
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [ents]);
   useKeys(e => {
@@ -361,16 +362,16 @@ function Transcript({ sessionId, goBack }: { sessionId: string; goBack: () => vo
   return (
     <Device label={t('panels.logbookFullTranscript')} width={72} height onClose={goBack}>
       <div ref={box} className="canvas log list-scrollable">
-        {ents === null ? <p className="dim">{t('panels.openingTheLogbook')}</p> : ents.map((x, k) => <InputC key={k} e={x} />)}
+        {ents === null ? <p className="dim">{t('panels.openingTheLogbook')}</p> : ents.map((x, k) => <InputC key={k} e={x} base={base} />)}
       </div>
       <Keys><kbd>↑↓</kbd> <kbd>{t('panels.pgupPgdn')}</kbd>{t('panels.scroll')} <kbd>{t('panels.homeEnd')}</kbd> <kbd>Esc</kbd>{t('menu.back')}</Keys>
     </Device>
   );
 }
-function InputC({ e }: { e: LogInput }) {
+function InputC({ e, base }: { e: LogInput; base?: string }) {
   const x: any = e;
   if (x.type === 'usuario') return <div className="ent user"><span className="who">{t('world.you')} › </span>{x.text}</div>;
-  if (x.type === 'asistente') return <div className="ent" dangerouslySetInnerHTML={{ __html: markdown(x.text ?? '') }} />;
+  if (x.type === 'asistente') return <div className="ent" dangerouslySetInnerHTML={{ __html: markdown(x.text ?? '', base) }} />;
   if (x.type === 'tool') return <div className={'ent tool' + (x.isError ? ' error' : '') + (x.helper ? ' of-helper' : '')}>⚙ <ToolText t={String(x.text ?? '')} /> {x.detail && <code><Visible t={String(x.detail).slice(0, 400)} /></code>}{x.output && <code><Visible t={String(x.output.first)} /></code>}</div>;
   return <div className={'ent ' + (x.type ?? 'system')}>{x.text}</div>;
 }

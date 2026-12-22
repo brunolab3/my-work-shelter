@@ -44,28 +44,38 @@ export function pagesInText(text: string): string[] {
   return out;
 }
 
-// Una página con ruta relativa («tmp/informe.md», `docs/plan.html`): Claude Code las escribe así a menudo, relativas a
-// la carpeta donde trabaja. Con esa carpeta, se convierten en enlaces a su ruta completa (en el texto, en código en línea
-// y como destino de un enlace), para poder abrirlas y que salgan en las páginas de la conversación. Nunca dentro de un
-// bloque de código, ni rutas con «..»; si el archivo no existe, la lista de páginas no la enseña.
-const REL = String.raw`(?:\.\/)?(?:[\w@][\w@.-]*\/)*[\w@][\w@.-]*\.(?:html?|md|markdown)`;
+// A relative path («tmp/report.md», `docs/plan.html`, ![](tmp/shots/a.png)): Claude Code often writes them relative to
+// the folder it works in. With that folder, they become links to their full path, so they open (a page, an image, a
+// text file) and thumbnail like an absolute one, and pages show up in the conversation's pages. Loose and in inline code,
+// only pages and images; as a link's target, any file (keeping its #anchor). Never inside a code block, nor a path that
+// climbs out of the folder with «..»; if the file doesn't exist, the server says so (server/open.ts).
+const REL = String.raw`(?:\.\/)?(?:[\w@][\w@.-]*\/)*[\w@][\w@.-]*\.(?:html?|md|markdown|png|jpe?g|gif|webp|avif|bmp|svg)`;
 const END = String.raw`(?![\w/-]|\.\w)`;
 const BARE = new RegExp(String.raw`(?<=^|[\s«"'*_])(${REL})${END}(?![^\[\]\n]*\]\()`, 'g');
-const TARGET = new RegExp(String.raw`\]\(\s*<?(${REL})>?\s*\)`, 'g');
+const TARGET = /\]\(\s*(?:<([^>\n]+)>|([^\s()<>]+))\s*\)/g;
 const CODE = new RegExp(String.raw`^\x60(${REL})\x60$`);
 // lo que ya es una ruta completa o una web (suelta o como destino de un enlace) no se toca: dentro, «_plan.md» de
 // «/…/ABC-1_plan.md» parecería una página relativa
 const ABSOLUTE = /(\]\(\s*<(?:\/|~\/|[a-z]+:)[^>\n]*>\s*\)|\]\(\s*(?:\/|~\/|[a-z]+:)[^)\n]*\)|(?<![\w.@-])(?:\/|~\/|[a-z]+:\/\/)[^\s)>\]]*)/gi;
 
-/** El texto con las páginas de ruta relativa enlazadas a su ruta en `base` (la carpeta de la conversación) */
+/** Whether a link's target is a path relative to the conversation's folder that stays inside it: no scheme, not
+ *  absolute, home or an anchor, and no «..» (also escaped as %2e%2e) */
+export function isRelativeInside(target: string): boolean {
+  const r = target.trim();
+  if (!r || /^(?:[a-z][a-z\d+.-]*:|[/~#?\\])/i.test(r)) return false;
+  let d = r; try { d = decodeURIComponent(r); } catch {}
+  return ![r, d].some(x => /(^|[/\\])\.\.([/\\#?]|$)/.test(x) || x.includes('\0'));
+}
+
+/** The text with its relative paths linked to their path in `base` (the conversation's folder) */
 export function relativeLinks(text: string, base?: string): string {
   if (!text || !base) return text ?? '';
-  const abs = (rel: string) => `${base.replace(/\/+$/, '')}/${rel.replace(/^\.\//, '')}`;
+  const abs = (rel: string) => `${base.replace(/\/+$/, '')}/${rel.trim().replace(/^(\.\/)+/, '')}`;
   // fuera de los bloques de código; dentro de cada trozo, el código en línea por un lado y el texto por otro
   return text.split(/(^```[\s\S]*?^```)/m).map((chunk, i) => i % 2 ? chunk : chunk.split(/(\x60[^\x60\n]+\x60)/).map((x, j, l) => {
     if (j % 2) { const m = CODE.exec(x); return m && !l[j - 1].endsWith('[') ? `[${x}](<${abs(m[1])}>)` : x; }
     const inside = (y: string) => { const r = [...y.matchAll(ABSOLUTE)].map(m => [m.index!, m.index! + m[0].length]); return (i: number) => r.some(([a, b]) => i >= a && i < b); };
-    const d1 = inside(x), y = x.replace(TARGET, (m, rel, i) => d1(i) ? m : `](<${abs(rel)}>)`);
+    const d1 = inside(x), y = x.replace(TARGET, (m, angled, plain, i) => d1(i) || !isRelativeInside(angled ?? plain) ? m : `](<${abs(angled ?? plain)}>)`);
     const d2 = inside(y);
     return y.replace(BARE, (m, rel, i) => d2(i) ? m : `[${rel}](<${abs(rel)}>)`);
   }).join('')).join('');

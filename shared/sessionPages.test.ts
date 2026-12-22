@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, questionInput, carryAnswers, isCompare, compareRows, COMPARE_DAYS } from './sessionPages.ts';
+import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, isRelativeInside, questionInput, carryAnswers, isCompare, compareRows, COMPARE_DAYS } from './sessionPages.ts';
 
 const CMP = '/Users/ana/Library/Application Support/work-shelter-public/comparaciones/repo-rama.html';
 
@@ -113,6 +113,22 @@ describe('páginas con ruta relativa', () => {
     ];
     for (const x of same) expect(relativeLinks(x, B)).toBe(x);
     expect(relativeLinks('tmp/a.md', undefined)).toBe('tmp/a.md');
+  });
+  it('links any relative file a link points to, and loose or quoted images, keeping its anchor', () => {
+    expect(relativeLinks('- [Report](tmp/reports/r.md)\n- [Screenshot](tmp/shots/a.png)\n- ![shot](./tmp/shots/b.png)', B))
+      .toBe(`- [Report](<${B}/tmp/reports/r.md>)\n- [Screenshot](<${B}/tmp/shots/a.png>)\n- ![shot](<${B}/tmp/shots/b.png>)`);
+    expect(relativeLinks('[log](tmp/logs/run.log) · [main](src/app/main.py#L12) · [plan](docs/plan.md#steps)', B))
+      .toBe(`[log](<${B}/tmp/logs/run.log>) · [main](<${B}/src/app/main.py#L12>) · [plan](<${B}/docs/plan.md#steps>)`);
+    expect(relativeLinks('Shot in tmp/shots/a.png and `tmp/shots/b.jpg`.', B))
+      .toBe(`Shot in [tmp/shots/a.png](<${B}/tmp/shots/a.png>) and [\`tmp/shots/b.jpg\`](<${B}/tmp/shots/b.jpg>).`);
+  });
+  it('never resolves a link that climbs out of the folder, an anchor, a web or an absolute path', () => {
+    const same = ['[up](../secret.png)', '[up](tmp/../../x.md)', '[up](tmp/%2e%2e/%2e%2e/x.md)', '[top](#steps)', '[web](https://example.com/a.png)',
+      '[mail](mailto:a@b.c)', '[abs](/Users/ana/a.png)', '[home](~/a.png)', '![](../../a.png)'];
+    for (const x of same) expect(relativeLinks(x, B)).toBe(x);
+    expect(isRelativeInside('tmp/a..b.md')).toBe(true);
+    expect(isRelativeInside('..')).toBe(false);
+    expect(isRelativeInside('a\\..\\b')).toBe(false);
   });
   it('salen en las páginas de la conversación con su ruta completa', () => {
     const l = sessionPages([{ type: 'asistente', text: 'Done: tmp/ltd-lock-skips-report.md and /Users/ana/r/plan.html', ts: 5 }], {}, B);

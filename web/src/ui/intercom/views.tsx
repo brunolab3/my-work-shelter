@@ -273,7 +273,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
       {resume && (
         <div className="transcript-preview">
           <p className="voice">{t('windows.resumingTitleWhen', { title: resume.title, when: ago(resume.modified) })}</p>
-          <div className="list-scrollable mini">{transcript === null ? <p className="dim">{t('windows.loading')}</p> : transcript.map(e => <Entry key={e.id} e={e} />)}</div>
+          <div className="list-scrollable mini">{transcript === null ? <p className="dim">{t('windows.loading')}</p> : transcript.map(e => <Entry key={e.id} e={e} base={resume.cwd} />)}</div>
         </div>
       )}
       <p className="voice">{resume ? t('windows.whatDoIDoWith') : t('windows.whatNeedsDoing')}</p>
