@@ -94,8 +94,8 @@ const GUIDES: Record<SourceId, { what: string; steps: React.ReactNode[] }> = {
   jira: {
     what: 'tus tareas asignadas y su estado, para el tablero de Planificación, cruzadas con tus pull requests de GitHub (solo lectura)',
     steps: [
-      <>{t('panels.in')} {link('https://id.atlassian.com/manage-profile/security/api-tokens', t('windows.atlassianSecurityTokens'))} → <b>{t('panels.createApiToken')}</b> {t('panels.theRegularOneNoScopes')}.</>,
-      <>{t('panels.pasteYourJiraSiteE')}. <code>empresa.atlassian.net</code>), {t('panels.yourAtlassianEmailAndThe')} <b>{t('windows.save')}</b>.</>,
+      <>{t('panels.in')} {link('https://id.atlassian.com/manage-profile/security/api-tokens', t('windows.atlassianSecurityTokens'))} ({t('panels.jiraSignInInBrowser')}) → <b>{t('panels.createApiToken')}</b> {t('panels.theRegularOneNoScopes')}.</>,
+      <>{t('panels.pasteYourJiraSiteE')}. <code>empresa.atlassian.net</code>), {t('panels.yourAtlassianEmailAndThe')} <b>{t('windows.save')}</b>. {t('panels.jiraNothingComesBack')}</>,
       <>{t('panels.pullRequestsComeFromGithub')} <code>gh</code> {t('panels.isEnoughAPrGoes')} (<code>ABC-123</code>) {t('panels.appearsInItsBranchOr')}.</>,
     ],
   },

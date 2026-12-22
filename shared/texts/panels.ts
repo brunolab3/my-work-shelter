@@ -410,6 +410,8 @@ export const PANELS: Record<string, LocalizedText> = {
   'panels.createApiToken': { es: 'Crear token de API', en: 'Create API token' },
   'panels.theRegularOneNoScopes': { es: '(el normal, sin ámbitos), con nombre «work-shelter», y cópialo', en: '(the regular one, no scopes), named “work-shelter”, and copy it' },
   'panels.pasteYourJiraSiteE': { es: 'Pega el sitio de tu Jira (p. ej', en: 'Paste your Jira site (e.g.' },
+  'panels.jiraSignInInBrowser': { es: 'se abre en el navegador y Atlassian te pide iniciar sesión; si tu empresa entra con Google, pasa por la página de Google', en: 'it opens in the browser and Atlassian asks you to sign in; if your company signs in with Google, it goes through Google’s page' },
+  'panels.jiraNothingComesBack': { es: 'Del navegador no vuelve nada solo: el juego usa el token que pegas aquí. Tras guardar, el campo del token se queda vacío a propósito (está en el llavero); «Estado: Conectado como …» arriba confirma que funciona.', en: 'Nothing comes back from the browser by itself: the game uses the token you paste here. After saving, the token field stays empty on purpose (it’s in the Keychain); “Status: Connected as …” above confirms it works.' },
   'panels.yourAtlassianEmailAndThe': { es: 'tu correo de Atlassian y el token, y', en: 'your Atlassian email and the token, and' },
   'panels.pullRequestsComeFromGithub': { es: 'Los pull requests salen de GitHub (conéctalo también, con', en: 'Pull requests come from GitHub (connect it too, with' },
   'panels.isEnoughAPrGoes': { es: 'basta). Un PR va con la tarea cuya clave', en: 'is enough). A PR goes with the task whose key' },
