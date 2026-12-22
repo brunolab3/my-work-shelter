@@ -31,22 +31,23 @@ export function ModelUsage({ s, usageOnly }: { s?: SessionSummary; usageOnly?: b
   </>;
 }
 
-// right under the dweller, by importance: pages to review, the ⚑ pending mark, the task's PRs and pre-flight, then the scheduled
+// right under the dweller, by importance: pages to review with the task's PRs right below, the ⚑ pending mark, the pre-flight, then the scheduled
 // ones; each hidden with nothing, and the whole section with none (CSS `:has`)
 /** openBoard: where the task's PRs board opens instead of the game's panel (the plain client's «PRs» tab) */
 export function IntercomActions({ h, s, view, flags, openBoard }: { h: DwellerSummary; s?: SessionSummary; view: View; flags: Set<string>; openBoard?: () => void }) {
   const copy = h.copy;
   // the conversation in view, open or closed: its summary, or the one being resumed
   const conversation: Flaggable | undefined = s ?? (view.type === 'new' && view.resume ? { claudeId: view.resume.claudeId } : undefined);
+  const prs = copy ? <WorktreePRs copy={copy} roomId={h.room} hid={h.place} openBoard={openBoard} /> : null;
+  const pages = s ? <PagesMenu key={s.id} s={s} prs={prs} /> : view.type === 'new' && view.resume ? <ResumePages key={view.resume.claudeId} roomId={h.room} claudeId={view.resume.claudeId} task={copy ? copyTask(copy) : undefined} prs={prs} />
+    : copy && copyTask(copy) && !copy.review ? <TaskPages key={copyTask(copy)} task={copyTask(copy)!} prs={prs} /> : null;
   return (
     <div className="console-actions" role="group" aria-label={t('windows.actions')}>
       <div className="console-actions-title" aria-hidden>{t('windows.actions')}</div>
-      {s ? <PagesMenu key={s.id} s={s} /> : view.type === 'new' && view.resume ? <ResumePages key={view.resume.claudeId} roomId={h.room} claudeId={view.resume.claudeId} task={copy ? copyTask(copy) : undefined} />
-        : copy && copyTask(copy) && !copy.review ? <TaskPages key={copyTask(copy)} task={copyTask(copy)!} /> : null}
+      {pages ?? prs}
       <FlagButton c={conversation} flags={flags} />
       <ReviewPR roomId={h.room} s={s} copy={copy} />
       {copy?.review?.page ? <ReviewerPage path={copy.review.page} /> : null}
-      {copy ? <WorktreePRs copy={copy} roomId={h.room} hid={h.place} openBoard={openBoard} /> : null}
       {copy ? <PreflightButton copy={copy} /> : null}
       {/* with `key`: each conversation with its own list (nothing from the previous tab while its own arrives) */}
       <ScheduledMenu key={'p' + (s?.id ?? (view.type === 'new' ? view.resume?.claudeId : '') ?? '')} h={h} s={s} resume={view.type === 'new' ? view.resume?.claudeId : undefined} />

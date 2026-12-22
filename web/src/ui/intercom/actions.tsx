@@ -1,6 +1,6 @@
 // The intercom's actions: the conversation's state, its pages, the ⚑ mark, the PR to review, the task's PRs and
 // pre-flight, and the scheduled messages.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SessionSummary, LogInput } from '@shared/protocol';
 import { flagOf, type Flaggable } from '@shared/flagged';
 import { t } from '@shared/language';
@@ -40,9 +40,9 @@ export function WorktreePRs({ copy, roomId, hid, openBoard }: { copy: { path: st
   const { path, branch } = copy;
   useEffect(() => { let stillAlive = true; myPRs().then(l => { if (stillAlive) setRead(l); }); return () => { stillAlive = false; }; }, [branch]);
   const folder: string = live.use(e => ((e.state?.rooms ?? []) as any[]).find(x => x.id === roomId)?.path ?? '');
-  // los de la tarea del worktree (todas sus ramas) en el repo de esta sala
+  // the worktree's task's PRs (all its branches) in this room's repo, newest first
   const all = useMemo(() => fromBoard.length ? fromBoard : read ?? [], [fromBoard, read]);
-  const prs = useMemo(() => branch ? worktreePRs(all, { path, branch }, folder) : [], [all, path, branch, folder]);
+  const prs = useMemo(() => branch ? worktreePRs(all, { path, branch }, folder).reverse() : [], [all, path, branch, folder]);
   // its board (the deployment board with only this task's PRs, in every repo); Esc there comes back to this intercom
   const task = worktreeTask({ path, branch }) ?? (prs[0] && pRTask(prs[0]));
   // the diff's size judged as on the deploy board: against its task's other PRs in every repo
@@ -128,7 +128,8 @@ function useLinkEntries(data: { sessionId: string } | { roomId: string; claudeId
   }, [key]);
   return l;
 }
-export function PagesMenu({ s }: { s: SessionSummary }) {
+/** prs: the task's PRs button, right under the pages and above the compares */
+export function PagesMenu({ s, prs }: { s: SessionSummary; prs?: ReactNode }) {
   const held = live.use(e => e.entries[s.id]);
   const fromLog = useLinkEntries({ sessionId: s.id }, s.id);
   // after a handoff, the old conversation's pages too, from its transcript while it exists, and its answers
@@ -143,6 +144,7 @@ export function PagesMenu({ s }: { s: SessionSummary }) {
   // in a task worktree, the task's folders too (server/taskPages.ts), read again after each turn
   return <>
     <PagesList sessionId={s.id} claudeId={s.claudeId} entries={entries} base={folderOf(s)} task={sessionTask(s)} turns={s.turns} />
+    {prs}
     <CompareList claudeIds={[s.claudeId, old]} sessionId={s.id} refresh={`${s.turns}|${s.pending?.id ?? ''}`} />
   </>;
 }
@@ -257,17 +259,21 @@ export function ScheduledMenu({ h, s, resume }: { h: DwellerSummary; s?: Session
 
 // Una conversación por retomar (cerrada o perdida en un reinicio): sus páginas salen igual, leídas de su transcripción;
 // abrirlas, validarlas o quitarlas no le escribe nada (al retomarla, lo hecho sigue contado)
-export function ResumePages({ roomId, claudeId, task }: { roomId: string; claudeId: string; task?: string }) {
+export function ResumePages({ roomId, claudeId, task, prs }: { roomId: string; claudeId: string; task?: string; prs?: ReactNode }) {
   const entries = useLinkEntries({ roomId, claudeId }, `${roomId}\n${claudeId}`);
   return <>
     <PagesList sessionId={claudeId} claudeId={claudeId} entries={entries} task={task} />
+    {prs}
     <CompareList claudeIds={[claudeId]} />
   </>;
 }
 // a task's hologram with no conversation open: its folders' pages, with the answers its conversations share
 const noEntries: LogInput[] = [];
-export function TaskPages({ task }: { task: string }) {
-  return <PagesList sessionId={taskAnswersKey(task)} entries={noEntries} task={task} />;
+export function TaskPages({ task, prs }: { task: string; prs?: ReactNode }) {
+  return <>
+    <PagesList sessionId={taskAnswersKey(task)} entries={noEntries} task={task} />
+    {prs}
+  </>;
 }
 
 // The action lists (pages, scheduled, PRs) open at their own button: right below it whenever there's room for a few rows

@@ -73,6 +73,11 @@ try {
   await pg.evaluate(() => window.__browsers.browsers.set(e => ({ list: e.list.filter(b => !/full-qa/.test(b.title ?? b.url ?? '')) })));
   const buttons = await pg.$$eval('.console-actions .console-x', l => l.map(x => x.textContent).filter(x => !x.startsWith('⚑')));
   check(/📄/.test(buttons[0]) && /⑂/.test(buttons[1]) && /✈/.test(buttons[2]) && /⏰/.test(buttons[3]) && buttons.length === 4, 'pages, PRs, pre-flight and scheduled, in that order: ' + buttons.join(' | '));
+  check(await pg.$eval('.pages-main', e => e.nextElementSibling?.classList.contains('prs-copia')), 'the PRs button right under the pages');
+  await pg.click('.prs-copia > .console-x'); await sleep(300);
+  const order = await pg.$$eval('.prs-copia .pages-list .page-name', l => l.slice(1).map(x => x.textContent.match(/#(\d+)/)[1]).join(','));
+  check(order === '8,7,6', 'the PRs list newest first: ' + order);
+  await pg.click('.prs-copia > .console-x'); await sleep(200);
   await pg.click('.pages-main > .console-x'); await sleep(600);
   const names = await pg.$$eval('.pages-list .page-name', l => l.map(x => x.textContent));
   check(names.includes('unlinked-plan.md') && !names.some(n => /compare|gate/.test(n)) && names.length === 7, 'task pages: the unlinked plan listed, no compare nor log: ' + names.join(', '));
