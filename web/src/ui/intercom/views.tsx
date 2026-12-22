@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LogInput, HistoryElement, Visitor } from '@shared/protocol';
 import { MODELS, EFFORTS, PERMISSION_MODES } from '@shared/protocol';
+import { chromeAllowed } from '@shared/chrome';
 import { t, tIs, trBio } from '@shared/language';
 import { juego, type DwellerSummary } from '../gameState';
 import { live, client, addNotice, loadHistory } from '../../net/client';
@@ -198,10 +199,13 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   // en su carpeta
   const ofProject = live.use(e => (e.state?.rooms ?? []).find((s: any) => s.id === h.room)?.type === 'repo');
   const [worktree, setWorktree] = useState(false);
+  // Claude in Chrome: off unless chosen here, for this conversation; never in the Bridge or leisure (shared/chrome.ts)
+  const withChrome = chromeAllowed(h.room);
+  const [chrome, setChrome] = useState(false);
   const workInGame = juego.use(e => e.workIn);
   // una copia trabaja siempre dentro de su worktree, como su autor
   const workIn = h.copy ? { cwd: h.copy.path, branch: h.copy.branch } : workInGame;
-  const [row, setRow] = useState(0); // 0 texto, 1 modelo, 2 esfuerzo, 3 permisos, 4 worktree
+  const [row, setRow] = useState(0); // 0 text, 1 model, 2 effort, 3 permissions, 4 worktree, 5 Chrome
   const [transcript, setTranscript] = useState<LogInput[] | null>(null);
   const [error, setError] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
@@ -224,7 +228,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
     const hid = h.place, pid = p.id;
     setTab(hid, pid, { sessionWait: true });
     const inside = h.copy ? workIn : juego.get().workIn;
-    client.ask<string>({ t: 'start', roomId: h.room, prompt: txt.trim(), attachments: paths, options: { model, effort, permissions, worktree: inside || !ofProject ? false : worktree, resume: resume?.claudeId, cwd: resume?.cwd ?? inside?.cwd } })
+    client.ask<string>({ t: 'start', roomId: h.room, prompt: txt.trim(), attachments: paths, options: { model, effort, permissions, worktree: inside || !ofProject ? false : worktree, resume: resume?.claudeId, cwd: resume?.cwd ?? inside?.cwd, chrome: withChrome && chrome } })
       .then(sessionId => {
         update(hid, v => ({ known: [...v.known, sessionId], tabs: v.tabs.filter(x => x.id === pid || !(x.view.type === 'session' && x.view.sessionId === sessionId)).map(x => (x.id === pid ? { ...x, sessionWait: false, draft: undefined, attachments: undefined, view: { type: 'session', sessionId } } : x)) }));
         sync();
@@ -248,17 +252,19 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   useEffect(() => keyboard.listen(e => {
     if (e.code === 'Escape') { behind(); return true; }
     if (row > 0) {
-      if (e.code === 'ArrowDown' || e.code === 'Tab') { setRow(f => Math.min(ofProject && !workIn ? 4 : 3, f + 1)); return true; }
-      if (e.code === 'ArrowUp') { setRow(f => { const n = Math.max(0, f - 1); if (n === 0) setTimeout(() => area.current?.focus()); return n; }); return true; }
+      const shown = [0, 1, 2, 3, ...(ofProject && !workIn ? [4] : []), ...(withChrome ? [5] : [])];
+      if (e.code === 'ArrowDown' || e.code === 'Tab') { setRow(f => shown[Math.min(shown.length - 1, shown.indexOf(f) + 1)]); return true; }
+      if (e.code === 'ArrowUp') { setRow(f => { const n = shown[Math.max(0, shown.indexOf(f) - 1)]; if (n === 0) setTimeout(() => area.current?.focus()); return n; }); return true; }
       if (row <= 3 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
         const fr = rows[row - 1]; const k = fr.values.findIndex(v => v.value === fr.current); const n = (k + (e.code === 'ArrowRight' ? 1 : -1) + fr.values.length) % fr.values.length; fr.set(fr.values[n].value); SFX.tick(); return true;
       }
       if (row === 4 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space')) { setWorktree(w => !w); SFX.toggle(); return true; }
+      if (row === 5 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space')) { setChrome(w => !w); SFX.toggle(); return true; }
       if (e.code === 'Enter') { send(); return true; }
       return true;
     }
     return true;
-  }), [row, text, model, effort, permissions, worktree, !!workIn, ofProject, p.attachments]);
+  }), [row, text, model, effort, permissions, worktree, chrome, withChrome, !!workIn, ofProject, p.attachments]);
   const dictation = useDictation({ area, text, setText, onSend: send });
   const [onTop, drop] = useDrop(f => attach(h.place, p.id, f));
   const paste = usePaste(area, setText, (f, x) => attach(h.place, p.id, f, x));
@@ -307,6 +313,11 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
           <span className="lbl">Worktree</span>
           <button className={'chip' + (!worktree ? ' on' : '')} onClick={() => setWorktree(false)}>{t('windows.inTheMainCopy')}</button>
           <button className={'chip' + (worktree ? ' on' : '')} onClick={() => setWorktree(true)}>{t('windows.inASeparateWorktree')}</button>
+        </div>}
+        {withChrome && <div className={'row-chips' + (row === 5 ? ' active' : '')} onClick={() => setRow(5)} title={t('windows.chrome.newHint')}>
+          <span className="lbl">{t('windows.chrome.row')}</span>
+          <button className={'chip' + (!chrome ? ' on' : '')} onClick={() => setChrome(false)}>{t('windows.chrome.no')}</button>
+          <button className={'chip' + (chrome ? ' on' : '')} data-testid="new-chrome" onClick={() => setChrome(true)}>{t('windows.chrome.yes')}</button>
         </div>}
         {error && <p className="notice-console">{error}</p>}
         <ComposerHelp send={t('windows.start')} shortcuts={t('windows.shortcutsNewHint', { cmd: CMD })} sendLater={sendLater} armed={esc.armed && t('windows.againGoBackAndDelete')} />

@@ -1799,6 +1799,10 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'inUse': inUse.set(ws, new Set(Array.isArray(m.sessions) ? m.sessions.map(String) : [])); break;
     case 'sideQuestion': await sessions.lateral(m.sessionId, m.question); break;
     case 'permissionMode': await sessions.mode(m.sessionId, m.mode); break;
+    case 'chrome':
+      try { await sessions.chrome(m.sessionId, !!m.on); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
+      catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }
+      break;
     case 'history': {
       const room = e.rooms.find(s => s.id === m.roomId);
       // el de una copia holográfica, el de su worktree (si es de esa sala)

@@ -22,6 +22,8 @@ import { type TabCom } from '../intercomSync';
 import { setTab, changeAttachments, attach, removeAttachment } from './state';
 import { answerWithFiles } from '@shared/pastedText';
 import { useEscDouble, useDrop, laterDone, ModePicker, ComposerHelp } from './composer';
+import { ChromeSwitch, ChromeNotice } from './chrome';
+import { isChromeTool } from '@shared/chrome';
 
 // ---------------------------------------------------------------- conversación viva
 // la carpeta de una conversación (su worktree, si trabaja en uno): ahí apuntan las rutas relativas de sus respuestas
@@ -201,6 +203,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
         {s.pending && <Pending s={s} p={s.pending} tab={p} hid={h.place} exit={exit} />}
         {s.state === 'error' && s.error && <div className="ent error">⚠ {s.error}</div>}
         {s.limit && !workingLive && <div className="ent system">⏳ {limitLine(s.limit)}</div>}
+        <ChromeNotice s={s} />
         {s.handoff === 'offered' && !workingLive && <div className="ent system notice-handover">
           <p>{t('windows.handoff.notice', { used: tokensShort(s.context?.used ?? 0) })}</p>
           <div className="buttons-handover"><button onClick={compact}>{t('windows.compact')}</button><button title={t('windows.handoff.newHint')} onClick={handoff}>{t('windows.handoff.new')}</button></div>
@@ -219,6 +222,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
         {helpers > 0 && <span className="dim"> · {helpers > 1 ? t('windows.nHelpers', { n: helpers }) : t('windows.nHelper', { n: helpers })}</span>}
         {s.lateral && !s.lateral.answer && <span className="dim"> · {t('windows.sideQuestion')}</span>}
         <Usage s={s} compact={compact} />
+        <ChromeSwitch s={s} />
         <ModePicker s={s} open={modeOpen} setOpen={setModeOpen} />
       </div>}
       {!s.pending && (
@@ -290,7 +294,7 @@ function Pending({ s, p, tab, hid, exit }: { s: SessionSummary; p: PendingReques
   const question = p.type === 'question' ? p.questions?.[qi] : undefined;
   if (p.type === 'permission') items = [
     { text: t('windows.yes'), f: () => respond('si') },
-    ...(p.canAlways ? [{ text: t('windows.yesAndDonTAsk'), f: () => respond('always') }] : []),
+    ...(p.canAlways ? [{ text: t(isChromeTool(p.tool) ? 'windows.chrome.allowSite' : 'windows.yesAndDonTAsk'), f: () => respond('always') }] : []),
     { text: t('windows.noAndILlTell'), danger: true, f: () => setReason('') },
   ];
   else if (p.type === 'trust') items = [

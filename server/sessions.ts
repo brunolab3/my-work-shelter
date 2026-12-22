@@ -35,6 +35,7 @@ import { t } from '../shared/language.ts';
 import { CONVERSATION_MARK, processesOf, stopProcesses } from './sessionProcesses.ts';
 import { resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
 import { ANNEX, bridgeAnnex, annexGit, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
+import { chromeAllowed, chromeArgs, chromeOffline } from '../shared/chrome.ts';
 
 class Queue<T> implements AsyncIterable<T> {
   private items: T[] = []; private waits: ((r: IteratorResult<T>) => void)[] = []; private end = false;
@@ -74,6 +75,7 @@ interface Session {
   // whether the main agent has written text to the user this turn, and whether a question without it was already held back
   textInTurn?: boolean; askHeld?: boolean;
   reviewGranted?: boolean;   // the Overseer allowed posting on PRs from this conversation (reviewGate)
+  relaunching?: boolean;     // closed by the Chrome switch to launch again with resume (chrome()): not an error
   // an API error in this turn (a usage limit, overloaded...): the SDK may still end the turn as a success
   apiErrorInTurn?: { error: string; text: string };
   shipments: Promise<void>;   // los mensajes con imágenes tardan un poco en prepararse: salen en orden
@@ -243,7 +245,7 @@ export class Sessions extends EventEmitter {
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
     x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();
-    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
+    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.chrome, x.r.chromeOffline, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
     const key = signature();
     const u = this.lastEmission.get(x.r.id);
     if (u && u.key === key) return;
@@ -317,11 +319,12 @@ export class Sessions extends EventEmitter {
     if (key) throw new Error(t('server.yourClaudeCodeSettingsForce', { key: key }));
     if (o.resume && [...this.s.values()].some(x => x.alive && x.r.claudeId === o.resume)) throw new Error(t('server.thatConversationIsAlreadyRunning'));
     if (!existsSync(o.cwd || cwd)) throw new Error(t('server.theFolderDoesNotExist', { cwd: o.cwd || cwd }));
+    if (o.chrome && !chromeAllowed(roomId)) o = { ...o, chrome: undefined };
     const id = randomUUID();
     const r: SessionSummary = {
       id, roomId, cwd: o.cwd || cwd, state: 'starting', unread: false, title: prompt.slice(0, 80) || (attachments[0] ? t('server.lookAt', { name: attachments[0].name }) : t('server.newJob')),
       pendingCount: 0, helpers: [], tools: 0, turns: 0, model: o.model || undefined, effort: o.effort || undefined,
-      permissionMode: o.permissions || 'auto', created: Date.now(), updated: Date.now(), claudeId: o.resume, handoffFrom: o.handoffFrom, handoffClaudeId: o.handoffClaudeId,
+      permissionMode: o.permissions || 'auto', chrome: o.chrome || undefined, created: Date.now(), updated: Date.now(), claudeId: o.resume, handoffFrom: o.handoffFrom, handoffClaudeId: o.handoffClaudeId,
     };
     const x: Session = { r, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: o, partialText: '', shipments: Promise.resolve() };
     this.s.set(id, x);
@@ -350,7 +353,7 @@ export class Sessions extends EventEmitter {
       permissionMode: (x.r.permissionMode || 'auto') as Options['permissionMode'],
       allowDangerouslySkipPermissions: x.r.permissionMode === 'bypassPermissions' ? true : undefined,
       resume: resume,
-      extraArgs: o.worktree && !resume ? { worktree: typeof o.worktree === 'string' ? o.worktree : worktreeName(x.r.title) } : {},
+      extraArgs: { ...(o.worktree && !resume ? { worktree: typeof o.worktree === 'string' ? o.worktree : worktreeName(x.r.title) } : {}), ...chromeArgs(!!o.chrome && !o.reviewer) },
       // a dweller can move into an existing worktree mid-conversation (cd to one; creating one is denied below): the
       // conversation then belongs to that worktree (its relative paths, hologram, compare_changes and task messages) and is
       // resumed there; otherwise relaunching it (after an interrupt or a game restart) would return it to the main copy
@@ -595,7 +598,7 @@ export class Sessions extends EventEmitter {
   private async consume(x: Session, q: Query) {
     try { for await (const m of q) this.handle(x, m); }
     catch (err) {
-      if (!x.closing) {
+      if (!x.closing && !x.relaunching) {
         const queue = x.stderr.trim().split('\n').slice(-6).join('\n');
         x.r.error = (err as Error).message;
         this.add(x, this.input('error', `${(err as Error).message}${queue ? `\n\n\`\`\`\n${queue}\n\`\`\`` : ''}`));
@@ -767,6 +770,7 @@ export class Sessions extends EventEmitter {
         r.claudeId = m.session_id; r.cwd = m.cwd; r.model = m.model; r.permissionMode = m.permissionMode;
         r.worktree = worktreeRoot(m.cwd) ?? r.worktree;
         if (r.state === 'starting') r.state = 'working';
+        if (x.options.chrome) this.checkChrome(x);
         this.measureContext(x);   // al retomar una conversación ya llega con contexto
         x.q?.supportedCommands().then(cs => { x.commands = cs.map(c => ({ name: c.name, description: c.description, hint: c.argumentHint || undefined })); this.emit('commands', r.id, x.commands); }).catch(() => {});
         break;
@@ -960,6 +964,42 @@ export class Sessions extends EventEmitter {
 
   async mode(id: string, mode: string) { const x = this.must(id); try { await x.q?.setPermissionMode(mode as any); x.r.permissionMode = mode; this.play(x); } catch {} }
 
+  // The Claude in Chrome switch (shared/chrome.ts): Claude Code takes --chrome only at launch, so a live conversation is
+  // closed and launched again with resume, between turns (a turn running or a question waiting is not cut)
+  async chrome(id: string, on: boolean) {
+    const x = this.must(id);
+    if (!chromeAllowed(x.r.roomId) || x.options.reviewer) throw new Error(t('server.chrome.notHere'));
+    if (!!x.options.chrome === on) return;
+    if (x.r.state === 'closed') throw new Error(t('server.thatConversationIsClosedResume'));
+    if (x.trustWaiting || (x.alive && ['starting', 'working', 'waiting'].includes(x.r.state))) throw new Error(t('server.chrome.busy'));
+    x.options = { ...x.options, chrome: on || undefined };
+    x.r.chrome = on || undefined; x.r.chromeOffline = undefined;
+    if (x.alive) {
+      x.relaunching = true; x.input?.close(); try { x.q?.close(); } catch {}
+      const gone = await wait(() => !x.alive, 8000);
+      x.relaunching = false;
+      if (!gone) throw new Error(t('server.isNotFinishingClosingIn', { title: x.r.title }));
+      await this.launch(x, x.r.claudeId);
+      // init comes with the next message; until then, ask once it had time to connect
+      if (on) setTimeout(() => this.checkChrome(x), CHROME_CHECK_MS).unref();
+    }
+    this.add(x, this.input('system', t(on ? 'server.chrome.on' : 'server.chrome.off')));
+    this.play(x);
+  }
+
+  // whether a browser answers, from the SDK's internal getChromeDialog() and getChromeBrowsers() (not in its types;
+  // guarded): if none does, the conversation shows a notice with the install or reconnect page
+  private async checkChrome(x: Session) {
+    const q = x.q as any;
+    if (!x.options.chrome || typeof q?.getChromeDialog !== 'function') return;
+    const ask = (f: string) => typeof q[f] === 'function' ? Promise.race([q[f](), new Promise(ok => setTimeout(ok, CHROME_CHECK_MS).unref())]).catch(() => undefined) : Promise.resolve(undefined);
+    const [dialog, browsers] = await Promise.all([ask('getChromeDialog'), ask('getChromeBrowsers')]);
+    if (x.q !== q || !x.options.chrome) return;
+    const off = chromeOffline(dialog, browsers);
+    if (JSON.stringify(off) === JSON.stringify(x.r.chromeOffline)) return;
+    x.r.chromeOffline = off; this.play(x);
+  }
+
   // Pregunta lateral: no interrumpe ni entra en el historial. Usa el control interno side_question y, si no existe,
   // una bifurcación efímera sin herramientas.
   async lateral(id: string, question: string) {
@@ -972,7 +1012,7 @@ export class Sessions extends EventEmitter {
     } catch {}
     if (!answer && x.r.claudeId) {
       try {
-        const q = query({ prompt: question, options: { ...this.optionsBase(x, x.r.claudeId), permissionMode: 'plan', allowDangerouslySkipPermissions: undefined, tools: [], disallowedTools: ['mcp__*'], forkSession: true, persistSession: false, maxTurns: 1, includePartialMessages: false, canUseTool: async () => ({ behavior: 'deny', message: t('server.sideQuestionNoTools') }) } as Options });
+        const q = query({ prompt: question, options: { ...this.optionsBase(x, x.r.claudeId), permissionMode: 'plan', allowDangerouslySkipPermissions: undefined, extraArgs: chromeArgs(false), tools: [], disallowedTools: ['mcp__*'], forkSession: true, persistSession: false, maxTurns: 1, includePartialMessages: false, canUseTool: async () => ({ behavior: 'deny', message: t('server.sideQuestionNoTools') }) } as Options });
         for await (const m of q) if (m.type === 'result' && (m as any).subtype === 'success') answer = (m as any).result;
       } catch (e) { answer = t('server.couldNotAnswerSideQuestion', { error: (e as Error).message }); }
     }
@@ -1062,6 +1102,8 @@ export function transcriptFile(claudeId: string, dir: string): string | undefine
 // the SDK's lookup of a conversation in `dir`, or in every project folder when it lived elsewhere (a removed worktree's,
 // resumed from the room's folder)
 const lookIn = (claudeId: string, dir: string) => existsSync(path.join(projectFolder(dir), claudeId + '.jsonl')) ? { dir } : {};
+
+const CHROME_CHECK_MS = 5000;
 
 async function wait(f: () => boolean, ms: number) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (f()) return true;

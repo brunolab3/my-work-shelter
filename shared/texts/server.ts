@@ -142,6 +142,11 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.yourClaudeCodeSettingsForce': { es: 'Tus ajustes de Claude Code imponen una clave de API ({key}). work-shelter solo trabaja con tu sesión de Claude Code: quítala para que los habitantes puedan trabajar.', en: 'Your Claude Code settings force an API key ({key}). work-shelter only works with your Claude Code session: remove it so the dwellers can work.' },
   'server.thatConversationIsAlreadyRunning': { es: 'Esa conversación ya está en curso en el refugio.', en: 'That conversation is already running in the shelter.' },
   'server.theFolderDoesNotExist': { es: 'La carpeta no existe: {cwd}', en: 'The folder does not exist: {cwd}' },
+  // the Claude in Chrome switch (sessions.chrome, shared/chrome.ts)
+  'server.chrome.on': { es: '— Claude in Chrome activado —', en: '— Claude in Chrome on —' },
+  'server.chrome.off': { es: '— Claude in Chrome desactivado —', en: '— Claude in Chrome off —' },
+  'server.chrome.busy': { es: 'Espera a que acabe el turno (o páralo) para cambiar Claude in Chrome', en: 'Wait for the turn to end (or stop it) to switch Claude in Chrome' },
+  'server.chrome.notHere': { es: 'Claude in Chrome no se usa en esta sala', en: 'Claude in Chrome is not used in this room' },
   'server.conversationResumed': { es: '— Conversación retomada —', en: '— Conversation resumed —' },
   'server.itCanRunCommandsWithout': { es: 'Puede ejecutar órdenes sin preguntar (hooks), arrancar servidores MCP, darse permisos y dar instrucciones al habitante. Cárgala solo si el repo es tuyo o te fías de quien lo hizo; si no, se trabaja sin ella, con tus ajustes.', en: 'It can run commands without asking (hooks), start MCP servers, grant itself permissions and give instructions to the dweller. Load it only if the repo is yours or you trust whoever made it; otherwise work goes on without it, with your settings.' },
   'server.thatConversationIsClosedResume': { es: 'Esa conversación está cerrada. Retómala desde su sala («Retomar un trabajo anterior»).', en: 'That conversation is closed. Resume it from its room (“Resume a previous job”).' },

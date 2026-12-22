@@ -84,6 +84,8 @@ export interface SessionSummary {
   model?: string;
   effort?: string;
   permissionMode?: string;
+  chrome?: boolean;              // Claude in Chrome on (shared/chrome.ts): the switch's state
+  chromeOffline?: ChromeOffline; // on, but the extension didn't answer: the notice and its install or reconnect page
   worktree?: string;
   error?: string;
   limit?: { resetsAt: number; resumeAt?: number };   // stopped by the usage limit: resumes on its own (server/limitResume.ts)
@@ -145,6 +147,8 @@ export interface Visitor { claudeId: string; roomId: string; cwd: string; title:
 
 // ---------------------------------------------------------------- mensajes
 export interface WorkOptions { model?: string; effort?: string; permissions?: string; worktree?: boolean | string; resume?: string; cwd?: string; handoffFrom?: string; handoffClaudeId?: string;
+  /** Claude in Chrome on (shared/chrome.ts); dropped where chromeAllowed says no */
+  chrome?: boolean;
   /** a compare page's reviewer (server/compareReview.ts): read-only, its report tool only. Set by the server, never by a client */
   reviewer?: string }
 
@@ -165,6 +169,7 @@ export type ClientMessage =
   | { t: 'inUse'; sessions: string[] }   // las que el Supervisor está viendo o tienen algo suyo escrito: no se cierran solas
   | { t: 'sideQuestion'; sessionId: string; question: string }
   | { t: 'permissionMode'; sessionId: string; mode: string }
+  | { t: 'chrome'; sessionId: string; on: boolean; request?: string }   // the Claude in Chrome switch: relaunches it with resume
   | { t: 'history'; roomId: string; cwd?: string; request: string }   // cwd: un worktree de la sala (el archivo de una copia holográfica)
   | { t: 'loadConversation'; roomId: string; claudeId: string; limit?: number; request: string }   // limit: only the last ones
   | { t: 'log'; sessionId: string; request: string }
@@ -216,6 +221,7 @@ import type { VerificationSummary } from './verification.ts';
 import type { ScheduledMessage } from './scheduled.ts';
 import type { PlanLimits } from './planLimits.ts';
 import type { ReviewBoard } from './reviews.ts';
+import type { ChromeOffline } from './chrome.ts';
 
 // el nombre del juego y, por defecto, del refugio
 export const GAME_NAME = 'work-shelter';
