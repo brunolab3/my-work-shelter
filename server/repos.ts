@@ -194,6 +194,26 @@ export function cwdBeforeRelocation(file: string): string | undefined {
   return cwd && existsSync(cwd) ? cwd : undefined;
 }
 
+// Where a conversation was started: the `cwd` of the first message in its transcript (a `cd` later doesn't change it)
+export function startCwd(file: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, 'r');
+    const size = statSync(file).size;
+    for (let n = Math.min(64 << 10, size); ; n = Math.min(n * 4, size)) {
+      const buf = Buffer.alloc(n);
+      readSync(fd, buf, 0, n, 0);
+      const lines = buf.toString('utf8').split('\n');
+      for (const line of n < size ? lines.slice(0, -1) : lines) {
+        if (!line.includes('"cwd"')) continue;
+        let d: any; try { d = JSON.parse(line); } catch { continue; }
+        if ((d?.type === 'user' || d?.type === 'assistant') && typeof d.cwd === 'string' && d.cwd) return d.cwd;
+      }
+      if (n >= size || n >= 16 << 20) return;
+    }
+  } catch { return; } finally { if (fd !== undefined) closeSync(fd); }
+}
+
 // lo que `pick` saca del último mensaje (del usuario o de Claude) que lo tenga, leyendo desde el final por trozos cada
 // vez mayores (las transcripciones pasan de 10 MB); `marca`: el texto que debe llevar la línea para molestarse en leerla
 function lastMessage<T>(file: string, mark: string, pick: (d: any) => T | undefined): T | undefined {

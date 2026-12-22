@@ -1,6 +1,6 @@
 // Nombre del worktree de un trabajo nuevo (sessions.ts): la tarea se lee en la rama y en el holograma de la sala
 import { describe, expect, it } from 'vitest';
-import { cwdMove, worktreeName, worktreeRoot } from './sessions.ts';
+import { cwdMove, homeOf, worktreeName, worktreeRoot } from './sessions.ts';
 
 describe('nombreWorktree', () => {
   it('resume la tarea sin tildes ni signos y añade un sufijo', () => {
@@ -39,6 +39,44 @@ describe('cwdMove', () => {
   it('one started in a worktree stays in it', () => {
     expect(cwdMove(wt, false, { cwd: wt, worktree: wt }, main)).toBeUndefined();
     expect(cwdMove(main, true, { cwd: wt, worktree: wt }, main)).toBeUndefined();
+  });
+  it('.claude and .claude/worktrees without a worktree name are not home', () => {
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude/worktrees`)).toBeUndefined();
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude`)).toBeUndefined();
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude/skills`)).toEqual({ cwd: main });
+  });
+  it('paths compare resolved: a trailing slash, a symlink', async () => {
+    const { mkdtempSync, mkdirSync, symlinkSync } = await import('node:fs');
+    const os = await import('node:os'); const path = await import('node:path');
+    const base = mkdtempSync(path.join(os.tmpdir(), 'home-')), repo = path.join(base, 'repo'), link = path.join(base, 'link');
+    mkdirSync(path.join(repo, '.claude', 'worktrees', 'x'), { recursive: true }); mkdirSync(path.join(repo, 'server')); symlinkSync(repo, link);
+    const w = `${repo}/.claude/worktrees/x`;
+    expect(cwdMove(`${repo}/`, false, { cwd: w, worktree: w }, repo)).toEqual({ cwd: repo });
+    expect(cwdMove(link, false, { cwd: w, worktree: w }, repo)).toEqual({ cwd: link });
+    expect(cwdMove(repo, false, { cwd: w, worktree: w }, `${link}/server`)).toEqual({ cwd: repo });
+    expect(cwdMove(repo, false, { cwd: w, worktree: w }, `${link}/.claude/worktrees`)).toBeUndefined();
+  });
+});
+
+describe('homeOf', () => {
+  const write = async (lines: object[]) => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const os = await import('node:os'); const path = await import('node:path');
+    const f = path.join(mkdtempSync(path.join(os.tmpdir(), 'tr-')), 't.jsonl');
+    writeFileSync(f, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+    return f;
+  };
+  const main = '/r/app', wt = '/r/app/.claude/worktrees/spike';
+  it('one that moved into a worktree before a restart keeps the main copy it was started in', async () => {
+    const f = await write([{ type: 'summary' }, { type: 'user', cwd: main }, { type: 'assistant', cwd: wt }]);
+    expect(homeOf(wt, f)).toBe(main);
+    expect(homeOf(`${wt}/scripts`, f)).toBe(main);
+  });
+  it('one started in a worktree, or with no transcript, keeps the folder it is resumed in', async () => {
+    expect(homeOf(wt, await write([{ type: 'user', cwd: wt }]))).toBe(wt);
+    expect(homeOf(wt, await write([{ type: 'user', cwd: '/r/other' }]))).toBe(wt);
+    expect(homeOf(main, await write([{ type: 'user', cwd: main }]))).toBe(main);
+    expect(homeOf(wt)).toBe(wt);
   });
 });
 

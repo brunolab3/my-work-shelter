@@ -4,7 +4,7 @@
 // canUseTool se enruta al jugador. Diseño inspirado en code-town/server/sessions.ts (MIT).
 import os from 'node:os';
 import path from 'node:path';
-import { cwdBeforeRelocation, lastActivity, projectFolder } from './repos.ts';
+import { cwdBeforeRelocation, lastActivity, projectFolder, startCwd } from './repos.ts';
 import { mcpReview } from './compare.ts';
 import { REVIEWER_TOOLS } from './compareReview.ts';
 import { SELF_GATED, MCP, mcpTool } from './mcpServers.ts';
@@ -18,7 +18,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { gitEnvironment } from './gitEnv.ts';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { query, listSessions, getSessionMessages, getSessionInfo, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type Options, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionSummary, LogInput, PendingRequest, Helper, WorkOptions, HistoryElement, Command, Question, Attachment, InputView, MessageOrigin, QueuedMessage } from '../shared/protocol.ts';
 import { applyLifecycle, originLabel, takeConsumed, withdrawable, type QueueOutcome } from '../shared/messageQueue.ts';
@@ -221,13 +221,26 @@ export function worktreeRoot(dir?: string): string | undefined {
 }
 
 /** Where a `cd` (CwdChanged) puts a conversation: into the worktree it entered, or back to `home`, the main copy it was
- *  started in, once the shell returns there (or below it, outside .claude/worktrees). One started in a worktree (`home`
- *  in one, or Claude Code's --worktree) lives there and never goes back. Undefined: it stays where it is */
+ *  started in, once the shell returns there (or below it, outside .claude and .claude/worktrees). One started in a worktree
+ *  (`home` in one, or Claude Code's --worktree) lives there and never goes back. Paths compare resolved (symlinks, a
+ *  trailing slash). Undefined: it stays where it is */
 export function cwdMove(home: string, ownWorktree: boolean, at: { cwd: string; worktree?: string }, newCwd: string): { cwd: string; worktree?: string } | undefined {
   const w = worktreeRoot(newCwd);
-  if (w) return w !== at.worktree || w !== at.cwd ? { cwd: w, worktree: w } : undefined;
+  if (w) return !at.worktree || real(w) !== real(at.worktree) || real(w) !== real(at.cwd) ? { cwd: w, worktree: w } : undefined;
   if (ownWorktree || worktreeRoot(home) || !at.worktree) return undefined;
-  return newCwd === home || newCwd.startsWith(home.replace(/\/$/, '') + '/') ? { cwd: home } : undefined;
+  const h = real(home), to = real(newCwd);
+  if ([h + '/.claude', h + '/.claude/worktrees'].includes(to)) return undefined;
+  return to === h || to.startsWith(h + '/') ? { cwd: home.replace(/(.)\/+$/, '$1') } : undefined;
+}
+const real = (p: string) => { try { return realpathSync.native(p); } catch { return path.resolve(p); } };
+
+/** The `home` of a resumed conversation (cwdMove): where it was started, from its transcript, when it is now in a
+ *  worktree of that folder (it moved there with a `cd` before a restart); else the folder it is resumed in */
+export function homeOf(cwd: string, transcript?: string): string {
+  const first = transcript ? startCwd(transcript) : undefined;
+  if (!first || worktreeRoot(first)) return cwd;
+  const w = worktreeRoot(cwd);
+  return w && real(w).startsWith(real(first).replace(/\/$/, '') + '/.claude/worktrees/') ? first : cwd;
 }
 
 const quotedList = (texts: string[]) => texts.map(v => t('server.quoted', { v: v.length > 120 ? `${v.slice(0, 120)}…` : v })).join(', ');
@@ -368,6 +381,7 @@ export class Sessions extends EventEmitter {
     const x: Session = { r, home: r.cwd, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: o, chromeTabs: new Map(), partialText: '', shipments: Promise.resolve() };
     this.s.set(id, x);
     if (o.resume) {
+      x.home = homeOf(r.cwd, transcriptFile(o.resume, r.cwd));
       try { const all = await this.transcript(o.resume, r.cwd); x.entries = all.slice(-RESUMED_ENTRIES); x.olderOnDisk = all.length > RESUMED_ENTRIES; } catch {}
       x.entries.push(this.input('system', t('server.conversationResumed')));
       try { const info = await getSessionInfo(o.resume, lookIn(o.resume, r.cwd)); if (info) r.title = info.customTitle || info.summary || r.title; } catch {}
