@@ -59,6 +59,9 @@ const check = (ok, text) => { console.log((ok ? 'OK   ' : 'FALLO ') + text); if 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const id = s => `[data-testid="${s}"]`;
 for (let i = 0; i < 120 && !(await up()); i++) await sleep(250);
+// without Claude Code found at start (a login shell slow under load: sessions.ts, pathClaude) every conversation shows
+// «I can't find Claude Code» instead of its start page: said here, not three checks later
+check(await fetch(`http://127.0.0.1:${PORT}/salud`).then(r => r.json()).then(x => x.claude, () => false), 'the server finds Claude Code');
 // Three.js sets window.__THREE__ when it loads; its bundle carries that name (minifying keeps property strings)
 const threeIn = async pg => {
   const hits = [];
