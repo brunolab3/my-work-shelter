@@ -1,6 +1,6 @@
 // Nombre del worktree de un trabajo nuevo (sessions.ts): la tarea se lee en la rama y en el holograma de la sala
 import { describe, expect, it } from 'vitest';
-import { worktreeName, worktreeRoot } from './sessions.ts';
+import { cwdMove, worktreeName, worktreeRoot } from './sessions.ts';
 
 describe('nombreWorktree', () => {
   it('resume la tarea sin tildes ni signos y añade un sufijo', () => {
@@ -20,6 +20,25 @@ describe('worktreeRoot', () => {
     expect(worktreeRoot('/r/app/.claude/worktrees/ABC-1/plans/ABC')).toBe('/r/app/.claude/worktrees/ABC-1');
     expect(worktreeRoot('/r/app/.claude/worktrees/ABC-1')).toBe('/r/app/.claude/worktrees/ABC-1');
     expect(worktreeRoot('/r/app')).toBeUndefined();
+  });
+});
+
+describe('cwdMove', () => {
+  const main = '/r/app', wt = '/r/app/.claude/worktrees/spike';
+  it('a cd into a worktree moves the conversation there; staying in it, nothing', () => {
+    expect(cwdMove(main, false, { cwd: main }, `${wt}/scripts`)).toEqual({ cwd: wt, worktree: wt });
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${wt}/scripts`)).toBeUndefined();
+  });
+  it('a cd back to the main copy it started in (or below it) takes it back', () => {
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, main)).toEqual({ cwd: main });
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/server`)).toEqual({ cwd: main });
+    expect(cwdMove(main, false, { cwd: main }, `${main}/server`)).toBeUndefined();
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, '/r/application')).toBeUndefined();
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, '/tmp')).toBeUndefined();
+  });
+  it('one started in a worktree stays in it', () => {
+    expect(cwdMove(wt, false, { cwd: wt, worktree: wt }, main)).toBeUndefined();
+    expect(cwdMove(main, true, { cwd: wt, worktree: wt }, main)).toBeUndefined();
   });
 });
 

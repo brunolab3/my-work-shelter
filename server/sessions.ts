@@ -52,6 +52,8 @@ interface Pending { pet: PendingRequest; input: Record<string, unknown>; suggest
 
 interface Session {
   r: SessionSummary;
+  // the folder it was launched in: a `cd` back to it, when it is the main copy, takes it out of a worktree (cwdMove)
+  home: string;
   q?: Query; input?: Queue<SDKUserMessage>;
   alive: boolean; closing: boolean; interrupting: boolean; toolsOnStartTurn?: number;
   // lo último que se le ha mandado (uuid → texto), para decir qué mensajes en cola anula una interrupción
@@ -214,6 +216,16 @@ export function worktreeRoot(dir?: string): string | undefined {
   return dir ? /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(dir)?.[1] : undefined;
 }
 
+/** Where a `cd` (CwdChanged) puts a conversation: into the worktree it entered, or back to `home`, the main copy it was
+ *  started in, once the shell returns there (or below it, outside .claude/worktrees). One started in a worktree (`home`
+ *  in one, or Claude Code's --worktree) lives there and never goes back. Undefined: it stays where it is */
+export function cwdMove(home: string, ownWorktree: boolean, at: { cwd: string; worktree?: string }, newCwd: string): { cwd: string; worktree?: string } | undefined {
+  const w = worktreeRoot(newCwd);
+  if (w) return w !== at.worktree || w !== at.cwd ? { cwd: w, worktree: w } : undefined;
+  if (ownWorktree || worktreeRoot(home) || !at.worktree) return undefined;
+  return newCwd === home || newCwd.startsWith(home.replace(/\/$/, '') + '/') ? { cwd: home } : undefined;
+}
+
 const quotedList = (texts: string[]) => texts.map(v => t('server.quoted', { v: v.length > 120 ? `${v.slice(0, 120)}…` : v })).join(', ');
 
 // the Claude Code tag of the read-only forks older versions made of busy task conversations (room messages): still
@@ -340,7 +352,7 @@ export class Sessions extends EventEmitter {
       pendingCount: 0, helpers: [], tools: 0, turns: 0, model: o.model || undefined, effort: o.effort || undefined,
       permissionMode: o.permissions || 'auto', chrome: o.chrome || undefined, created: Date.now(), updated: Date.now(), claudeId: o.resume, handoffFrom: o.handoffFrom, handoffClaudeId: o.handoffClaudeId,
     };
-    const x: Session = { r, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: o, partialText: '', shipments: Promise.resolve() };
+    const x: Session = { r, home: r.cwd, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: o, partialText: '', shipments: Promise.resolve() };
     this.s.set(id, x);
     if (o.resume) {
       try { const all = await this.transcript(o.resume, r.cwd); x.entries = all.slice(-RESUMED_ENTRIES); x.olderOnDisk = all.length > RESUMED_ENTRIES; } catch {}
@@ -370,9 +382,10 @@ export class Sessions extends EventEmitter {
       extraArgs: { ...(o.worktree && !resume ? { worktree: typeof o.worktree === 'string' ? o.worktree : worktreeName(x.r.title) } : {}), ...chromeArgs(!!o.chrome && !o.reviewer) },
       // a dweller can move into an existing worktree mid-conversation (cd to one; creating one is denied below): the
       // conversation then belongs to that worktree (its relative paths, hologram, compare_changes and task messages) and is
-      // resumed there; otherwise relaunching it (after an interrupt or a game restart) would return it to the main copy
+      // resumed there; otherwise relaunching it (after an interrupt or a game restart) would return it to the main copy.
+      // A `cd` back to the main copy it was started in returns it there (cwdMove); one started in a worktree stays in it
       hooks: {
-        CwdChanged: [{ hooks: [async (h: any) => { const w = worktreeRoot(h.new_cwd); if (w && (w !== x.r.worktree || w !== x.r.cwd)) { x.r.worktree = w; x.r.cwd = w; this.play(x); } return {}; }] }],
+        CwdChanged: [{ hooks: [async (h: any) => { const m = cwdMove(x.home, !!o.worktree, x.r, String(h?.new_cwd ?? '')); if (m) { x.r.worktree = m.worktree; x.r.cwd = m.cwd; this.play(x); } return {}; }] }],
         // `gh pr merge` is denied: merging a PR into its base is the Overseer's, in GitHub. `git merge` is never gated. A hook,
         // not canUseTool, so it holds in every permission mode
         PreToolUse: [
