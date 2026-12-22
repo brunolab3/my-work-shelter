@@ -189,6 +189,8 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.linkCopied': { es: 'Copiado: {text}', en: 'Copied: {text}' },
   'windows.linkCopyAddress': { es: 'Copiar la dirección', en: 'Copy address' },
   'windows.linkCopyPath': { es: 'Copiar la ruta', en: 'Copy path' },
+  'windows.linkOpenRoom': { es: 'Abrir sala para {repo}', en: 'Open room for {repo}' },
+  'windows.linkGoToRoom': { es: 'Ir a la sala {room}', en: 'Go to the {room} room' },
   'windows.linkMissing': { es: 'Ese archivo no está en el Mac', en: 'That file is not on the Mac' },
   'windows.linkDefaultHint': { es: 'Clic abre la primera opción; clic derecho, este menú', en: 'Click opens the first option; right click, this menu' },
   'windows.thePage': { es: 'la página', en: 'the page' },

@@ -53,6 +53,7 @@ import { Scheduled, deliveryTo, summary } from './scheduled.ts';
 import { LimitResumes, scanStopped, resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
 import type { PackPart, UsageWindow } from '../shared/scheduled.ts';
 import { gitEnvironment } from './gitEnv.ts';
+import { roomOfGitHub } from '../shared/openRoom.ts';
 import { Clones, cloneDestination, cloneUrl, clonedRepos, listRepos, repoInfo, repoRef } from './githubClone.ts';
 import { captureRoom } from './roomCapture.ts';
 import { baseStock } from '../shared/decor.ts';
@@ -162,6 +163,8 @@ const ctxAssignment = (wing: string): CtxAssignment => ({
     return { sessionId: sid, place: s ? placeOf(s) : placeOf({ roomId, cwd: '' }) };
   },
   ...ctxPlan,
+  offerRoom: repo => offerRoom(repo),
+  roomOfRepo: repo => roomOfGitHub(store.state.rooms, repos, repo)?.id,
 });
 // el plan compartido de cada tarea repartida (plans.ts): lo leen las salas de sus partes y los cambios les llegan como mensaje
 const plans = new Plans(DATA);
@@ -219,8 +222,19 @@ const notifyPR = (id: string, text: string, pr: PackPart & { url: string; label:
 };
 // mensajes entre salas (roomNotices.ts): a la conversación de la tarea o a una nueva con el habitante, en automático
 const busyState = (state?: string) => ['starting', 'working', 'waiting'].includes(state ?? '');
+// «Open room» for a GitHub repo a dweller wrote to (send_to_room, assign_work): offered to the Overseer as a notice, and
+// what waits on it runs once a room with that origin is recruited (in memory: a restart drops it)
+const roomOffers = new Map<string, ((roomId: string) => void)[]>();
+function offerRoom(repo: string, deliver?: (roomId: string) => void) {
+  const k = repo.toLowerCase(), l = roomOffers.get(k) ?? [];
+  if (deliver) l.push(deliver);
+  roomOffers.set(k, l);
+  broadcast({ t: 'notice', level: 'info', text: t('server.roomOffered', { repo }), openRoom: repo });
+}
 const ctxRooms: CtxRooms = {
   rooms: () => store.state.rooms.map(s => ({ id: s.id, name: roomNameIs(s) })),
+  offerRoom,
+  roomOfRepo: repo => roomOfGitHub(store.state.rooms, repos, repo)?.id,
   sessionOfTask: (roomId, key) => ctxPlan.sessionOfTask!(roomId, key),
   // de git al momento: un worktree recién creado (por otra conversación) aún no está en `repos`, que se repasa cada 20 s
   worktreeOfTask: async (roomId, key) => { const s = store.state.rooms.find(x => x.id === roomId); return s ? taskWorktree(await worktreeList(folderOf(s)), key) : undefined; },
@@ -690,7 +704,7 @@ const prReviews = new ReviewsPR(DATA, {
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId, authors = [...new Set(events.map(e => e.author))].join(', ');
     broadcast({ t: 'notice', level: 'info', group: 'review', text: t('server.newReviewDelivered', { authors, number: pr.number, repo: pr.repo, room: room, branch: pr.branch }) });
   },
-  withoutConversation: text => broadcast({ t: 'notice', level: 'info', text }),
+  withoutConversation: (text, openRoom) => broadcast({ t: 'notice', level: 'info', text, ...(openRoom ? { openRoom } : {}) }),
 });
 setInterval(() => { prReviews.poll().catch(err => console.error('Revisiones de PR:', String((err as Error).message).split('\n')[0])); }, 60_000).unref();
 
@@ -1220,6 +1234,9 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       const id = await addRoom(filePath, d.dweller);
       if (!id) throw new Error(t('server.thatFolderAlreadyHasA'));
       broadcast({ t: 'state', state: store.state as any }); broadcast({ t: 'repos', repos });
+      reviewRoom.roomsChanged().catch(() => {});
+      const g = repos[id]?.github, waiting = g ? roomOffers.get(g) : undefined;
+      if (g && waiting) { roomOffers.delete(g); for (const f of waiting) f(id); }
       return { id };
     }
     case 'removeRoom': {

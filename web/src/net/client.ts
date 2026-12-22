@@ -35,7 +35,7 @@ export interface LiveData {
 }
 
 // a notice (teletype): its id is its arrival time in ms (plus a fraction, so two never collide)
-export type Notice = { id: number; level: string; text: string; question?: NoticeQuestion; group?: string };
+export type Notice = { id: number; level: string; text: string; question?: NoticeQuestion; group?: string; openRoom?: string };
 
 export const live = new Store<LiveData>({ connected: false, attempts: 0, restarting: false, claudeOk: false, state: null, sessions: {}, entries: {}, older: {}, partial: {}, repos: {}, visitors: [], notifications: [], events: [], integrations: {}, notices: [], music: null, scheduled: [], verifications: {}, planLimits: {}, reviews: { state: 'reading', reviews: [] } });
 
@@ -45,10 +45,10 @@ const MAX_NOTICES = 30;
 /** Notice groups this page doesn't show: the plain client has no economy, so no reward toasts (they name a dweller) */
 export const hiddenNoticeGroups = new Set<string>();
 
-export function addNotice(level: string, text: string, question?: NoticeQuestion, group?: string) {
+export function addNotice(level: string, text: string, question?: NoticeQuestion, group?: string, openRoom?: string) {
   if (group && hiddenNoticeGroups.has(group)) return;
   live.set(e => {
-    const l = [...e.notices, { id: Date.now() + Math.random(), level, text, question, group }];
+    const l = [...e.notices, { id: Date.now() + Math.random(), level, text, question, group, ...(openRoom ? { openRoom } : {}) }];
     let excess = l.filter(a => !a.question).length - MAX_NOTICES;
     return { notices: l.filter(a => a.question || excess-- <= 0) };
   });
@@ -141,7 +141,7 @@ class Client {
       case 'integration': live.set(e => ({ integrations: { ...e.integrations, [m.id]: m.state } })); break;
       case 'state': live.set({ state: shownState(m.state) }); break;
       // los que preguntan no se pierden entre los demás: se quedan hasta contestarlos
-      case 'notice': addNotice(m.level, m.text, m.question, m.group); break;
+      case 'notice': addNotice(m.level, m.text, m.question, m.group, m.openRoom); break;
       case 'reward': addNotice('info', rewardText(m, live.get().state), undefined, 'reward'); break;
       case 'reload': location.reload(); break;
       case 'restarting': live.set({ restarting: true }); break;

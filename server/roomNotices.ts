@@ -20,6 +20,7 @@ import { LEGACY_ROOM_IDS } from '../shared/legacyKeys.ts';
 import { z } from 'zod';
 import path from 'node:path';
 import { t as tr } from '../shared/language.ts';
+import { typedRepo } from '../shared/openRoom.ts';
 import type { InfoWorktree, MessageOrigin } from '../shared/protocol.ts';
 import { worktreeName, worktreeSuffix } from './sessions.ts';
 import { isJiraKey, slugWorktreeName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
@@ -47,6 +48,10 @@ export interface CtxRooms {
   // dentro de la misma sala no hay robot: el habitante se lo da en mano al holograma de la conversación que lo recibe
   delivery?(roomId: string, a: { worktree?: string; sessionId?: string }): void;
   notice(text: string): void;
+  // a GitHub repo (owner/name) with no room: the Overseer is offered «Open room»; `deliver` runs once it exists
+  offerRoom?(repo: string, deliver: (roomId: string) => void): void;
+  // the room whose origin is that GitHub repo, if any
+  roomOfRepo?(repo: string): string | undefined;
   now?(): number;
   // los mensajes programados (scheduled.ts): schedule_message, list_scheduled y cancel_scheduled
   scheduled?: {
@@ -108,7 +113,14 @@ const findRoom = (rooms: RoomInfo[], q: string) => { const k = (LEGACY_ROOM_IDS[
  *  receiver it waits for its turn to end; without it, it goes into its queue now */
 export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, key: taskKeyOf, thread: requestedThread, important }: { room: string; message: string; key?: string; thread?: string; important?: boolean }, fromSession?: string, o: { scheduled?: boolean } = {}): Promise<{ ok: boolean; text: string; limited?: boolean; permanent?: boolean }> {
   const rooms = ctx.rooms();
-  const origin = rooms.find(s => s.id === since), target = findRoom(rooms, room);
+  const named = typedRepo(room), byRepo = named && ctx.roomOfRepo?.(named);
+  const origin = rooms.find(s => s.id === since), target = findRoom(rooms, room) ?? (byRepo ? rooms.find(s => s.id === byRepo) : undefined);
+  const repo = !target ? named : undefined;
+  if (repo && ctx.offerRoom) {
+    // its repo has no room: the Overseer is offered one, and the message goes there by itself once it exists
+    ctx.offerRoom(repo, roomId => { sendToRoom(ctx, since, { room: roomId, message, key: taskKeyOf, thread: requestedThread, important }, fromSession).catch(() => {}); });
+    return { ok: true, text: tr('tool.rooms.roomOffered', { repo }) };
+  }
   if (!target) return { ok: false, text: tr('tool.rooms.noRoom', { room: room, rooms: rooms.map(s => `${s.id} (${s.name})`).join(', ') }) };
   const same = target.id === since;
   if (!message.trim()) return { ok: false, text: tr('tool.rooms.empty') };

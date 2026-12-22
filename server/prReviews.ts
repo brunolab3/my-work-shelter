@@ -164,7 +164,7 @@ export interface CtxReviews {
   notify(sessionId: string, text: string, pr: PackPart & { url: string; label: string }): boolean;   // packed per PR (scheduled.ts: pack)
   open(roomId: string, cwd: string, text: string): Promise<boolean>;   // retoma la última conversación de esa carpeta (o empieza una) con el texto
   delivered(roomId: string, worktree: string, pr: PRWithReview, events: EventPR[]): void;   // el robot mensajero sale de Control de Versiones hacia el holograma de ese worktree, y se avisa al Supervisor
-  withoutConversation(text: string): void;                   // aviso al Supervisor
+  withoutConversation(text: string, openRoom?: string): void;   // aviso al Supervisor; openRoom: its repo has no room (offers «Open room»)
 }
 
 /** Lo ya entregado (por id de GitHub) y desde cuándo se mira: lo de antes de conectar no se manda */
@@ -223,7 +223,7 @@ export class ReviewsPR {
       this.notified.add(key);
       this.ctx.withoutConversation(!room ? t('server.reviewNoRoom', { number: pr.number, repo: pr.repo })
         : !wt ? t('server.reviewNoWorktree', { number: pr.number, repo: pr.repo, branch: pr.branch, room: room.name })
-        : t('server.reviewCouldNotOpen', { number: pr.number, repo: pr.repo }));
+        : t('server.reviewCouldNotOpen', { number: pr.number, repo: pr.repo }), room ? undefined : pr.repo);
     }
     if (changed) this.save();
   }

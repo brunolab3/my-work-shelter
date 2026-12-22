@@ -34,6 +34,8 @@ import { reviewPages } from './reviewCard';
 import { pRKey } from '@shared/deploy';
 import { taskHasPRs } from '@shared/preflight';
 import { recentFirst, sessionRecency } from '@shared/recent';
+import { typedRepo } from '@shared/openRoom';
+import { githubRoom, openRoom } from './openRoom';
 
 export const search = new Store<{ open: boolean }>({ open: false });
 let recentLast: RecentConversation[] | null = null;   // las de la última vez: salen al momento mientras se piden otra vez
@@ -215,6 +217,9 @@ export function useFinderRows(q: string, places = false): { rows: Row[]; recent:
     if (searching) {
       if (!places) for (const h of dwellers) { const p = score(words, t('windows.talkToName', { name: h.name }), `${h.nickname} ${h.nameRoom} habitante`); if (p) out.push({ id: 'dweller:' + h.id, section: t('panels.dwellers'), text: t('windows.talkToName', { name: h.name }), hint: h.nameRoom, f: () => { onShelter(); goA(h.room, h.place, true); }, p }); }
       for (const s of rooms) { const p = score(words, t('panels.goToRoom', { room: s.name }), `${s.type} sala`); if (p) out.push({ id: 'room:' + s.id, section: t('panels.searchRooms'), text: t('panels.goToRoom', { room: s.name }), hint: s.path ? s.path.replace(/^\/Users\/[^/]+/, '~') : undefined, f: () => { onShelter(); goA(s.id); }, p }); }
+      // `owner/name` or a GitHub link: its room, or «Open room» when it has none (openRoom.ts)
+      const repo = typedRepo(q);
+      if (repo) { const room = githubRoom(repo); out.push({ id: 'github:' + repo.toLowerCase(), section: t('panels.searchRooms'), text: room ? t('panels.goToRoom', { room: room.name }) : t('panels.openRoomFor', { repo }), hint: room ? repo : t('panels.openRoomHint'), f: () => { onShelter(); openRoom(repo); }, p: 5 }); }
     }
     // con algo escrito, por secciones en el orden de la mejor de cada una
     if (!searching) return out;

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { InputView, MessageOrigin } from '../shared/protocol.ts';
 import { textPlan, type Plans, type Plan, type PartOfPlan } from './plans.ts';
 import { t as tr } from '../shared/language.ts';
+import { typedRepo } from '../shared/openRoom.ts';
 import { MCP } from './mcpServers.ts';
 
 export interface AssignmentRoom { id: string; name: string; path: string; branch?: string; inIsWing: boolean }
@@ -24,6 +25,10 @@ export interface CtxAssignment {
   sessionOfTask?(roomId: string, key: string): string | undefined;
   /** el robot mensajero corre con el plan de una sala a otras (solo se ve) */
   messenger(since: string, a: string[], reason: 'assignment' | 'change' | 'proposal'): void;
+  /** a GitHub repo (owner/name) with no room: the Overseer is offered «Open room» */
+  offerRoom?(repo: string): void;
+  /** the room whose origin is that GitHub repo, if any */
+  roomOfRepo?(repo: string): string | undefined;
 }
 export interface AssignmentOptions { coordination: string; roomId: string; sessionId?: string; ask: Ask }
 export interface Job { room: string; title: string; instructions: string; waits_on?: string[] }
@@ -189,9 +194,15 @@ export function mcpPlan(ctx: Pick<CtxAssignment, 'plans' | 'notify' | 'messenger
 /** assign_work: todo o nada hasta la confirmación (salas que existen y sin repetir); después, cada
  *  trabajo empieza por su cuenta y se dice cuál no ha podido */
 export async function dispatch(ctx: CtxAssignment, o: AssignmentOptions, key: string | undefined, jobs: Job[], textOfPlan = ''): Promise<{ ok: boolean; text: string }> {
-  const resolved = jobs.map(t => ({ t, room: findRoom(ctx.rooms(), t.room, ctx.pathRoom) }));
+  const byRepo = (q: string) => { const repo = typedRepo(q), id = repo && ctx.roomOfRepo?.(repo); return id ? ctx.rooms().find(s => s.id === id) : undefined; };
+  const resolved = jobs.map(t => ({ t, room: findRoom(ctx.rooms(), t.room, ctx.pathRoom) ?? byRepo(t.room) }));
   const withoutRoom = resolved.filter(r => !r.room);
-  if (withoutRoom.length) return { ok: false, text: tr('tool.assign.nothingAssigned', { errors: withoutRoom.map(r => tr('tool.assign.noSuchRoom', { room: r.t.room })).join('; ') }) };
+  if (withoutRoom.length) {
+    // a part for a GitHub repo with no room: the Overseer is offered «Open room», and the split is made again after
+    const offered = withoutRoom.map(r => typedRepo(r.t.room)).filter((r): r is string => !!r && !!ctx.offerRoom);
+    for (const repo of new Set(offered)) ctx.offerRoom!(repo);
+    return { ok: false, text: tr('tool.assign.nothingAssigned', { errors: withoutRoom.map(r => { const repo = ctx.offerRoom && typedRepo(r.t.room); return repo ? tr('tool.assign.roomOffered', { repo }) : tr('tool.assign.noSuchRoom', { room: r.t.room }); }).join('; ') }) };
+  }
   const repeated = resolved.filter((r, k) => resolved.findIndex(x => x.room!.id === r.room!.id) !== k);
   if (repeated.length) return { ok: false, text: tr('tool.assign.repeatedRoom', { rooms: repeated.map(r => r.room!.name).join(', ') }) };
   // a quién espera cada parte para fusionarse: a las de este reparto o a las que ya estén en el plan de la tarea

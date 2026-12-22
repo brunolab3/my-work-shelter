@@ -10,6 +10,7 @@ import { Device, Keys, useKeys } from './device';
 import { LOOK } from '@shared/labels';
 import { GAME_NAME } from '@shared/protocol';
 import { STOCK } from '@shared/appearance';
+import { openRoom } from './openRoom';
 
 let views = new Set<string>(); let first = true;
 live.subscribe(() => {
@@ -54,6 +55,7 @@ export function Notices() {
   const respond = (a: Notice, si: boolean) => { client.action('notice.answer', { id: a.question!.id, si }).catch(() => SFX.notAllowed()); SFX.click(); remove(a.id); };
   const one = (a: Notice) => a.question
     ? <div key={a.id} className={'teletype interactive question ' + a.level}>{a.text}<div className="button-bar"><button className="button-workshop" onClick={() => respond(a, false)}>{a.question.no}</button><button className="button-workshop danger" onClick={() => respond(a, true)}>{a.question.si}</button></div></div>
+    : a.openRoom ? <div key={a.id} className={'teletype interactive question ' + a.level}>{a.text}<div className="button-bar"><button className="button-workshop" onClick={() => remove(a.id)}>{t('panels.noticeDismiss')}</button><button className="button-workshop" onClick={() => { remove(a.id); openRoom(a.openRoom!); }}>{t('panels.openRoom')}</button></div></div>
     : <div key={a.id} className={'teletype interactive ' + a.level} title={a.text} onClick={() => remove(a.id)}>{a.text}</div>;
   // the finished ones of one sender fold into a line with their count (a single one stays as it is)
   const packed = (list: Notice[]) => {

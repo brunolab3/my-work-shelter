@@ -17,6 +17,7 @@ import { openPreflight, PRSize } from './Preflight';
 import { taskColor, pRTask } from '@shared/tasks';
 import { knowTasks, useColorsTasks, verificationMark } from './tasks';
 import { ledgerPending, type ReviewLedger } from '@shared/reviewCount';
+import { githubRoom, openRoom } from './openRoom';
 import { DEPLOYMENT_COLUMNS, blockersBetween, deploymentColumn, taskLinks, deployWaves, promptDeployment, taskPRs, refPR, outsized, sizeText, sizeTitle, type Blocker, type BlockerManual, type TaskOrder } from '@shared/deploy';
 
 const REASON: Record<Blocker['reason'], string> = { stack: 'apilado', text: 'lo dice el PR', plan: 'el plan de la tarea', manual: 'marcado aquí' };
@@ -57,6 +58,7 @@ const blocks = (list: PRBoard[]) => list.reduce<{ task: string; prs: PRBoard[] }
 // with `task`, that task's board: only its own PRs (a blocker from another task shows only as a line on its card)
 export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBack: () => void; task?: string }) {
   const room = live.use(e => e.state?.rooms?.find((s: any) => s.id === roomId));
+  live.use(e => e.repos);   // a PR's repo with no room offers «Open room» (openRoom.ts): drawn again once it has one
   live.use(e => e.verifications);   // the merged cards' 🔭 mark follows the verification
   const [gh, setGh] = useState<DataGH | null>(memory.gh ?? null);
   const [manual, setManual] = useState<BlockerManual[]>(memory.manual ?? []);
@@ -133,6 +135,7 @@ export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBa
     else if (e.code === 'KeyR') { load(); SFX.click(); }
     else if (e.code === 'KeyP' && !task) askPlan();
     else if (e.code === 'KeyF' && sel) preflight(pRTask(sel), selCard());
+    else if (e.code === 'KeyO' && sel && !githubRoom(sel.repo)) openRoom(sel.repo);
   }, [columns, col, i, sel, marking, manual, prs, blockers]);
 
   // flechas: del PR que bloquea al que espera, medidas sobre las fichas ya pintadas
@@ -228,9 +231,10 @@ export function DeploymentBoard({ roomId, goBack, task }: { roomId: string; goBa
       <div className="button-bar">
         <button className="button-workshop" onClick={toggleCompact}>{compact ? t('panels.normalView') : t('panels.compactView')}</button>
         {sel && <button className="button-workshop" onClick={e => preflight(pRTask(sel), e.currentTarget)} title={t('preflight.actionHint')}>{t('preflight.keyF', { key: pRTask(sel) })}</button>}
+        {sel && !githubRoom(sel.repo) && <button className="button-workshop" onClick={() => openRoom(sel.repo)} title={t('panels.openRoomHint')}>O · {t('panels.openRoomFor', { repo: sel.repo })}</button>}
         {!task && <button className="button-workshop" onClick={askPlan} title={t('panels.handsTheBoardToWho', { room: room?.name ?? roomId })}>{t('panels.pAskForTheDeployment')}</button>}
       </div>
-      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.pr')} <kbd>Enter</kbd>{marking ? t('panels.waitsForThisOne') : t('panels.openThePr')} <kbd>B</kbd>{t('panels.markWhichOneItWaits')} <kbd>X</kbd>{t('panels.removeTheMarked')} <kbd>C</kbd>{compact ? t('panels.normalView') : t('panels.compactView')} <kbd>H</kbd>{showMerged ? t('panels.hideMerged') : t('panels.showMerged')} {!task && <><kbd>P</kbd>{t('panels.deploymentPlan')} </>}<kbd>F</kbd>{t('preflight.title')} <kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{marking ? t('panels.cancel') : t('menu.back')}</Keys>
+      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.pr')} <kbd>Enter</kbd>{marking ? t('panels.waitsForThisOne') : t('panels.openThePr')} <kbd>B</kbd>{t('panels.markWhichOneItWaits')} <kbd>X</kbd>{t('panels.removeTheMarked')} <kbd>C</kbd>{compact ? t('panels.normalView') : t('panels.compactView')} <kbd>H</kbd>{showMerged ? t('panels.hideMerged') : t('panels.showMerged')} {!task && <><kbd>P</kbd>{t('panels.deploymentPlan')} </>}<kbd>F</kbd>{t('preflight.title')} {sel && !githubRoom(sel.repo) && <><kbd>O</kbd>{t('panels.openRoom')} </>}<kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{marking ? t('panels.cancel') : t('menu.back')}</Keys>
     </Device>
   );
 }

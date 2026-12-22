@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego } from './gameState';
 import { t, language, tIs } from '@shared/language';
 import { live, client } from '../net/client';
+import { githubRoom, openRoom } from './openRoom';
 import { SFX } from '../ui-core/audio';
 import { Device, Keys, closePanel, useKeys } from './device';
 import { goA } from './Panels';
@@ -309,6 +310,9 @@ export function JiraBoard({ goBack, coordination, onWorkLog, page }: { goBack: (
   };
   const taskSel: TaskWithPR | undefined = columns[col]?.tareas[Math.min(i, (columns[col]?.tareas.length ?? 1) - 1)];
   const selPrs: PRBoard[] = taskSel?.prs ?? [];
+  // the selected task's PRs in repos with no room: «Open room» (openRoom.ts), drawn again once one has it
+  live.use(e => e.repos);
+  const roomless = [...new Set(selPrs.map(p => p.repo))].filter(r => !githubRoom(r));
   const startBy = columns[col]?.id === 'toDo' && !!taskSel;
   // the pre-flight of the selected task (F or its button), anchored to its card
   const kanban = useRef<HTMLDivElement>(null);
@@ -336,8 +340,9 @@ export function JiraBoard({ goBack, coordination, onWorkLog, page }: { goBack: (
     else if (e.code === 'KeyR') { load(true); SFX.click(); }
     else if (e.code === 'KeyP' && startBy) plan(taskSel);
     else if (e.code === 'KeyF' && withPreflight) preflight();
+    else if (e.code === 'KeyO' && roomless.length) openRoom(roomless[0]);
     else if (e.code === 'KeyU' && onWorkLog) { SFX.click(); onWorkLog(); }
-  }, [columns, col, i, taskSel, selPrs, startBy, withPreflight, coord?.id, move, jira, onWorkLog, page]);
+  }, [columns, col, i, taskSel, selPrs, startBy, withPreflight, coord?.id, move, jira, onWorkLog, page, roomless.join()]);
   const demo = jira?.demo || gh?.demo;
   return (
     <Device label={`${coordination ? (coord?.name ?? t('panels.logistics')).toUpperCase() + ' · ' + t('panels.split') : t('panels.planning')} · ${t('panels.myJiraTasks')}${demo ? ' · DEMO' : ''}`} width={96} height onClose={goBack}>
@@ -372,8 +377,8 @@ export function JiraBoard({ goBack, coordination, onWorkLog, page }: { goBack: (
       </div>
       {crossing.withoutTask.length > 0 && <p className="dim">{t('panels.nPrsWithoutAJira', { n: crossing.withoutTask.length })}</p>}
       {startBy && <div className="button-bar"><button className="button-workshop" onClick={() => plan(taskSel)} title={t('panels.planKeyInRoomWith', { key: taskSel!.key, room: coord?.name ?? t('panels.theLogisticsRoom') })}>{coord ? t('panels.pPlanKeyInRoom', { key: taskSel!.key, room: coord.name }) : t('panels.pPlanKeyAndSplit', { key: taskSel!.key })}</button></div>}
-      {selPrs.length > 0 && <div className="button-bar">{selPrs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openOutside(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}{withPreflight && <button className="button-workshop" onClick={preflight} title={t('preflight.actionHint')}>{t('preflight.keyF', { key: taskSel!.key })}</button>}</div>}
-      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>⇧←→</kbd>{t('panels.moveTheTask')} <kbd>Enter</kbd>{t('panels.openTheTask')} {selPrs.length > 0 && <><kbd>1–{Math.min(9, selPrs.length)}</kbd>{t('panels.openThePr')} </>}{startBy && <><kbd>P</kbd>{t('panels.planAndSplit')} </>}{withPreflight && <><kbd>F</kbd>{t('preflight.title')} </>}<kbd>T</kbd>{t('panels.allYourPrs')} {onWorkLog && <><kbd>U</kbd>{t('worklog.keyBoard')} </>}<kbd>H</kbd>{showDone ? t('panels.hideDone') : t('panels.showDone')} <kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{t('menu.back')}</Keys>
+      {selPrs.length > 0 && <div className="button-bar">{selPrs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openOutside(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}{withPreflight && <button className="button-workshop" onClick={preflight} title={t('preflight.actionHint')}>{t('preflight.keyF', { key: taskSel!.key })}</button>}{roomless.map((r, k) => <button key={'room' + r} className="button-workshop" onClick={() => openRoom(r)} title={t('panels.openRoomHint')}>{k === 0 ? 'O · ' : ''}{t('panels.openRoomFor', { repo: r })}</button>)}</div>}
+      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>⇧←→</kbd>{t('panels.moveTheTask')} <kbd>Enter</kbd>{t('panels.openTheTask')} {selPrs.length > 0 && <><kbd>1–{Math.min(9, selPrs.length)}</kbd>{t('panels.openThePr')} </>}{startBy && <><kbd>P</kbd>{t('panels.planAndSplit')} </>}{withPreflight && <><kbd>F</kbd>{t('preflight.title')} </>}{roomless.length > 0 && <><kbd>O</kbd>{t('panels.openRoom')} </>}<kbd>T</kbd>{t('panels.allYourPrs')} {onWorkLog && <><kbd>U</kbd>{t('worklog.keyBoard')} </>}<kbd>H</kbd>{showDone ? t('panels.hideDone') : t('panels.showDone')} <kbd>R</kbd>{t('panels.reload')} <kbd>Esc</kbd>{t('menu.back')}</Keys>
       {move && <div className="vt-confirm move-jira">
         <div className="vt-confirm-box">
           <p><b>{move.task.key}</b>: {move.task.state} → <b>{move.options[move.k].a}</b></p>

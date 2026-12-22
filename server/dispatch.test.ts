@@ -84,6 +84,19 @@ describe('repartir', () => {
       expect(started).toEqual([]);
     }
   });
+  it('a part for a GitHub repo with no room assigns nothing and offers the Overseer «Open room»; one with a room is found by its origin', async () => {
+    const { ctx, started } = ctxFake(), offered: string[] = [];
+    ctx.offerRoom = repo => offered.push(repo);
+    ctx.roomOfRepo = repo => repo === 'feverup/api' ? 'api' : undefined;
+    const r = await dispatch(ctx, { ...OPTION, ask: ask(true).ask }, undefined, [{ room: 'feverup/new', title: 'a', instructions: 'a' }, { room: 'feverup/api', title: 'b', instructions: 'b' }]);
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('feverup/new');
+    expect(offered).toEqual(['feverup/new']);
+    expect(started).toEqual([]);
+    const ok = await dispatch(ctx, { ...OPTION, ask: ask(true).ask }, undefined, [{ room: 'feverup/api', title: 'b', instructions: 'b' }]);
+    expect(ok.ok).toBe(true);
+    expect(started.map(e => e.roomId)).toEqual(['api']);
+  });
   it('a repo room is assigned work whether or not a dweller is drawn for it', async () => {
     const { ctx, started } = ctxFake();
     const r = await dispatch(ctx, { ...OPTION, ask: ask(true).ask }, undefined, [{ room: 'empty', title: 'a', instructions: 'a' }]);

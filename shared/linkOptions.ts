@@ -2,18 +2,20 @@
 // click runs directly (a right click shows them all). Inside the game first whenever it can be seen there.
 import { t } from './language.ts';
 
-export type LinkAction = 'juego' | 'browser' | 'mac' | 'finder' | 'copy';
+export type LinkAction = 'juego' | 'browser' | 'mac' | 'finder' | 'copy' | 'room';
 export interface LinkOption { action: LinkAction; text: string }
 // where the server would open a file of the Mac (server/open.ts, localKind)
 export type LocalKind = 'folder' | 'web' | 'preview' | 'editor' | 'finder';
 
 /** A web link: inside (its site's browser, the «Web» window or, for a page another program serves on this Mac, the
- *  «Página» one) when it can, the system browser (or mail) and copying it */
-export function webLinkOptions(href: string, o: { inside: boolean; spot?: string }): LinkOption[] {
+ *  «Página» one) when it can, the system browser (or mail), its repo's room for a GitHub one (going to it, or «Open
+ *  room» when it has none: shared/openRoom.ts) and copying it */
+export function webLinkOptions(href: string, o: { inside: boolean; spot?: string; github?: { repo: string; room?: string } }): LinkOption[] {
   const email = /^mailto:/i.test(href);
   return [
     ...(o.inside && !email ? [{ action: 'juego' as const, text: o.spot ? t('windows.linkOpenInSpot', { name: o.spot }) : t('windows.linkOpenInGame') }] : []),
     { action: 'browser', text: email ? t('windows.linkOpenInMail') : t('windows.linkOpenInBrowser') },
+    ...(o.github ? [{ action: 'room' as const, text: o.github.room ? t('windows.linkGoToRoom', { room: o.github.room }) : t('windows.linkOpenRoom', { repo: o.github.repo }) }] : []),
     { action: 'copy', text: email ? t('windows.linkCopyAddress') : t('windows.linkCopy') },
   ];
 }

@@ -119,6 +119,7 @@ export interface InfoRepo {
   commits?: { hash: string; message: string; author: string; date: number }[];   // los últimos (para las pantallas de la sala)
   subrepos?: string[];           // carpeta con varios repos: ala con sala de coordinación
   example?: boolean;             // copia de un repo de ejemplo del refugio de serie (la clona el juego: al retirarla va a la papelera)
+  github?: string;               // its origin on GitHub (owner/name, lower case): a GitHub repo with no room offers «Open room» (web/src/ui/openRoom.ts)
 }
 // room: whose task it is (the room of its first conversation; a compare reviewer's copy, the room it reviews for): the
 // client draws its hologram as that room's dweller; author: a started review's look only (reviewLook, a dweller's id);
@@ -209,7 +210,7 @@ export type ServerMessage =
   | { t: 'events'; list: unknown[] }
   | { t: 'integration'; id: string; state: unknown }
   | { t: 'state'; state: Record<string, unknown> }
-  | { t: 'notice'; level: 'info' | 'warning' | 'error'; text: string; question?: NoticeQuestion; group?: NoticeGroup }   // con pregunta, se queda hasta contestarla; group: the sender, to pack the finished ones
+  | { t: 'notice'; level: 'info' | 'warning' | 'error'; text: string; question?: NoticeQuestion; group?: NoticeGroup; openRoom?: string }   // openRoom: a GitHub repo (owner/name) with no room, offered as «Open room»; con pregunta, se queda hasta contestarla; group: the sender, to pack the finished ones
   // a finished task's scrap (and piece) for the economy: the 3D client words its toast with the room's dweller
   | { t: 'reward'; roomId: string; scrap: number; piece?: { name: string; rarity: string } }
   | { t: 'voice'; id: string; state: 'descargando' | 'ready' | 'partial' | 'final' | 'error'; text?: string }   // lo transcrito de un dictado

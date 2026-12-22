@@ -54,6 +54,26 @@ describe('mensajes entre salas', () => {
     expect(x.notices[0]).toContain('Logística → app-web: Investiga los saltos');
   });
 
+  it('to a GitHub repo with no room: the Overseer is offered «Open room» and it is delivered there once it exists; one with a room gets it now', async () => {
+    const x = ctx(), offers: { repo: string; deliver: (roomId: string) => void }[] = [];
+    x.c.offerRoom = (repo, deliver) => offers.push({ repo, deliver });
+    x.c.roomOfRepo = repo => repo.toLowerCase() === 'feverup/express' ? 'express' : undefined;
+    const r = await sendToRoom(x.c, 'tareas', { room: 'feverup/new-repo', message: 'Read the API' });
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain('feverup/new-repo');
+    expect(offers.map(o => o.repo)).toEqual(['feverup/new-repo']);
+    expect(x.fresh).toEqual([]);
+    offers[0].deliver('pagos');
+    await new Promise(ok => setTimeout(ok, 0));
+    expect(x.fresh[0]).toMatchObject({ roomId: 'pagos' });
+    expect(x.fresh[0].prompt).toContain('Read the API');
+    expect((await sendToRoom(x.c, 'tareas', { room: 'FeverUp/express', message: 'b' })).ok).toBe(true);
+    expect(x.fresh[1]).toMatchObject({ roomId: 'express' });
+    expect(offers).toHaveLength(1);
+    // a plain name with no room is still an error
+    expect((await sendToRoom(x.c, 'tareas', { room: 'nowhere', message: 'c' })).ok).toBe(false);
+  });
+
   it('con clave, a la conversación abierta de esa tarea en la sala', async () => {
     const x = ctx({ openSessions: { 'pagos/ABC-4375': 'ses-tarea' } });
     const r = await sendToRoom(x.c, 'express', { room: 'pagos', key: 'abc-4375', message: 'El endpoint cambia de nombre' });

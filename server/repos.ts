@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import type { InfoRepo, InfoWorktree } from '../shared/protocol.ts';
 import { isCloneOfExample } from './examples.ts';
+import { originOf } from './githubClone.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { t } from '../shared/language.ts';
 
@@ -119,6 +120,8 @@ export async function infoRepo(rawPath: string): Promise<InfoRepo> {
   if (lines[0]?.hash) info.lastCommit = lines[0];
   info.commits = lines.slice(0, 6);
   info.worktrees = wts;
+  const github = originOf(filePath);
+  if (github) info.github = github;
   return info;
 }
 

@@ -23,6 +23,7 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviews.openPR': { es: 'Abrir PR', en: 'Open PR' },
   'reviews.compare': { es: 'Comparar', en: 'Compare' },
   'reviews.compareHint': { es: 'La página de comparación del PR desde la copia de su revisión (que empieza si no estaba), la misma que usa su revisión con IA', en: 'The PR\'s compare page from its review\'s copy (started if it wasn\'t), the same one its AI review uses' },
+  'reviews.openRoomHint': { es: 'Su repo no tiene sala: lo clona de GitHub, lo convierte en sala y empieza la revisión con IA', en: 'Its repo has no room: clones it from GitHub, makes it a room and starts the AI review' },
   'reviews.conversation': { es: '💬 abrir conversación', en: '💬 open conversation' },
   'reviews.conversationHint': { es: 'La conversación de esta revisión en el intercomunicador: la abierta, o la última para retomarla con su historial', en: 'This review\'s conversation in the intercom: the open one, or the last one to resume with its history' },
   'reviews.noConversationYet': { es: 'Esta revisión aún no tiene conversación', en: 'This review has no conversation yet' },

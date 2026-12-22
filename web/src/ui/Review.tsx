@@ -19,6 +19,7 @@ import { worktreePlace } from './copies';
 import { useColorsTasks } from './tasks';
 import { cardReview, aiReviewAction } from './reviewCard';
 import { linkMenu } from './linkOptions';
+import { openRoom } from './openRoom';
 import { openReviewConversation } from './reviewConversation';
 
 export const REVIEW_ROOM = 'review';
@@ -74,6 +75,8 @@ export function PanelReview() {
   };
   // «Review» on a PR row (reviewCard.ts): the review's conversation once under way, else it starts its AI review
   const review = (r: Review, p: ReviewPRCard) => { const a = cardReview(r, p); if (a === 'start') aiReview(p); else open(r); };
+  // «Open room» for a PR whose repo has no room (openRoom.ts): cloned and made a room, then its AI review starts
+  const roomFor = (p?: ReviewPRCard) => { if (p) openRoom(p.repo, { type: 'aiReview', url: p.url }); };
   const done = (r?: Review) => { if (!r?.started) return; SFX.click(); client.action('review.finish', { key: r.key }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
   useKeys(e => {
     if (e.code === 'Escape') closePanel();
@@ -85,6 +88,7 @@ export function PanelReview() {
     else if (e.code === 'KeyX') done(sel);
     else if (e.code === 'KeyC' && sel) compare(sel.prs.find(p => aiReviewable(sel, p)));
     else if (e.code === 'KeyI' && sel) aiReview(sel.prs.find(p => aiReviewable(sel, p)));
+    else if (e.code === 'KeyO' && sel) roomFor(sel.prs.find(p => !aiReviewable(sel, p)));
     else if (/^Digit[1-9]$/.test(e.code) && sel?.prs[+e.code.slice(5) - 1]) openLink(sel.prs[+e.code.slice(5) - 1].url);
   }, [columns, col, i, sel]);
   return (
@@ -109,6 +113,7 @@ export function PanelReview() {
                     {(r.started || p.ai?.conversation) && <> · <a href="#" className="review-conversation" title={t('reviews.conversationHint')} onClick={e => { e.preventDefault(); e.stopPropagation(); openReviewConversation(client.action('review.conversation', { url: p.url })); }}>{t('reviews.conversation')}</a></>}
                     <button className="button-workshop" onClick={e => { e.stopPropagation(); review(r, p); }} onDoubleClick={e => e.stopPropagation()}
                       title={t(CARD_REVIEW[cardReview(r, p)] + 'Hint')}>{t(CARD_REVIEW[cardReview(r, p)])}</button>
+                    {!aiReviewable(r, p) && <button className="button-workshop" onClick={e => { e.stopPropagation(); roomFor(p); }} onDoubleClick={e => e.stopPropagation()} title={t('reviews.openRoomHint')}>{t('panels.openRoom')}</button>}
                   </small>))}
                 {r.missing && <small className="dim">{t('reviews.noRoom')}: {r.missing.join(', ')}</small>}
               </div>))}
@@ -121,9 +126,10 @@ export function PanelReview() {
         {sel.started && <button className="button-workshop" onClick={() => done(sel)} title={t('reviews.doneHint')}>X · {t('reviews.done')}</button>}
         {sel.prs.slice(0, 9).map((p, k) => <button key={p.url} className="button-workshop" onClick={() => openLink(p.url)} onContextMenu={linkMenu(p.url)} title={p.title}>{k + 1} · {p.repo}#{p.number}</button>)}
         {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'cmp' + p.url} className="button-workshop" onClick={() => compare(p)} title={t('reviews.compareHint')}>C · {t('reviews.compare')} · {p.repo.split('/').pop()}#{p.number}</button>)}
+        {sel.prs.filter(p => !aiReviewable(sel, p)).map(p => <button key={'room' + p.url} className="button-workshop" onClick={() => roomFor(p)} title={t('reviews.openRoomHint')}>O · {t('panels.openRoom')} · {p.repo}</button>)}
         {sel.prs.filter(p => aiReviewable(sel, p)).map(p => <button key={'ai' + p.url} className="button-workshop" onClick={() => aiReview(p)} title={t('reviewer.aiReviewHint')}>🔍 {p.ai ? aiText(p.ai) : t('reviewer.aiReview')} · {p.repo.split('/').pop()}#{p.number}</button>)}
       </div>}
-      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>Enter</kbd>{t('reviews.open')} {sel?.started && <><kbd>X</kbd>{t('reviews.done')} </>}{sel && <><kbd>1–{Math.min(9, sel.prs.length)}</kbd>{t('reviews.openPR')} </>}{sel?.prs.some(p => aiReviewable(sel, p)) && <><kbd>C</kbd>{t('reviews.compare')} <kbd>I</kbd>{t('reviewer.aiReview')} </>}<kbd>Esc</kbd>{t('menu.close')}</Keys>
+      <Keys><kbd>←→</kbd>{t('panels.column')} <kbd>↑↓</kbd>{t('panels.task')} <kbd>Enter</kbd>{t('reviews.open')} {sel?.started && <><kbd>X</kbd>{t('reviews.done')} </>}{sel && <><kbd>1–{Math.min(9, sel.prs.length)}</kbd>{t('reviews.openPR')} </>}{sel?.prs.some(p => aiReviewable(sel, p)) && <><kbd>C</kbd>{t('reviews.compare')} <kbd>I</kbd>{t('reviewer.aiReview')} </>}{sel?.prs.some(p => !aiReviewable(sel, p)) && <><kbd>O</kbd>{t('panels.openRoom')} </>}<kbd>Esc</kbd>{t('menu.close')}</Keys>
     </Device>
   );
 }

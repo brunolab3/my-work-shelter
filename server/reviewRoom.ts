@@ -163,6 +163,9 @@ export class ReviewRoom {
     return s.dir;
   }
 
+  /** A room was just made (an «Open room» clone): its PRs stop being «no room» on the board now, not at the next round */
+  async roomsChanged() { this.repoRooms = await this.ctx.rooms(); this.publish(); }
+
   /** The started review whose folder holds `cwd` (a conversation's): its PR and folder, for its review page
    *  (prAiReview.ts), also before GitHub answers. Not those sharing a folder from when a review was a task */
   reviewOf(cwd: string): { pr: ReviewPR; folder: string } | undefined {

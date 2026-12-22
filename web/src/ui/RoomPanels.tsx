@@ -25,6 +25,7 @@ import { worktreePlace, roomPlace, interlocutor } from './copies';
 import { claimVisitors, restoreIntercom } from './intercom/state';
 import { openGit } from './git/window';
 import { inspectWorktree, mergeAndClean, discardWorktree, type WorktreeInfo } from './worktreeActions';
+import { afterRoom, type AfterRoom } from './openRoom';
 
 // el resumen del aspecto (shared/appearance.ts) sale en español: se traduce por partes
 const trSummary = (s: string) => { const k = s.indexOf(': '); return tIs(s.slice(0, k)) + ': ' + s.slice(k + 2).split(', ').map(x => tIs(x)).join(', '); };
@@ -63,10 +64,15 @@ function ago(ms: number) { const d = (Date.now() - ms) / 86400_000; return d < 1
 // each step is its own component, with its own menu and keys (the hooks of one step never depend on another's)
 function Gate() {
   const root = live.use(e => e.state?.reposRoot ?? '~');
-  const [step, setStep] = useState<{ type: 'lista' } | { type: 'path'; create: boolean } | { type: 'recruit'; path: string; name: string; create?: boolean; git?: boolean } | { type: 'github' } | { type: 'clone'; repo: string; name: string }>({ type: 'lista' });
-  if (step.type === 'recruit') return <CardNewRecruit {...step} goBack={() => setStep({ type: 'lista' })} />;
+  // «Open room» from elsewhere (openRoom.ts): straight to that repo's clone, and back out closes the panel
+  const [{ repo: asked, then }] = useState<{ repo?: string; then?: AfterRoom }>(() => juego.get().panelData ?? {});
+  const [step, setStep] = useState<{ type: 'lista' } | { type: 'path'; create: boolean } | { type: 'recruit'; path: string; name: string; create?: boolean; git?: boolean } | { type: 'github' } | { type: 'clone'; repo: string; name: string } | { type: 'check'; repo: string }>(asked ? { type: 'check', repo: asked } : { type: 'lista' });
+  const out = asked ? closePanel : undefined;
+  const done = asked ? (id: string) => afterRoom(id, then) : undefined;
+  if (step.type === 'check') return <CheckRepo repo={step.repo} goBack={closePanel} clone={(repo, name) => setStep({ type: 'clone', repo, name })} admit={(path, name) => setStep({ type: 'recruit', path, name })} done={id => afterRoom(id, then)} />;
+  if (step.type === 'recruit') return <CardNewRecruit {...step} goBack={out ?? (() => setStep({ type: 'lista' }))} done={done} />;
   if (step.type === 'github') return <GitHubList goBack={() => setStep({ type: 'lista' })} clone={(repo, name) => setStep({ type: 'clone', repo, name })} admit={(path, name) => setStep({ type: 'recruit', path, name })} />;
-  if (step.type === 'clone') return <CloneRepo repo={step.repo} name={step.name} root={root} goBack={() => setStep({ type: 'github' })} follow={path => setStep({ type: 'recruit', path, name: step.name })} />;
+  if (step.type === 'clone') return <CloneRepo repo={step.repo} name={step.name} root={root} goBack={out ?? (() => setStep({ type: 'github' }))} follow={path => setStep({ type: 'recruit', path, name: step.name })} />;
   if (step.type === 'path') return <AskPath create={step.create} root={root} goBack={() => setStep({ type: 'lista' })} follow={(path, git) => setStep({ type: 'recruit', path, name: path.split('/').filter(Boolean).pop() ?? path, create: step.create, git })} />;
   return <DoorList root={root} pick={(path, name) => setStep({ type: 'recruit', path, name })} path={create => setStep({ type: 'path', create })} github={() => setStep({ type: 'github' })} />;
 }
@@ -178,6 +184,27 @@ function GitHubList({ goBack, clone, admit }: { goBack: () => void; clone: (repo
   );
 }
 
+// «Open room» (openRoom.ts): the repo checked on the server first (you can read it, it isn't archived, it isn't cloned
+// already), then its clone, or its recruit sheet when it is already on the Mac
+function CheckRepo({ repo, goBack, clone, admit, done }: { repo: string; goBack: () => void; clone: (repo: string, name: string) => void; admit: (path: string, name: string) => void; done: (roomId: string) => void }) {
+  const [error, setError] = useState('');
+  useEffect(() => {
+    client.action<RepoGitHub>('github.repo', { text: repo }).then(r => {
+      if (r.cloned?.room) { closePanel(); done(r.cloned.room); }
+      else if (r.archived) { SFX.error(); setError(t('panels.openRoomArchived', { repo: r.repo })); }
+      else if (r.cloned) admit(r.cloned.path, r.cloned.path.split('/').filter(Boolean).pop() ?? r.name);
+      else clone(r.repo, r.name);
+    }).catch(err => { SFX.error(); setError((err as Error).message); });
+  }, []);
+  useKeys(e => { if (e.code === 'Escape') goBack(); });
+  return (
+    <Device label={t('panels.openRoomFor', { repo })} width={56} onClose={goBack}>
+      {error ? <p className="notice-console">{error}</p> : <p className="dim">{t('panels.githubReading')}</p>}
+      <Keys><kbd>Esc</kbd>{t('menu.back')}</Keys>
+    </Device>
+  );
+}
+
 // The clone: its folder (editable; the root by default, a group subfolder too), then git clone's progress; done, on to
 // the recruit sheet. Esc while cloning cancels it (git removes the half-made folder)
 type StateClone = { id: string; path: string; state: 'cloning' | 'done' | 'error' | 'cancelled'; line: string; pct?: number; error?: string };
@@ -223,7 +250,7 @@ function CloneRepo({ repo, name, root, goBack, follow }: { repo: string; name: s
   );
 }
 
-function CardNewRecruit({ path, name, create, git, goBack }: { path: string; name: string; create?: boolean; git?: boolean; goBack: () => void }) {
+function CardNewRecruit({ path, name, create, git, goBack, done }: { path: string; name: string; create?: boolean; git?: boolean; goBack: () => void; done?: (roomId: string) => void }) {
   const used = juego.use(e => e.dwellers.map(h => h.name.toLowerCase()));
   const [seed, setSeed] = useState(() => (Date.now() % 1e9) | 0);
   const [error, setError] = useState('');
@@ -232,7 +259,7 @@ function CardNewRecruit({ path, name, create, git, goBack }: { path: string; nam
   const r = useMemo(() => generateRecruit(seed, used, false, types), [seed]);
   const admit = async () => {
     if (sending) return; setSending(true); setError('');
-    try { await client.action('recruit', { path, create, git, dweller: { ...r, roomId: '' } }); SFX.shortSuccess(); closePanel(); }
+    try { const { id } = await client.action<{ id: string }>('recruit', { path, create, git, dweller: { ...r, roomId: '' } }); SFX.shortSuccess(); closePanel(); done?.(id); }
     catch (err) { SFX.error(); setError((err as Error).message); setSending(false); }
   };
   const items: ItemMenu[] = [{ text: <>{t('panels.digOutTheRoom')} <b>{name}</b> {t('panels.andWelcomeThem')}</> }, { text: t('panels.sendInAnotherRecruit'), hint: 'R' }, { text: t('windows.back') }];

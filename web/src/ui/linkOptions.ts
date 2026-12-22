@@ -7,6 +7,8 @@ import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
 import { webLinkOptions, fileLinkOptions, copyText, type LinkOption, type LinkAction, type LocalKind } from '@shared/linkOptions';
 import { openPage, openWeb, canOpenInside, isLocalServer, revealPage, urlSpot } from './Browsers';
+import { githubLink } from '@shared/openRoom';
+import { githubRoom, openRoom } from './openRoom';
 
 // la conversación en la que está el enlace (el intercomunicador marca la suya)
 const sessionOfLink = (a: Element) => a.closest('[data-session]')?.getAttribute('data-session') ?? undefined;
@@ -24,6 +26,7 @@ function runFile(action: LinkAction, path: string, session?: string) {
 function runWeb(action: LinkAction, u: URL, session?: string) {
   if (action === 'copy') return copy(copyText(u.href));
   if (action === 'browser') { window.open(u.href, '_blank', 'noopener'); SFX.click(); return; }   // Electron: the system's (electron/main.cjs)
+  if (action === 'room') { const g = githubLink(u.href); if (g) openRoom(g.repo); return; }
   if (isLocalServer(u)) openPage(u.href, u.host + u.pathname.replace(/\/$/, ''), session);
   else openWeb(u.href);
 }
@@ -31,7 +34,11 @@ function copy(text: string) {
   navigator.clipboard?.writeText(text).then(() => { SFX.shortSuccess(); addNotice('info', t('windows.linkCopied', { text })); }, () => SFX.notAllowed());
 }
 
-const webOptions = (u: URL) => webLinkOptions(u.href, { inside: isLocalServer(u) || canOpenInside(u.href), spot: urlSpot(u.href)?.name });
+// a GitHub repo's or PR's link also goes to its room, or offers «Open room» (openRoom.ts)
+const webOptions = (u: URL) => {
+  const g = githubLink(u.href);
+  return webLinkOptions(u.href, { inside: isLocalServer(u) || canOpenInside(u.href), spot: urlSpot(u.href)?.name, github: g && { repo: g.repo, room: githubRoom(g.repo)?.name } });
+};
 
 // one list at a time
 let open: { box: HTMLElement; goBack: Element | null; pick: (i: number) => void; buttons: HTMLButtonElement[] } | null = null;

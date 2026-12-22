@@ -397,6 +397,7 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.surface.usageHook': { es: 'Uso: ./shelter enganchar <id> [--socket ruta]', en: 'Usage: ./shelter enganchar <id> [--socket path]' },
   'server.surface.usage': { es: 'Uso: ./shelter superficie [--lista] · ./shelter enganchar <id>', en: 'Usage: ./shelter superficie [--lista] · ./shelter enganchar <id>' },
   // revisiones de PR que no llegan a ninguna conversación (server/prReviews.ts)
+  'server.roomOffered': { es: 'Un habitante quiere escribir a {repo}, que no tiene sala.', en: 'A dweller wants to write to {repo}, which has no room.' },
   'server.reviewNoRoom': { es: 'Revisión nueva en el PR #{number} de {repo}: ese repo no tiene sala en el refugio.', en: 'New review on PR #{number} in {repo}: that repo has no room in the shelter.' },
   'server.reviewNoWorktree': { es: 'Revisión nueva en el PR #{number} de {repo} (rama {branch}), y en «{room}» no hay ningún worktree de su tarea: es raro. Organiza la sala por tareas (panel de la sala) y se la paso.', en: 'New review on PR #{number} in {repo} (branch {branch}), and “{room}” has no worktree for its task: that is odd. Organise the room by tasks (room panel) and I will hand it over.' },
   'server.reviewCouldNotOpen': { es: 'Revisión nueva en el PR #{number} de {repo}: no he podido abrir la conversación de su worktree (¿límite de sesiones?). Lo vuelvo a intentar en un minuto.', en: 'New review on PR #{number} in {repo}: I could not open the conversation in its worktree (session limit?). I will try again in a minute.' },
