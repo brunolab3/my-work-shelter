@@ -246,7 +246,8 @@ question without interrupting; Ctrl+C (or `/stop`) stops the dweller; ⌘U or dr
   answered from the Claude app or claude.ai/code. A repo room can also keep its own Remote Control server on, to start
   new sessions from the phone.
 - **Slack remote control** (optional, with your own Slack app): approval requests arrive by direct message to answer
-  yes/no from your phone, and writing to the bot lists the open conversations to send them to Remote Control. It never
+  yes/no from your phone, and writing to the bot lists the open conversations to send them to your phone
+  (Remote Control in place, as above). It never
   sends what's said ([`docs/surface.md`](docs/surface.md#slack-remote-control)).
 
 ## Integrations

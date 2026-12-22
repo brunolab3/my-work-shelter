@@ -104,7 +104,8 @@ shows (one use, 10 minutes; five failed attempts expire it).
   or mouse in the last 2 minutes) it keeps waiting.
 - **Status**: the chat only holds the open decisions and, always last, one status message with the rooms and their
   open conversations (dweller, title, state and end time), with a 📱 button per conversation (and another for all)
-  that hands it over to Remote Control to continue in the Claude app. It's edited quietly as conversations change and
+  that sends it to your phone: Remote Control in place, so it stays in the game and is also followed from the Claude app
+  ([to the phone](#to-the-phone-with-remote-control)). It's edited quietly as conversations change and
   moves below each new decision; writing anything brings it to the bottom. After a restart, the decisions left in the
   chat (no longer valid) are deleted.
 
