@@ -76,6 +76,7 @@ interface Session {
   textInTurn?: boolean; askHeld?: boolean;
   reviewGranted?: boolean;   // the Overseer allowed posting on PRs from this conversation (reviewGate)
   relaunching?: boolean;     // closed by the Chrome switch to launch again with resume (chrome()): not an error
+  phone?: boolean;           // Remote Control wanted on (phone()): turned on again at each launch, off when it closes
   // an API error in this turn (a usage limit, overloaded...): the SDK may still end the turn as a success
   apiErrorInTurn?: { error: string; text: string };
   shipments: Promise<void>;   // los mensajes con imágenes tardan un poco en prepararse: salen en orden
@@ -86,6 +87,8 @@ interface Session {
 
 export interface RoomsResolver {
   pathRoom(filePath: string): string | undefined; reposOfShelter?(): string[];
+  // the name a conversation with Remote Control on shows in the Claude app and claude.ai/code (its place and title)
+  phoneName?(s: SessionSummary): string;
   // in a task worktree, where its plans and reports go (server/annex.ts: taskAnnex); '' elsewhere
   taskAnnex?(roomId: string, worktree: string): string;
   // las herramientas del juego para decorar la sala (server/roomDecor.ts), en las salas de repo: un servidor MCP por sesión
@@ -256,7 +259,7 @@ export class Sessions extends EventEmitter {
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
     x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();
-    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.chrome, x.r.chromeOffline, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
+    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.chrome, x.r.chromeOffline, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
     const key = signature();
     const u = this.lastEmission.get(x.r.id);
     if (u && u.key === key) return;
@@ -496,6 +499,8 @@ export class Sessions extends EventEmitter {
     x.q = query({ prompt: queue, options: options });
     x.alive = true; x.closing = false;
     this.consume(x, x.q);
+    // relaunched (Chrome switch, a resume after an error or a restart) with Remote Control on: on again in the new process
+    if (x.phone) this.remoteControl(x).catch(e => { x.phone = false; this.add(x, this.input('error', t('server.phone.failed', { error: (e as Error).message }))); this.play(x); });
   }
 
   private message(content: string | Record<string, unknown>[], uuid: string = randomUUID()): SDKUserMessage {
@@ -620,6 +625,9 @@ export class Sessions extends EventEmitter {
     } finally {
       if (x.q === q) {
         x.alive = false;
+        // Remote Control lives in the process: gone with it (wanted still, unless it closed: the next launch turns it on)
+        x.r.phone = x.r.phoneUrl = undefined;
+        if (x.closing) x.phone = false;
         this.emptyPending(x, t('server.sessionEnded'));
         if (x.queue.length && !x.closing) this.add(x, this.input('system', t('server.queueNotDelivered', { texts: quotedList(x.queue.map(q => q.text)) })));
         x.queue = [];
@@ -864,7 +872,13 @@ export class Sessions extends EventEmitter {
       else pet = { id, type: 'permission', tool: name, title: permissionTitle(name, e), input: describeInput(name, e), reason: op.decisionReason || undefined, canAlways: Boolean(op.suggestions?.length) && !op.suppressAlwaysAllowRule, ofHelper };
       const p: Pending = { pet, input: e, suggestions: op.suggestions, resolver };
       x.pending.push(p);
-      op.signal.addEventListener('abort', () => { const i = x.pending.indexOf(p); if (i >= 0) { x.pending.splice(i, 1); resolver({ behavior: 'deny', message: t('server.cancelled') }); this.refreshPending(x); } });
+      // Claude Code withdraws it when it was answered elsewhere (on the phone, with Remote Control on): the card goes away
+      op.signal.addEventListener('abort', () => {
+        const i = x.pending.indexOf(p); if (i < 0) return;
+        x.pending.splice(i, 1); resolver({ behavior: 'deny', message: t('server.cancelled') });
+        if (x.r.phone) this.add(x, this.input('system', t('server.phone.answered', { title: pet.title })));
+        this.refreshPending(x);
+      });
       this.add(x, this.input('system', `❓ ${pet.title}`));
       this.refreshPending(x);
       this.emit('wait', { ...x.r });
@@ -1012,6 +1026,41 @@ export class Sessions extends EventEmitter {
     const off = chromeOffline(dialog, browsers);
     if (JSON.stringify(off) === JSON.stringify(x.r.chromeOffline)) return;
     x.r.chromeOffline = off; this.play(x);
+  }
+
+  // Remote Control in place (SECURITY.md): the live query is also reachable from claude.ai/code and the Claude phone app
+  // while it stays in the game (intercom, queue, gates, Pending). A stopped conversation is resumed to be reachable
+  async phone(id: string, on: boolean) {
+    const x = this.must(id);
+    if (x.options.reviewer) throw new Error(t('server.phone.notHere'));
+    if (x.r.state === 'closed' || x.closing) throw new Error(t('server.thatConversationIsClosedResume'));
+    if (!on) {
+      const was = x.phone || x.r.phone;
+      x.phone = false;
+      if (x.alive && x.r.phone) await (x.q as any)?.enableRemoteControl?.(false).catch(() => {});
+      x.r.phone = x.r.phoneUrl = undefined;
+      if (was) this.add(x, this.input('system', t('server.phone.off')));
+      this.play(x);
+      return;
+    }
+    if (x.phone && x.r.phone) return;
+    if (!x.r.claudeId && !x.alive) throw new Error(t('server.isStillStartingTakeIt', { title: x.r.title }));
+    x.phone = true;
+    if (!x.alive && !x.trustWaiting) { await this.launch(x, x.r.claudeId); return; }   // launch() turns it on
+    try { await this.remoteControl(x); } catch (e) { x.phone = false; this.play(x); throw new Error(t('server.phone.failed', { error: (e as Error).message })); }
+  }
+
+  // enableRemoteControl isn't in the SDK's types (as the Chrome calls): guarded. Its answer carries the session's page
+  private async remoteControl(x: Session) {
+    const q = x.q as any;
+    if (typeof q?.enableRemoteControl !== 'function') throw new Error(t('server.phone.unsupported'));
+    const answer = await q.enableRemoteControl(true, this.resolver.phoneName?.(x.r) ?? x.r.title);
+    if (x.q !== q) return;
+    if (!x.phone) { await q.enableRemoteControl(false).catch(() => {}); return; }   // switched off while it answered
+    const url = answer?.session_url;
+    x.r.phone = true; x.r.phoneUrl = typeof url === 'string' && url.startsWith('https://claude.ai/') ? url : undefined;
+    this.add(x, this.input('system', t('server.phone.on')));
+    this.play(x);
   }
 
   // Pregunta lateral: no interrumpe ni entra en el historial. Usa el control interno side_question y, si no existe,

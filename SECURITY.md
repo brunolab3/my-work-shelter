@@ -85,6 +85,11 @@ It is designed as a local application for a single person on their Mac:
   you that week); the game holds no Slack token, and without a connector in that session the Slack awards are skipped.
   A candidate keeps only the award, the message's date, its permalink and a one-line reason the session writes, never
   the message's text (`proposeMedal` rejects anything else as evidence), and only counts once you accept it.
+- **Remote Control in place** (`sessions.phone` in `server/sessions.ts`): only when you turn it on for a
+  conversation, its live Claude Code process is reachable from claude.ai/code and the Claude phone app on your own
+  account, until you turn it off or the conversation closes. It is not a new writer: turns sent from there run in the
+  same process, under the same permission mode, Pending and hooks (`mergeGate`, `reviewGate`, own worktree). A request
+  can be answered there instead of in the game. Anyone signed in to your Claude account can reach it while it is on.
 - **Slack remote control** (optional, with your own app; `server/remoteBot.ts` and `server/slackBot.ts`): over Socket
   Mode (no open ports: the server opens the connection to Slack), with only `chat:write` and `im:history` and the
   `message.im` event. It sends approval requests exactly as the dialog shows them, in plain-text blocks (invisible

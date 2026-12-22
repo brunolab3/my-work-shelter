@@ -23,6 +23,7 @@ import { setTab, changeAttachments, attach, removeAttachment } from './state';
 import { answerWithFiles } from '@shared/pastedText';
 import { useEscDouble, useDrop, laterDone, ModePicker, ComposerHelp } from './composer';
 import { ChromeSwitch, ChromeNotice } from './chrome';
+import { PhoneSwitch } from './phone';
 import { isChromeTool } from '@shared/chrome';
 
 // ---------------------------------------------------------------- conversación viva
@@ -223,6 +224,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
         {s.lateral && !s.lateral.answer && <span className="dim"> · {t('windows.sideQuestion')}</span>}
         <Usage s={s} compact={compact} />
         <ChromeSwitch s={s} />
+        <PhoneSwitch s={s} />
         <ModePicker s={s} open={modeOpen} setOpen={setModeOpen} />
       </div>}
       {!s.pending && (

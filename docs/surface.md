@@ -69,18 +69,21 @@ open sessions on that repo that run on this Mac. It's a separate process (`serve
 restarting or closing the game, is recorded in `DATOS/remote-control/` and, when the server starts, is turned back on
 if it had died; it's turned off from the same panel or when the room is retired or relinked. The first time, Claude
 Code asks you to accept Remote Control: the game detects it, stops it and explains how to accept it once in the
-room's terminal. Intercom conversations don't show up there (they go through the SDK, without Remote Control).
+room's terminal. It is for starting new sessions from the phone; the game's own conversations go to the phone in place
+(below).
 
 ## To the phone with Remote Control
 
-The 📱 button in the intercom (or "Continue … on your phone (Remote Control)" in ⌘K) takes that conversation to an
-iTerm tab with `claude --resume <id> --remote-control "<repo>:<TASK>"` (the worktree's task or the key in the title;
-without one, `<repo>:<title>`; `remoteName` in `shared/tasks.ts`): it keeps running on your Mac and opens, under that
-name, from the Claude app on your phone or claude.ai/code. While open outside it's a visitor in its room: bring it
-back from the robot. "Everything to your phone" (Esc → Leave the shelter, or ⌘K) does the same with every open conversation, in a new
-window; terminals stay in the game. As when going to the surface, the conversation closes in the shelter first. It
-needs the Mac awake. Server: `surface.takeOut` with `remoto` (`server/main.ts`) and `resumeCommand`
-(`server/desktop.ts`).
+The conversation stays in the game and is also reachable from the Claude app on your phone and claude.ai/code: Remote
+Control is turned on in its live Claude Code process (`enableRemoteControl` on the SDK query, `sessions.phone` in
+`server/sessions.ts`), named by its place and title («Room · KEY · title»). The intercom's status line and the plain
+rail have a ○/◉ 📱 Phone switch, with «Open at claude.ai» (its `session_url`) while on; the 📱 window button, «… to
+your phone» in ⌘K and the remote bot's buttons turn it on too, and "Everything to your phone" (Esc → Leave the shelter,
+or ⌘K) does it for every open conversation. The queue, the gates (`mergeGate`, `reviewGate`, own worktree) and Pending
+hold for turns sent from the phone: they run in the same process. A request answered on the phone is withdrawn by
+Claude Code and leaves Pending with a «answered on the phone» line. It goes off with the switch, or when the
+conversation closes or goes to the surface; a relaunch (the Chrome switch, a resume after an error) turns it on again.
+It needs the game open and the Mac awake.
 
 ## Slack remote control
 

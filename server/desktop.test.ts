@@ -20,8 +20,6 @@ describe('salir a la superficie: comandos', () => {
   });
   it('no acepta identificadores raros ni deja escapar las comillas', () => {
     expect(() => resumeCommand({ claudeId: 'x; rm -rf ~', cwd: '/a' })).toThrow();
-    expect(resumeCommand({ claudeId: ID, cwd: '/a', remote: "Ana · it's", continueLast: true })).toBe(`cd '/a' && claude --resume ${ID} --remote-control ${quotes("Ana · it's")} ${quotes(promptContinue())}`);
-    expect(resumeCommand({ claudeId: ID, cwd: '/a', remote: ' ' })).toBe(`cd '/a' && claude --resume ${ID} --remote-control 'work-shelter'`);
     expect(quotes("it's")).toBe(`'it'\\''s'`);
     expect(hookCommand('/r/shelter', '/tmp/s.sock', "sala:a'b::2")).toBe(`exec '/r/shelter' enganchar 'sala:a'\\''b::2' --socket '/tmp/s.sock'`);
   });

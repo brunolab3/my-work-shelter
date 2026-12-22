@@ -63,7 +63,7 @@ import { raisedSessionLimit } from './sessionLimit.ts';
 import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { tonesForRepeated } from '../shared/recruits.ts';
 import { startPlace } from './startPlace.ts';
-import { placeLabel, pRTask, remoteName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
+import { placeLabel, pRTask, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
 import { stagingHost, stagingHostsOf } from '../shared/chrome.ts';
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
@@ -75,7 +75,7 @@ import { STYLE_PALETTE, areaByType, isArea } from '../shared/sectors.ts';
 import { isLanguage, setLanguage, locale, tIs, roomNameIs } from '../shared/language.ts';
 import * as controlRemoto from './remoteControl.ts';
 import { SlackRemote } from './slackBot.ts';
-import { REMOTE_DELAY_MS, type RemoteDeps } from './remoteBot.ts';
+import { REMOTE_DELAY_MS, label, type RemoteDeps } from './remoteBot.ts';
 import { sanitizeLook, TYPES_STOCK } from '../shared/appearance.ts';
 import { t } from '../shared/language.ts';
 import { planLimits } from './planLimits.ts';
@@ -277,6 +277,7 @@ const ctxRooms: CtxRooms = {
 const toolOutputs = new ToolOutputs(path.join(DATA, 'outputs'));
 toolOutputs.clear();
 const sessions = new Sessions({
+  phoneName: s => label(s, placeOf(s)),
   pathRoom, reposOfShelter: () => gitPaths(),
   taskAnnex: (roomId, worktree) => {
     const key = taskKey(worktreeTask({ path: worktree }));
@@ -329,7 +330,7 @@ const remoteDeps: RemoteDeps = {
   rooms: () => store.state.rooms.filter(s => isRoomOfRepo(s.type) || sessions.list().some(x => x.roomId === s.id && x.state !== 'closed')).map(s => ({ id: s.id, name: roomNameIs(s) })),
   place: placeOf,
   respond: (id, requestId, decision, responses) => sessions.respond(id, requestId, decision, undefined, responses),
-  aRemoteControl: ids => exitASurface(ids ? { sessions: ids, remote: true, windowNew: true } : { all: true, remote: true, windowNew: true }),
+  aRemoteControl: ids => toPhone(ids),
 };
 const slackRemote = new SlackRemote({ data: DATA, ...remoteDeps });
 
@@ -438,8 +439,7 @@ async function exitASurface(d: Record<string, any>) {
 }
 async function upload(d: Record<string, any>, idsSes: string[]) {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  // al móvil (remoto) solo van las conversaciones: Remote Control no lleva terminales
-  const idsTerm = d.remote ? [] : d.all ? terminals.openSessions().filter(t => !t.fuera).map(t => t.id) : list(d.terminals).filter(id => terminals.exists(id));
+  const idsTerm = d.all ? terminals.openSessions().filter(t => !t.fuera).map(t => t.id) : list(d.terminals).filter(id => terminals.exists(id));
   const notices: string[] = [];
   const roomOf = (cwd: string) => { const s = store.state.rooms.find(x => x.id === pathRoom(cwd)); return s ? roomNameIs(s) : path.basename(cwd); };
   // primero las terminales (al momento); las conversaciones que trabajan tardan un poco en pararse
@@ -450,22 +450,20 @@ async function upload(d: Record<string, any>, idsSes: string[]) {
   const open = async (items: ItemDesktop[], windowNew: boolean) => { try { app = await openInDesktop(items, { windowNew }); return true; } catch (e) { notices.push((e as Error).message); return false; } };
   if (terms.length) await open(terms, !!d.windowNew);
   const taken = (await Promise.all(idsSes.map(id => sessions.takeOut(id).catch(e => { notices.push((e as Error).message); return null; })))).filter(Boolean) as Awaited<ReturnType<typeof sessions.takeOut>>[];
-  // con Remote Control (d.remoto), también se sigue desde el móvil: la app de Claude la lista con este mismo nombre
-  // con el nombre `repo:TAREA` (remoteName): así se reconoce en el móvil y, al volver, en la lista del visitante
-  const remoteOf = (cwd: string) => {
-    const room = store.state.rooms.find(s => s.id === pathRoom(cwd)), wt = pathWorktree(cwd);
-    return { repo: room?.path ? path.basename(room.path) : room?.name ?? path.basename(cwd), wt: wt ? { path: wt, branch: Object.values(repos).flatMap(i => i.worktrees).find(w => w.path === wt)?.branch } : undefined };
-  };
-  const conv = taken.map(r => {
-    const title = `${placeOf(r)} · ${r.title}`, rc = remoteOf(r.cwd);
-    return { title, command: resumeCommand(d.remote ? { ...r, remote: remoteName(rc.repo, r.title, rc.wt) } : r) };
-  });
+  const conv = taken.map(r => ({ title: `${placeOf(r)} · ${r.title}`, command: resumeCommand(r) }));
   if (conv.length && !(await open(conv, !!d.windowNew && !terms.length)))
     notices.push(t('server.conversationsSavedResume', { commands: taken.map(r => `claude --resume ${r.claudeId}`).join(', ') }));
-  if (d.remote && conv.length) broadcast({ t: 'notice', level: 'info', text: t('server.remoteControlOpened', { app: app || 'iTerm' }) });
-  else if (terms.length || conv.length) broadcast({ t: 'notice', level: 'info', text: t('server.surface.toTheSurface', { n: conv.length, m: terms.length, app: app || t('server.surface.yourDesktop') }) });
+  if (terms.length || conv.length) broadcast({ t: 'notice', level: 'info', text: t('server.surface.toTheSurface', { n: conv.length, m: terms.length, app: app || t('server.surface.yourDesktop') }) });
   for (const a of notices) broadcast({ t: 'notice', level: 'warning', text: a });
   return { sessions: conv.length, terminals: terms.length, notices, app };
+}
+// To the phone: Remote Control in place on those live conversations (all, without ids); they stay in the game
+// (sessions.phone). The intercom's 📱, ⌘K, the Esc menu and the remote bot's buttons
+async function toPhone(ids?: string[]) {
+  const live = sessions.list().filter(s => s.state !== 'closed' && (ids ? ids.includes(s.id) : !sessions.get(s.id)?.options.reviewer));
+  const notices: string[] = [];
+  const done = await Promise.all(live.map(s => sessions.phone(s.id, true).then(() => true, e => { notices.push(`${placeOf(s)} · ${s.title}: ${(e as Error).message}`); return false; })));
+  return { sessions: done.filter(Boolean).length, notices };
 }
 // A la app de Claude: una conversación abierta se cierra antes en el juego (no se escribe en dos sitios a la vez);
 // una del archivo (claudeId) va tal cual, si no está viva aquí
@@ -1394,6 +1392,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'applyClient': return applyClient();
     case 'restartGame': return restartGame();
     case 'surface.takeOut': return exitASurface(d);
+    case 'surface.phone': return toPhone(Array.isArray(d.sessions) ? d.sessions.map(String) : undefined);
     case 'surface.claudeApp': return toClaudeApp(d);
     case 'presence': lastUse = d.active ? Date.now() : 0; if (d.active) away = false; return true;
     // the top bar's memory chip (web/src/ui/RunningThings.tsx): read only while its popover is open
@@ -1814,6 +1813,10 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'inUse': inUse.set(ws, new Set(Array.isArray(m.sessions) ? m.sessions.map(String) : [])); break;
     case 'sideQuestion': await sessions.lateral(m.sessionId, m.question); break;
     case 'permissionMode': await sessions.mode(m.sessionId, m.mode); break;
+    case 'phone':
+      try { await sessions.phone(m.sessionId, !!m.on); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
+      catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }
+      break;
     case 'chrome':
       try { await sessions.chrome(m.sessionId, !!m.on); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
       catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }

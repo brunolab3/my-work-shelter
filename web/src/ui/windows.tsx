@@ -57,11 +57,11 @@ export function windowShortcut(e: KeyboardEvent | React.KeyboardEvent, a: Window
 }
 
 export const FLAG_SHORTCUT = `${CMD}${MAC ? '⇧' : ''}P`;
-export function WindowButtons({ maximized, minimize, toggleMaximize, close, closesThat, takeOut, takesThat, wingApp, remote, flag }: { maximized: boolean; minimize: () => void; toggleMaximize: () => void; close: () => void; closesThat: string; takeOut?: () => void; takesThat?: string; wingApp?: () => void; remote?: () => void; flag?: { on: boolean; toggle: () => void } }) {
+export function WindowButtons({ maximized, minimize, toggleMaximize, close, closesThat, takeOut, takesThat, wingApp, remote, remoteOn, flag }: { maximized: boolean; minimize: () => void; toggleMaximize: () => void; close: () => void; closesThat: string; takeOut?: () => void; takesThat?: string; wingApp?: () => void; remote?: () => void; remoteOn?: boolean; flag?: { on: boolean; toggle: () => void } }) {
   return (
     <span className="buttons-window">
       {flag && <button className={'console-x button-mark' + (flag.on ? ' checked' : '')} onClick={flag.toggle} aria-pressed={flag.on} title={t(flag.on ? 'windows.flag.clear' : 'windows.flag.set', { shortcut: FLAG_SHORTCUT })}>⚑</button>}
-      {remote && <button className="console-x" onClick={remote} title={t('windows.continueOnYourPhone')}>📱</button>}
+      {remote && <button className={'console-x button-mark' + (remoteOn ? ' checked' : '')} onClick={remote} aria-pressed={!!remoteOn} title={t(remoteOn ? 'windows.phone.onHint' : 'windows.continueOnYourPhone')}>📱</button>}
       {wingApp && <button className="console-x" onClick={wingApp} title={t('windows.continueThisConversationInThe')}>✳</button>}
       {takeOut &&<button className="console-x" onClick={takeOut} title={t('windows.popWhatOutToA', { what: takesThat ?? t('windows.thisTab'), shortcut: `${CMD}${MAC ? '⇧' : ''}E` })}>↗</button>}
       <button className="console-x" onClick={minimize} title={t('windows.minimizeToTheBarBelow', { shortcut: `${CMD}↓` })}>_</button>

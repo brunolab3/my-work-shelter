@@ -146,13 +146,6 @@ export function newWorktreeOf(cmd: string): { path?: string; branch?: string; cw
   return null;
 }
 
-/** El nombre de una conversación en Remote Control (la app de Claude y claude.ai/code): `repo:TAREA` (la del worktree o,
- *  si no, la clave del título) y, sin tarea, `repo:título`. `wt`: el worktree en el que trabaja, si es uno */
-export function remoteName(repo: string, title: string, wt?: { path: string; branch?: string }): string {
-  const task = (wt && worktreeTask(wt)) ?? textKey(title);
-  return `${repo}:${task ?? (title.trim() || 'work-shelter')}`;
-}
-
 // The tasks' palette: 16 well-distinct colors (no reds, which mean faults and blocks, nor NO_TASK_COLOR), ordered so each
 // one moves away from the previous ones. The server gives each new task the least used among recent ones and saves it
 // (server/taskColors.ts): so two tasks at a time almost never share a color.

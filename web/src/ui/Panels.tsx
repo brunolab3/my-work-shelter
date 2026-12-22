@@ -23,7 +23,7 @@ import { FRAME_RATES, frameRate, setFrameRate } from '../ui-core/frameRate';
 import { MEMORY_LIMITS, hasMemoryWatch, memoryLimit, setMemoryLimit } from './memoryWatchdog';
 import { MEMORY_THRESHOLDS } from '@shared/runningThings';
 import { memoryThreshold, setMemoryThreshold } from './runningList';
-import { takeASurface } from './surface';
+import { takeASurface, allToPhone } from './surface';
 import { reloadView } from '../ui-core/view';
 import { Usage } from './usage';
 import { t, language, setLanguage, LANGUAGES, tIs } from '@shared/language';
@@ -494,7 +494,7 @@ function Exit() {
   const items: (ItemMenu & { f: () => void })[] = [
     { text: t('menu.stay'), f: goBack },
     { text: t('menu.goToTheSurface'), hint: t(hasAny ? 'menu.everythingOpenToYourDesktop' : 'menu.nothingOpenToTakeOut'), powerOff: !hasAny, f: () => { if (!hasAny) { SFX.notAllowed(); return; } closePanel(); takeASurface({ all: true }); } },
-    { text: t('menu.everythingToYourPhone'), hint: t(liveCount ? 'menu.openConversationsWithRemoteControl' : 'menu.noOpenConversations'), powerOff: !liveCount, f: () => { if (!liveCount) { SFX.notAllowed(); return; } closePanel(); takeASurface({ all: true, remote: true, windowNew: true }); } },
+    { text: t('menu.everythingToYourPhone'), hint: t(liveCount ? 'menu.openConversationsWithRemoteControl' : 'menu.noOpenConversations'), powerOff: !liveCount, f: () => { if (!liveCount) { SFX.notAllowed(); return; } closePanel(); allToPhone(); } },
     { text: liveCount ? (liveCount === 1 ? t('menu.leaveAndStopTheLive') : t('menu.leaveAndStopTheN', { n: liveCount })) : t('menu.leaveTheShelter'), danger: true, f: () => { SFX.powerOff(); client.send({ t: 'quit' }); openPanel('farewell'); } },
   ];
   const pick = (k: number) => items[k].f();

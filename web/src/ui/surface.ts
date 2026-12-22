@@ -2,9 +2,9 @@
 // (iTerm, o Terminal). Lo hace el servidor (server/desktop.ts); aquí solo se pide y se avisa si no se puede.
 import { client, addNotice } from '../net/client';
 import { SFX } from '../ui-core/audio';
+import { t } from '@shared/language';
 
-// `remoto`: las conversaciones salen con Remote Control (se siguen también desde el móvil)
-export function takeASurface(what: { sessions?: string[]; terminals?: string[]; all?: boolean; remote?: boolean; windowNew?: boolean }) {
+export function takeASurface(what: { sessions?: string[]; terminals?: string[]; all?: boolean; windowNew?: boolean }) {
   SFX.click();
   client.action('surface.takeOut', what).catch((e: Error) => {
     SFX.notAllowed();
@@ -19,4 +19,13 @@ export function toClaudeApp(what: { sessionId?: string; claudeId?: string }) {
     SFX.notAllowed();
     addNotice('error', e.message);
   });
+}
+
+// To the phone: Remote Control in place on every open conversation (server/main.ts toPhone); they stay in the game
+export function allToPhone() {
+  SFX.click();
+  client.action<{ sessions: number; notices: string[] }>('surface.phone', {}).then(r => {
+    if (r.sessions) addNotice('info', t('menu.nOnYourPhone', { n: r.sessions }));
+    for (const n of r.notices) addNotice('warning', n);
+  }).catch((e: Error) => { SFX.notAllowed(); addNotice('error', e.message); });
 }

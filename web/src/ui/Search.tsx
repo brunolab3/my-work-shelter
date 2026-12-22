@@ -15,7 +15,8 @@ import { SFX } from '../ui-core/audio';
 import { MAC } from './windows';
 import { openPanel, goA, busy, openGitOfRoom } from './Panels';
 import { minimizeIntercom, openConversation, resumeConversation, ago, sessionInView } from './intercom/state';
-import { toClaudeApp, takeASurface } from './surface';
+import { toClaudeApp, allToPhone } from './surface';
+import { togglePhone } from './intercom/phone';
 import { reloadView } from '../ui-core/view';
 import { sessionPlace, placeOf, interlocutor, roomPlace, talkerPlace } from './copies';
 import { openBrowser } from './Browsers';
@@ -87,8 +88,8 @@ function actions(): Action[] {
   const toView = sessionInView();
   return [
     ...(toView ? [{ id: 'app-claude', text: t('panels.continueTitleInTheClaude', { title: toView.title || t('windows.thisConversation') }), hint: t('panels.itClosesHere'), keys: 'claude app escritorio desktop abrir sacar', f: () => toClaudeApp({ sessionId: toView.id }) },
-      { id: 'remote-control', text: t('panels.continueTitleOnYourPhone', { title: toView.title || t('windows.thisConversation') }), hint: t('panels.itClosesHere'), keys: 'remote control movil móvil phone telefono teléfono mobile', f: () => takeASurface({ sessions: [toView.id], remote: true }) }] : []),
-    { id: 'all-to-phone', text: t('menu.everythingToYourPhone'), hint: t('menu.openConversationsWithRemoteControl'), keys: 'remote control movil móvil phone telefono teléfono mobile superficie todo', f: () => takeASurface({ all: true, remote: true, windowNew: true }) },
+      { id: 'remote-control', text: t('panels.continueTitleOnYourPhone', { title: toView.title || t('windows.thisConversation') }), hint: t('panels.itStaysHere'), keys: 'remote control movil móvil phone telefono teléfono mobile', f: () => togglePhone(toView, true) }] : []),
+    { id: 'all-to-phone', text: t('menu.everythingToYourPhone'), hint: t('menu.openConversationsWithRemoteControl'), keys: 'remote control movil móvil phone telefono teléfono mobile superficie todo', f: () => allToPhone() },
     { id: 'waiting', text: t('panels.goToWhoeverIsWaiting'), key: 'Q', keys: 'pendiente permiso pregunta urgente', f: () => { const h = busy([...j.dwellers, ...j.copies]).find(x => x.state === 'waiting' || x.state === 'error'); if (h) goA(h.room, h.place, true); else SFX.notAllowed(); } },
     { id: 'busy', text: t('panels.whoIsBusy'), hint: t('panels.workingWaitingBrokenDown'), key: 'Tab', keys: 'ocupados trabajos estado', f: () => { onShelter(); openPanel('busy'); } },
     { id: 'map', text: t('panels.shelterMap'), hint: t('panels.fastTravelToAnyRoom'), key: 'M', keys: 'mapa viajar salas', f: () => { onShelter(); openPanel('map'); } },

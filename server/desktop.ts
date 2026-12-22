@@ -20,8 +20,7 @@ const MODES_CLI = ['acceptEdits', 'auto', 'plan', 'dontAsk', 'manual'];
 // si estaba trabajando, se interrumpe en el juego y sigue fuera sin que haga falta pedírselo
 export const promptContinue = () => t('prompt.continueOutside');
 
-// `remoto`: con Remote Control (se sigue también desde claude.ai/code y la app de Claude del móvil), con ese nombre
-export interface Resume { claudeId: string; cwd: string; continueLast?: boolean; model?: string; effort?: string; permissions?: string; remote?: string }
+export interface Resume { claudeId: string; cwd: string; continueLast?: boolean; model?: string; effort?: string; permissions?: string }
 export function resumeCommand(r: Resume) {
   if (!UUID.test(r.claudeId)) throw new Error(t('server.invalidConversationIdentifier'));
   const a = ['cd', quotes(r.cwd), '&&', 'claude', '--resume', r.claudeId];
@@ -30,7 +29,6 @@ export function resumeCommand(r: Resume) {
   if (r.permissions === 'bypassPermissions') a.push('--dangerously-skip-permissions');
   else if (r.permissions && MODES_CLI.includes(r.permissions)) a.push('--permission-mode', r.permissions);
   // siempre con nombre: sin él, el texto de «continuar» se tomaría por el nombre de la sesión
-  if (r.remote !== undefined) a.push('--remote-control', quotes(r.remote.trim() || 'work-shelter'));
   if (r.continueLast) a.push(quotes(promptContinue()));
   return a.join(' ');
 }

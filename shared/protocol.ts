@@ -86,6 +86,8 @@ export interface SessionSummary {
   permissionMode?: string;
   chrome?: boolean;              // Claude in Chrome on (shared/chrome.ts): the switch's state
   chromeOffline?: ChromeOffline; // on, but the extension didn't answer: the notice and its install or reconnect page
+  phone?: boolean;               // Remote Control on in place: reachable from claude.ai/code and the Claude phone app
+  phoneUrl?: string;             // its page at claude.ai/code (enableRemoteControl's session_url)
   worktree?: string;
   error?: string;
   limit?: { resetsAt: number; resumeAt?: number };   // stopped by the usage limit: resumes on its own (server/limitResume.ts)
@@ -170,6 +172,7 @@ export type ClientMessage =
   | { t: 'sideQuestion'; sessionId: string; question: string }
   | { t: 'permissionMode'; sessionId: string; mode: string }
   | { t: 'chrome'; sessionId: string; on: boolean; request?: string }   // the Claude in Chrome switch: relaunches it with resume
+  | { t: 'phone'; sessionId: string; on: boolean; request?: string }    // Remote Control in place on the live conversation
   | { t: 'history'; roomId: string; cwd?: string; request: string }   // cwd: un worktree de la sala (el archivo de una copia holográfica)
   | { t: 'loadConversation'; roomId: string; claudeId: string; limit?: number; request: string }   // limit: only the last ones
   | { t: 'log'; sessionId: string; request: string }

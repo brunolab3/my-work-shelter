@@ -25,7 +25,8 @@ import { live } from '../net/client';
 import { keyboard } from '../ui-core/keyboard';
 import { windowShortcut, WindowButtons, Tabs, Confirmation, nthTab, nextTab } from './windows';
 import { interlocutor, copyCaption } from './copies';
-import { takeASurface, toClaudeApp } from './surface';
+import { toClaudeApp } from './surface';
+import { togglePhone } from './intercom/phone';
 import { makeRoomForIntercom } from './Browsers';
 import { withText, type WindowCom } from './intercomSync';
 import { intercoms, inRunning, urgency, sessionOf, win, update, newTab, ensureIntercom, activate, minimizeIntercom, toggleMaximize, askClose, closeAlready, takeTab, tabItem, useFlags, toggleFlag, tabConversation } from './intercom/state';
@@ -102,7 +103,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
           <span className="grid" aria-hidden />
           <span className={'pilot ' + (worst?.state ?? 'off')} aria-hidden />
           <span className="console-label">{copy ? <>{t('windows.intercom')} · {t('windows.holographicCopyOfAuthor', { author: copy.nameAuthor })} · {copyCaption(copy)} · {h.nameRoom}</> : <>{t('windows.intercom')} · {h.name} · {h.nameRoom}</>}</span>
-          <WindowButtons flag={flagOf(s, flags) === undefined ? undefined : { on: !!flagOf(s, flags), toggle: () => toggleFlag(s) }} takeOut={s ? () => takeTab(hid, p.id) : undefined} wingApp={s ? () => toClaudeApp({ sessionId: s.id }) : undefined} remote={s ? () => takeASurface({ sessions: [s.id], remote: true }) : undefined} takesThat={t('windows.thisConversation')} maximized={v.maximized} minimize={minimizeIntercom} toggleMaximize={() => toggleMaximize(hid)} close={() => askClose(hid)} closesThat={t('windows.theIntercomAndItsConversations')} />
+          <WindowButtons flag={flagOf(s, flags) === undefined ? undefined : { on: !!flagOf(s, flags), toggle: () => toggleFlag(s) }} takeOut={s ? () => takeTab(hid, p.id) : undefined} wingApp={s ? () => toClaudeApp({ sessionId: s.id }) : undefined} remote={s ? () => togglePhone(s) : undefined} remoteOn={!!s?.phone} takesThat={t('windows.thisConversation')} maximized={v.maximized} minimize={minimizeIntercom} toggleMaximize={() => toggleMaximize(hid)} close={() => askClose(hid)} closesThat={t('windows.theIntercomAndItsConversations')} />
         </div>
         <Tabs items={items} confirming={!!v.confirm} active={v.active} activate={pid => activate(hid, pid)} close={pids => askClose(hid, pids)} onNew={() => newTab(hid)} opensThat={copy ? t('windows.newTabAnotherJobInside') : t('windows.newTabAnotherJobWith')} />
         <div className="console-body">
