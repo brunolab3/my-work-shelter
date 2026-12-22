@@ -251,7 +251,9 @@ const KIND_PR: Record<PRBoard['state'], string> = { open: 'pr-open', draft: 'pr-
 export const trTextPR = (p: PRBoard) => prText(p).split(' · ').map(x => tIs(x)).join(' · ');
 const prBadge = (p: PRBoard) => <span className={'badge-pr ' + KIND_PR[p.state] + (p.state === 'open' && p.review === 'CHANGES_REQUESTED' ? ' pr-changes' : '') + (p.checks === 'FAILURE' || p.checks === 'ERROR' ? ' pr-ci-bad' : '')} title={`${p.repo}#${p.number} · ${trTextPR(p)}`}>#{p.number} {trTextPR(p)}</span>;
 // coordinacion: el tablero abierto desde una sala de coordinación (P planifica ahí; si no, en la primera que haya)
-export function JiraBoard({ goBack, coordination, onWorkLog }: { goBack: () => void; coordination?: string; onWorkLog?: () => void }) {
+// page: a page of its own (the plain client's Planning), not a panel: it yields every key to a game panel open over it,
+// and Esc with nothing to cancel to the Esc menu
+export function JiraBoard({ goBack, coordination, onWorkLog, page }: { goBack: () => void; coordination?: string; onWorkLog?: () => void; page?: boolean }) {
   const ints = live.use(e => e.integrations);
   const sessions = live.use(e => e.sessions);
   const rooms: any[] = live.use(e => e.state?.rooms ?? []);
@@ -313,6 +315,7 @@ export function JiraBoard({ goBack, coordination, onWorkLog }: { goBack: () => v
   const withPreflight = !!taskSel && taskHasPRs(taskSel.key, selPrs);
   const preflight = () => { if (!taskSel) return; SFX.click(); openPreflight(taskSel.key, kanban.current?.querySelector('.card-issue.sel')); };
   useKeys(e => {
+    if (page && (juego.get().panel || (e.code === 'Escape' && !move))) return false;
     if (move) {
       if (e.code === 'Escape') setMove(null);
       else if (e.code === 'Enter' || e.code === 'KeyE') confirm();
@@ -334,7 +337,7 @@ export function JiraBoard({ goBack, coordination, onWorkLog }: { goBack: () => v
     else if (e.code === 'KeyP' && startBy) plan(taskSel);
     else if (e.code === 'KeyF' && withPreflight) preflight();
     else if (e.code === 'KeyU' && onWorkLog) { SFX.click(); onWorkLog(); }
-  }, [columns, col, i, taskSel, selPrs, startBy, withPreflight, coord?.id, move, jira, onWorkLog]);
+  }, [columns, col, i, taskSel, selPrs, startBy, withPreflight, coord?.id, move, jira, onWorkLog, page]);
   const demo = jira?.demo || gh?.demo;
   return (
     <Device label={`${coordination ? (coord?.name ?? t('panels.logistics')).toUpperCase() + ' · ' + t('panels.split') : t('panels.planning')} · ${t('panels.myJiraTasks')}${demo ? ' · DEMO' : ''}`} width={96} height onClose={goBack}>

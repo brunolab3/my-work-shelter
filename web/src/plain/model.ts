@@ -12,19 +12,20 @@ import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
 import { taskColor, worktreeTask } from '@shared/tasks';
 import type { PanelId } from './slots';
 
-/** The plain client's top tabs. Board and Deploy are pages; the rest list their rooms in the sidebar. The game-only
- *  rooms (hydroponics, gallery, disco, bodyshop) have none */
+/** The plain client's top tabs. Board, Planning (the Planning room's Jira board) and Deploy (the Logistics room's
+ *  deployment plan) are pages; the rest list their rooms in the sidebar. The Logistics room (coordination) talks in
+ *  Rooms. The game-only rooms (hydroponics, gallery, disco, bodyshop) have none */
 export const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vault', 'settings'] as const;
 export type Section = typeof SECTIONS[number];
-const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'planning', coordination: 'planning', review: 'review', git: 'work', comms: 'work', calendar: 'work', vault: 'vault', bridge: 'settings', gate: 'settings' };
+const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'planning', coordination: 'rooms', review: 'review', git: 'work', comms: 'work', calendar: 'work', vault: 'vault', bridge: 'settings', gate: 'settings' };
 export const sectionOf = (roomType: string): Section | undefined => SECTION_OF[roomType];
-export const hasSidebar = (s: Section) => s !== 'board' && s !== 'deploy';
+export const hasSidebar = (s: Section) => s !== 'board' && s !== 'planning' && s !== 'deploy';
 
 /** A room's tabs, by its type, the first one where it opens: where one talks to a dweller (repo rooms, Logistics, the
  *  Bridge) the conversation and the room panel, or on a task the conversation and its PRs; the Review room its board,
  *  its conversation and Git, or on a review's copy (its tasks: a PR's review, a compare reviewer) its conversation and
  *  the board, so the board's ways to a review's conversation (`shelter:go` with `talk`, world.ts) land there; Version
- *  Control its Git client; the rest (Planning, Comms, Calendar, Vault, Gate) only their board */
+ *  Control its Git client; the rest (Comms, Calendar, Vault, Gate) only their board. Planning is a page */
 export function roomTabs(roomType: string, onTask: boolean): (PanelId | 'room')[] {
   if (roomType === 'repo' || roomType === 'coordination' || roomType === 'bridge') return onTask ? ['conversation', 'taskprs'] : ['conversation', 'room'];
   if (roomType === 'review') return onTask ? ['conversation', 'review'] : ['review', 'conversation', 'git'];

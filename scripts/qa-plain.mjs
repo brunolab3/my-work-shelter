@@ -4,7 +4,7 @@
 // has only its conversation and room panel (no generic tabs) and Version Control its Git client, a room's conversation is
 // its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
 // Terminal, the task's PRs tab, the task's Merge and clean and Discard, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
-// Planning has trophies and the career ladder, a review's copy (a compare reviewer) opens docked in the Review room's conversation tab, R opens the logbook, and no request or module loads Three.js (the
+// Planning is only the Jira board (trophies from ⌘K), the Logistics room is in Rooms, a review's copy (a compare reviewer) opens docked in the Review room's conversation tab, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-board-task-<id>, plain-board-others, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
 // plain-panel-<name>, plain-switcher.
@@ -151,8 +151,9 @@ try {
   await pg.waitForSelector(`[data-testid^="plain-room-"]`, { timeout: 15000 }).catch(() => {});
   const rooms = await pg.$$eval(`[data-testid^="plain-room-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
   check(rooms.length >= 2, 'the test shelter\'s rooms are listed: ' + rooms.join(', '));
-  if (rooms.length) {
-    await pg.click(id('plain-room-' + rooms[0])); await sleep(300);
+  // (a repo room: the Logistics room, also in Rooms, comes first)
+  if (rooms.includes('qa-alpha')) {
+    await pg.click(id('plain-room-qa-alpha')); await sleep(300);
     // a repo room opens on its conversation, with its room panel (the game's RoomMenu) as its other tab, and nothing else
     check(await pg.$eval(id('plain-paneltab-conversation'), x => x.getAttribute('aria-selected')).catch(() => null) === 'true', 'a repo room opens on its conversation');
     const tabs = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
@@ -408,25 +409,31 @@ try {
   // the Deploy tab is the game's deployment board
   await pg.click(id('plain-tab-deploy')); await sleep(500);
   check(await pg.waitForSelector(`${id('plain-deploy')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Deploy shows the game\'s deployment board');
-  // Planning opens on the game's Planning console (Jira board, Sync update, trophies…); the intercom and terminals the
-  // panels opened are put away first, as they float over the devices
+  await pg.screenshot({ path: `${dir}/plain-deploy.png` });
+  // Planning is only the Planning room's Jira board, full width: no sidebar, no tabs, no console menu; the intercom and
+  // terminals the panels opened are put away first, as they float over the boards
   await pg.evaluate(() => { window.__game.set({ talkingWith: null }); window.__windows.terminals.set(e => ({ list: e.list.map(x => ({ ...x, minimized: true })) })); });
-  await pg.click(id('plain-tab-planning')); await sleep(300);
-  if (await pg.$(id('plain-room-logistics'))) {
-    await pg.click(id('plain-room-logistics')); await sleep(500);
-    check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Planning opens on its console');
-    // its menu: Sync update, trophies and the career ladder (Linear and the commander only with Linear or a dweller)
-    const console_ = pg.locator(`${id('plain-panel-room')} .options-console`);
-    const items = ['Sync update: what was done for each task', '🏆 Trophies and career', 'Verify my career ladder', 'Draft my career ladder'];
-    const missing = [];
-    for (const x of items) if (!(await console_.getByText(x, { exact: true }).count())) missing.push(x);
-    check(!missing.length, 'Planning\'s menu has Sync update, trophies and the ladder; missing: ' + (missing.join(', ') || 'none'));
-    await console_.getByText(items[1], { exact: true }).click().catch(() => {});
-    check(await pg.locator(id('plain-panel-room')).locator('.console-label', { hasText: 'TROPHIES AND CAREER' }).waitFor({ timeout: 5000 }).then(() => true, () => false), 'Trophies opens the game\'s trophies and career');
-    await pg.screenshot({ path: `${dir}/plain-trophies.png` });
-    await pg.keyboard.press('Escape'); await sleep(300);
-    check(await console_.isVisible(), 'Esc on the trophies goes back to Planning\'s menu');
-  }
+  await pg.click(id('plain-tab-planning')); await sleep(500);
+  check(await pg.locator(id('plain-planning')).locator('.console-label', { hasText: 'MY JIRA TASKS' }).waitFor({ timeout: 10000 }).then(() => true, () => false), 'Planning opens straight on the Jira board');
+  check(!(await pg.$(`${id('plain-sidebar')}, .plain-tabs, ${id('plain-planning')} .options-console`)), 'Planning has no sidebar, tabs or console menu');
+  await pg.screenshot({ path: `${dir}/plain-planning.png` });
+  // the Logistics room (coordination) talks in Rooms; its deployment plan stays in Deploy
+  await pg.click(id('plain-tab-rooms')); await sleep(300);
+  check(!!(await pg.$(id('plain-room-tareas'))), 'the Logistics room is in the Rooms sidebar');
+  // Sync update, trophies and the ladder: from ⌘K, over the Planning page
+  await pg.keyboard.press('Meta+k'); await pg.waitForSelector(id('plain-switcher'), { timeout: 5000 }).catch(() => {});
+  await pg.keyboard.type('trophies'); await sleep(300);
+  await pg.click(id('plain-find-trophies')).catch(() => {}); await sleep(500);
+  check(await pg.locator(id('plain-window-panels')).locator('.console-label', { hasText: 'TROPHIES AND CAREER' }).waitFor({ timeout: 5000 }).then(() => true, () => false), '⌘K «Trophies» opens the game\'s trophies and career');
+  check(await pg.getAttribute(id('plain-tab-planning'), 'aria-selected') === 'true', '… on the Planning page');
+  await pg.screenshot({ path: `${dir}/plain-trophies.png` });
+  // the board leaves the keys to the panels over it and Esc to the menu
+  const panelLabel = pg.locator(id('plain-window-panels')).locator('.console-label');
+  await pg.keyboard.press('Escape'); await sleep(300);
+  check(!(await panelLabel.count()), 'Esc closes the trophies, over the Jira board');
+  await pg.keyboard.press('Escape');
+  check(await panelLabel.getByText('OVERSEER MENU').waitFor({ timeout: 5000 }).then(() => true, () => false), 'Esc on the Jira board opens the Esc menu');
+  await pg.keyboard.press('Escape'); await sleep(300);
   // R: the full logbook (the game's key, with no intercom or device in front: the Board has none)
   await pg.click(id('plain-tab-board')); await sleep(300);
   await pg.keyboard.press('r');
@@ -466,11 +473,14 @@ try {
     await pg.keyboard.press('Escape'); await sleep(200);
     if (await device.count()) await pg.keyboard.press('Escape');
   }
-  for (const [key, room] of [['n', 'comms'], ['c', 'calendar'], ['l', 'logistics']]) {
+  for (const [key, room] of [['n', 'comms'], ['c', 'calendar']]) {
     await pg.click(id('plain-tab-board')); await sleep(200);
     await pg.keyboard.press(key); await sleep(400);
     check((await current()).includes(room), `${key} goes to ${room}`);
   }
+  await pg.click(id('plain-tab-board')); await sleep(200);
+  await pg.keyboard.press('l'); await sleep(400);
+  check(!!(await pg.$(id('plain-planning'))), 'l goes to Planning\'s Jira board');
   // the top bar's counters run the same keys: Tab opens «Happening now», N and C go to their rooms
   const counter = k => pg.locator(`${id('plain-hud')} button.counter`, { has: pg.locator('.key', { hasText: new RegExp(`^${k}$`) }) }).first();
   await counter('Tab').click(); await sleep(300);
@@ -482,7 +492,7 @@ try {
     check((await current()).includes(room), `the ${key} counter goes to ${room}`);
   }
   await pg.click(id('plain-tab-board')); await sleep(200);
-  await pg.keyboard.press('g'); await sleep(600);
+  await pg.keyboard.press('g'); await pg.waitForSelector(id('plain-panel-git'), { state: 'visible', timeout: 5000 }).catch(() => {});
   check(await pg.isVisible(id('plain-panel-git')) && (await current()).includes('git'), 'g from the Board shows the git client in the Git room');
   check(await pg.evaluate(() => typeof window.__exitShelter === 'function' && typeof window.__surface === 'function'), 'closing the window and the panic key have their hooks (__exitShelter, __surface)');
   // notices and the app window's ties (ui/appWindow.ts), with Electron's window bridge stood in by the init script

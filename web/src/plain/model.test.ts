@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget } from './model';
+import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -136,7 +136,16 @@ describe('which tabs a room gets', () => {
   it('Review its board, conversation and Git, Version Control its Git client, the rest only their board', () => {
     expect(roomTabs('review', false)).toEqual(['review', 'conversation', 'git']);
     expect(roomTabs('git', false)).toEqual(['git']);
-    for (const type of ['logistics', 'comms', 'calendar', 'vault', 'gate']) expect(roomTabs(type, false)).toEqual(['room']);
+    for (const type of ['comms', 'calendar', 'vault', 'gate']) expect(roomTabs(type, false)).toEqual(['room']);
+  });
+});
+
+describe('which section a room goes in', () => {
+  it('Planning is only the Planning room\'s Jira board, a page with no sidebar; the Logistics room talks in Rooms', () => {
+    expect(sectionOf('logistics')).toBe('planning');
+    expect(sectionOf('coordination')).toBe('rooms');
+    expect((['board', 'planning', 'deploy'] as const).some(hasSidebar)).toBe(false);
+    expect((['rooms', 'review', 'work', 'vault', 'settings'] as const).every(hasSidebar)).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
-// Planning, Deploy, Review, Work, Vault, Settings), the sidebar with the section's rooms and their tasks (holograms in
+// Planning, Deploy, Review, Work, Vault, Settings), the pages (Board, Planning's Jira board, Deploy), the sidebar with the section's rooms and their tasks (holograms in
 // their task's color), the room in front with its type's tabs (model.ts: roomTabs; its board, sections.tsx, and the
 // panels, panels.tsx), the ⌘K switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the
 // next or previous one, t the terminal in front's room or task, as the game's T), also over the conversation's menus.
@@ -19,6 +19,7 @@ import { juego } from '../ui/gameState';
 import { takeCmdK, useFinderRows, runRow, type Row } from '../ui/Search';
 import { switchView } from '../ui/Panels';
 import { DeploymentBoard } from '../ui/Deploy';
+import { JiraBoard } from '../ui/Operations';
 import { PLANNING_ROOM } from '@shared/layout';
 import { jiraBoard, myPRs, readJiraTasks, taskTitle } from '../ui/tasks';
 
@@ -110,6 +111,9 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
 }
 
 // the game's deployment plan (the coordination room's, as its room panel opens it): blockers, pre-flight, the plan
+// Planning: only the Planning room's Jira board, full width (Sync update, trophies, the ladder and Linear: ⌘K); it
+// leaves the keys to a game panel open over it and Esc to the menu
+const PlanningPage = () => <div className="plain-panel" data-testid="plain-planning"><Stage><JiraBoard page goBack={() => {}} /></Stage></div>;
 const DeployPage = () => <div className="plain-panel" data-testid="plain-deploy"><Stage><DeploymentBoard roomId={PLANNING_ROOM} goBack={() => {}} /></Stage></div>;
 
 // ⌘K: the rooms and tasks of the shell, then the game's finder (Search.tsx: conversations, actions, PR lists,
@@ -200,7 +204,7 @@ export function Shell() {
       && !!document.querySelector('.plain-main [data-intercom-frame]') && jump(e), true);
     return () => { window.removeEventListener('keydown', onKey); off(); };
   }, []);
-  const body = section === 'board' ? <Board rooms={all} /> : section === 'deploy' ? <DeployPage />
+  const body = section === 'board' ? <Board rooms={all} /> : section === 'planning' ? <PlanningPage /> : section === 'deploy' ? <DeployPage />
     : <><Sidebar rooms={all.filter(r => r.section === section)} all={all} /><Main rooms={all.filter(r => r.section === section)} /></>;
   return (
     <div className="plain-frame">
