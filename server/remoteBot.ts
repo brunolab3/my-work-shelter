@@ -13,6 +13,8 @@
 // silently, when something changes, and never sent again unless it is gone; below it, the open decisions. What is
 // resolved (here, in the shelter or on another remote) and those of conversations no longer there are deleted. What was
 // written is saved (`Trail`): after a restart, the earlier decisions (no longer valid) are deleted and the summary updated.
+// A deletion the channel refuses (too old) collapses the message into one line; one that fails on the way (network) is
+// tried again until it goes, also after a restart, so a stale decision never stays in full.
 import path from 'node:path';
 import { t, locale } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
@@ -26,6 +28,7 @@ export const REMOTE_DELAY_MS = 3 * 60_000;
 const RECHECK_MS = 30_000;
 const STATUS_MS = 4_000;     // el estado se pone al día como mucho cada tanto (se edita: no avisa)
 const NOTE_MS = 2 * 60_000;  // lo que contesta un botón (Remote Control abierto…) se lee en el estado un rato
+const RETRY_MS = 60_000;     // a deletion that failed on the way is tried again this often
 const MAX_REQUEST = 3500;   // lo que no cabe entero en un mensaje no se aprueba desde el móvil
 
 /** Un botón: lo que se lee y lo que vuelve al pulsarlo (≤ 64 bytes, para que quepa en cualquier canal) */
@@ -164,7 +167,13 @@ export abstract class RemoteBot<R> {
   /** lo que quedó escrito (guardado por el canal en su archivo) y cómo guardarlo */
   protected abstract trail(): Trail<R> | undefined;
   protected abstract saveTrail(r: Trail<R>): void;
+  /** that failure was the channel refusing it, so nothing happened there; otherwise (timeout, network, its own outage)
+   *  it may have gone through, and doing it again could leave it twice in the chat */
+  protected didNothing(_e: unknown) { return true; }
 
+  // resolved messages whose deletion failed on the way, and the line each collapses into if the channel refuses it
+  private undeleted: { ref: R; line: string }[] = [];
+  private retryTimer?: ReturnType<typeof setTimeout>;
   private stateRef?: R;
   private stateSignature = '';
   private stateTimer?: ReturnType<typeof setTimeout>;
@@ -179,14 +188,20 @@ export abstract class RemoteBot<R> {
   protected async resume() {
     if (!this.ready()) return;
     const r = this.trail();
-    for (const ref of r?.requests ?? []) await this.deleteMessage(ref).catch(() => {});
+    for (const ref of r?.requests ?? []) await this.removeRef(ref, t('server.remoteExpired'));
     this.stateRef = r?.state;
     this.persist();
     await this.setState();
   }
   /** Al desemparejar: lo escrito se olvida (el chat ya no es suyo) */
-  protected forget() { this.sent.clear(); this.stateRef = undefined; this.stateSignature = ''; clearTimeout(this.stateTimer); this.stateTimer = undefined; }
-  private persist() { this.saveTrail({ requests: [...this.sent.values()].flatMap(e => e.ref !== undefined ? [e.ref] : []), state: this.stateRef }); }
+  protected forget() {
+    this.sent.clear(); this.undeleted = []; this.stateRef = undefined; this.stateSignature = '';
+    clearTimeout(this.stateTimer); this.stateTimer = undefined; clearTimeout(this.retryTimer); this.retryTimer = undefined;
+  }
+  private persist() {
+    const sent = [...this.sent.values()].flatMap(e => e.ref !== undefined ? [e.ref] : []);
+    this.saveTrail({ requests: [...sent, ...this.undeleted.map(x => x.ref)], state: this.stateRef });
+  }
 
   /** The summary message: only one, edited where it is, silently, only if it changed (`force`: even if not, which also
    *  finds out whether it was deleted by hand). A new one is posted only when there is none or it can't be edited
@@ -328,8 +343,32 @@ export abstract class RemoteBot<R> {
   // resuelta: el mensaje de la petición se borra; si el canal no deja, se queda en una línea, sin el comando, el diff
   // ni el plan
   private async removeMessage(e: Sent<R>, how: string) {
-    if (e.ref === undefined) return;
-    try { await this.deleteMessage(e.ref); }
-    catch { await this.collect(e.ref, visible(`${how} · ${e.who} · ${e.pet.title}`)).catch(() => {}); }
+    if (e.ref !== undefined) await this.removeRef(e.ref, visible(`${how} · ${e.who} · ${e.pet.title}`));
+  }
+  private async removeRef(ref: R, line: string) {
+    if (!await this.settle(ref, line)) { this.undeleted.push({ ref, line }); this.retryLater(); }
+  }
+  // deleted, or collapsed into `line` when the channel refuses (too old to delete); a failure on the way (a connection
+  // that went stale while idle) gets one more try at once. False: still there, in full
+  private async settle(ref: R, line: string) {
+    for (let tries = 2; tries--;) {
+      try { await this.deleteMessage(ref); return true; }
+      catch (e) {
+        if (!this.didNothing(e)) { console.error(`${this.channel}:`, (e as Error).message); continue; }
+        try { await this.collect(ref, line); return true; }
+        catch (e2) { if (this.didNothing(e2)) return true; }   // already gone
+      }
+    }
+    return false;
+  }
+  private retryLater() {
+    if (this.retryTimer || !this.undeleted.length) return;
+    this.retryTimer = setTimeout(async () => {
+      this.retryTimer = undefined;
+      if (!this.ready()) return;
+      for (const x of this.undeleted.splice(0)) await this.removeRef(x.ref, x.line);
+      this.persist();
+    }, RETRY_MS);
+    this.retryTimer.unref?.();
   }
 }

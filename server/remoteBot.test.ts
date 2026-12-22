@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { RemoteBot, listingView, type RemoteDeps, type Trail, type View } from './remoteBot.ts';
 import { t } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
@@ -16,14 +16,23 @@ class FakeBot extends RemoteBot<number> {
   chat = new Map<number, View>();
   log: string[] = [];
   private id = 100;
-  private saved?: Trail<number>;
+  saved?: Trail<number>;
+  // the next deletions fail: `net` on the way (may be passing), `refuse` refused by the channel (too old)
+  failDelete: ('net' | 'refuse')[] = [];
   protected ready() { return true; }
   protected approves() { return true; }
   protected async post(v: View) { const id = this.id++; this.chat.set(id, v); this.log.push(`post ${id}`); return id; }
   protected async changeButtons(id: number, v: View) { this.edit(id, v); }
   protected async collect(id: number, text: string) { this.edit(id, { text, rows: [] }); }
   protected async edit(id: number, v: View) { this.log.push(`edit ${id}`); if (!this.chat.has(id)) throw new Error('gone'); this.chat.set(id, v); }
-  protected async deleteMessage(id: number) { this.log.push(`delete ${id}`); this.chat.delete(id); }
+  protected async deleteMessage(id: number) {
+    this.log.push(`delete ${id}`);
+    const f = this.failDelete.shift();
+    if (f) throw Object.assign(new Error(f), { net: f === 'net' });
+    this.chat.delete(id);
+  }
+  protected didNothing(e: unknown) { return !(e as { net?: boolean }).net; }
+  restart(chat: Map<number, View>) { this.chat = chat; return this.resume(); }
   protected trail() { return this.saved; }
   protected saveTrail(r: Trail<number>) { this.saved = r; }
   tap(data: string) { return this.press(data, async () => {}); }
@@ -49,6 +58,50 @@ describe('remote control chat', () => {
     // answered: its message goes, the summary stays where it was
     await bot.tap('ok:1');
     expect([...bot.chat.keys()]).toEqual([100, 102]);
+  });
+
+  it('a deletion that fails on the way is tried again (once at once, then later, also after a restart) until it goes', async () => {
+    vi.useFakeTimers();
+    try {
+      const a = session('a', { state: 'waiting', pending: PERMISSION });
+      const bot = mount([a]);
+      await bot.request(a);
+      bot.failDelete = ['net', 'net'];
+      a.pending = undefined; a.state = 'working';
+      await bot.request(a);
+      // still in the chat, in full, and saved: a restart now would try it too
+      expect(bot.chat.get(100)!.text).toMatch(/^❓/);
+      expect(bot.saved!.requests).toEqual([100]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(bot.chat.has(100)).toBe(false);
+      expect(bot.saved!.requests).toEqual([]);
+
+      // after a restart: a failure on the way keeps it in the trail instead of forgetting it
+      const again = mount([]);
+      again.saved = { requests: [7] };
+      again.failDelete = ['net', 'net'];
+      await again.restart(new Map([[7, { text: '❓ old', rows: [] }]]));
+      expect(again.saved!.requests).toEqual([7]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(again.chat.has(7)).toBe(false);
+      expect(again.saved!.requests).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a deletion the channel refuses (too old) collapses the message into one line: never a stale question in full', async () => {
+    const a = session('a', { state: 'waiting', pending: PERMISSION });
+    const bot = mount([a]);
+    await bot.request(a);
+    bot.failDelete = ['refuse'];
+    a.pending = undefined;
+    await bot.request(a);
+    expect(bot.chat.get(100)).toEqual({ text: `${t('server.remoteAnsweredElsewhere')} · Studio · Fix the login · Run a command`, rows: [] });
+    expect(bot.saved!.requests).toEqual([]);
+    const again = mount([]);
+    again.saved = { requests: [7] };
+    again.failDelete = ['refuse'];
+    await again.restart(new Map([[7, { text: '❓ old', rows: [] }]]));
+    expect(again.chat.get(7)!.text).toBe(t('server.remoteExpired'));
   });
 
   it('a summary deleted by hand: the next refresh posts a new one, which is the one edited from then on', async () => {

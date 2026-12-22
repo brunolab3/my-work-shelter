@@ -97,6 +97,7 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.remoteDenied': { es: '🚫 Denegado', en: '🚫 Denied' },
   'server.remoteAnswered': { es: '💬 Respondido', en: '💬 Answered' },
   'server.remoteAnsweredElsewhere': { es: '✔︎ Resuelto en otro sitio (el refugio u otro mando)', en: '✔︎ Resolved elsewhere (the shelter or another remote)' },
+  'server.remoteExpired': { es: '✔︎ Ya no está pendiente (el juego se reinició)', en: '✔︎ No longer pending (the game restarted)' },
   'server.remoteContinueOnPhone': { es: '📱 Seguir en el móvil', en: '📱 Continue on the phone' },
   'server.theConversationContinuesInThe': { es: 'La conversación sigue en la app de Claude.', en: 'The conversation continues in the Claude app.' },
   'server.withoutGithubConnectedDemoThere': { es: 'Sin GitHub conectado (DEMO) no hay PR de verdad que organizar: conéctalo en la cámara acorazada.', en: 'Without GitHub connected (DEMO) there are no real PRs to organise: connect it in the vault.' },
