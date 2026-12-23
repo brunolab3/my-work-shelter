@@ -635,6 +635,8 @@ export const PANELS: Record<string, LocalizedText> = {
   'panels.shelterSearch': { es: 'Buscador del refugio', en: 'Shelter search' },
   'panels.searchConversationsActionsDwellersOr': { es: 'Buscar conversaciones, acciones, habitantes o salas…', en: 'Search conversations, actions, dwellers or rooms…' },
   'panels.scheduledMessages': { es: 'Mensajes programados', en: 'Scheduled messages' },
+  'panels.scheduledOpen': { es: '{n} mensajes programados: verlos (M)', en: '{n} scheduled messages: see them (M)' },
+  'panels.scheduledBack': { es: 'volver al calendario', en: 'back to the calendar' },
   'panels.scheduledNone': { es: 'Ningún mensaje programado', en: 'No scheduled messages' },
   'panels.scheduledFor': { es: '{when} · {room}', en: '{when} · {room}' },
   'panels.scheduledToRoom': { es: '→ {room}', en: '→ {room}' },

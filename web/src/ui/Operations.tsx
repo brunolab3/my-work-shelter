@@ -116,10 +116,20 @@ export function PanelPlanning() {
   const now = Date.now();
   const next = events.filter(ev => ev.end > now).sort((a, b) => a.start - b.start)[0];
   const [agenda, setAgenda] = useState(false);
+  // the messages the dwellers left for later (server/scheduled.ts): a count on the key line, their list in its own view
+  const [seeScheduled, setSeeScheduled] = useState(false);
+  const showScheduled = seeScheduled && scheduled.length > 0;
+  const scheduledRef = useRef<HTMLUListElement>(null);
   const [notice, setNotice] = useState('');
   const refresh = async () => { setNotice(t('panels.readingCalendars')); await Promise.all(CALENDAR_SOURCES.map(f => client.action('integration.refresh', { source: f }).catch(() => {}))); if (calendarProblems(live.get().integrations).length) { setNotice(t('panels.someCalendarsNotRead')); SFX.notAllowed(); } else { setNotice(t('panels.upToDate')); SFX.shortSuccess(); } };
   useKeys(e => {
-    if (e.code === 'Escape') closePanel();
+    if (showScheduled) {
+      if (e.code === 'Escape' || e.code === 'KeyM') { setSeeScheduled(false); SFX.close(); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') scheduledRef.current?.scrollBy({ top: 60 });
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') scheduledRef.current?.scrollBy({ top: -60 });
+    }
+    else if (e.code === 'Escape') closePanel();
+    else if (e.code === 'KeyM' && scheduled.length) { setSeeScheduled(true); SFX.open(); }
     else if (e.code === 'KeyA') { setAgenda(x => !x); SFX.toggle(); }
     else if (e.code === 'KeyR') refresh();
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') { setDay(d => Math.min(6, d + 1)); setI(0); SFX.tick(); }
@@ -127,7 +137,19 @@ export function PanelPlanning() {
     else if (e.code === 'ArrowDown' || e.code === 'KeyS') { setI(x => Math.min(list.length - 1, x + 1)); SFX.tick(); }
     else if (e.code === 'ArrowUp' || e.code === 'KeyW') { setI(x => Math.max(0, x - 1)); SFX.tick(); }
     else if ((e.code === 'Enter' || e.code === 'KeyE') && sel) sel.videollamada ? openOutside(sel.videollamada) : openNotice(sel);
-  }, [list, sel]);
+  }, [list, sel, showScheduled, scheduled.length]);
+  const roomName = (id: string) => rooms.find(y => y.id === id)?.name;
+  if (showScheduled) return (
+    <Device label={t('panels.agendaCalendar')} width={80}>
+      <p className="dim">⏰ {t('panels.scheduledMessages')} · {scheduled.length}</p>
+      <ul className="agenda scheduled-rows list-scrollable" ref={scheduledRef}>{scheduled.map(x => (
+        <li key={x.id} title={x.message}>
+          <span className="when" title={describeWhen(x.when)}>{describeWhenShort(x.when)}</span>
+          <span><b>{scheduledSender(x, roomName)}</b> {t('panels.scheduledToRoom', { room: scheduledTarget(x, roomName) })} <span className="dim">{x.message.replace(/\s+/g, ' ')}</span></span>
+        </li>))}</ul>
+      <Keys><kbd>↑↓</kbd>{t('panels.scroll')} <kbd>Esc</kbd>{t('panels.scheduledBack')}</Keys>
+    </Device>
+  );
   return (
     <Device label={t('panels.agendaCalendar')} width={80}>
       <p>{next ? <>{t('panels.next')} <b>{next.title}</b> <span className="dim">· {next.start <= now ? t('windows.justNow') : fmtDayShort.format(next.start) + ' ' + fmtHour.format(next.start)} · {SOURCES[next.source]}</span></> : <span className="dim">{t('panels.noUpcomingEvents')}</span>}</p>
@@ -161,16 +183,8 @@ export function PanelPlanning() {
         {sel.place && <p className="dim">{t('panels.location')} {sel.place}</p>}
         {sel.videollamada && <p>{t('panels.videoCallPressEnterTo')}</p>}
       </div>}
-      {/* los mensajes que los habitantes han dejado para más adelante (server/scheduled.ts) */}
-      {scheduled.length > 0 && <>
-        <p className="dim">⏰ {t('panels.scheduledMessages')}</p>
-        <ul className="agenda">{scheduled.slice(0, 10).map(x => (
-          <li key={x.id} title={x.message}>
-            <span className="when" title={describeWhen(x.when)}>{describeWhenShort(x.when)}</span>
-            <b>{scheduledSender(x, id => rooms.find(y => y.id === id)?.name)}</b> {t('panels.scheduledToRoom', { room: scheduledTarget(x, id => rooms.find(y => y.id === id)?.name) })} <span className="dim">{x.message.replace(/\s+/g, ' ').slice(0, 90)}</span>
-          </li>))}</ul>
-      </>}
-      <Keys><kbd>←→</kbd>{t('panels.day')} <kbd>↑↓</kbd>{t('panels.event')} <kbd>Enter</kbd>{t('panels.joinOrOpen')} <kbd>A</kbd>{agenda ? t('panels.week') : t('panels.agenda')} <kbd>R</kbd>{t('panels.refresh')} <kbd>Esc</kbd>{t('menu.close')}</Keys>
+      <Keys><kbd>←→</kbd>{t('panels.day')} <kbd>↑↓</kbd>{t('panels.event')} <kbd>Enter</kbd>{t('panels.joinOrOpen')} <kbd>A</kbd>{agenda ? t('panels.week') : t('panels.agenda')} <kbd>R</kbd>{t('panels.refresh')} <kbd>Esc</kbd>{t('menu.close')}
+        {scheduled.length > 0 && <button className="scheduled-count" onClick={() => { setSeeScheduled(true); SFX.open(); }} title={t('panels.scheduledOpen', { n: scheduled.length })}><kbd>M</kbd>⏰ {scheduled.length}</button>}</Keys>
     </Device>
   );
 }
