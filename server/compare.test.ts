@@ -110,7 +110,8 @@ describe('comparación de cambios', () => {
     expect([c.files, conflicted.includes('master1.ts')]).toEqual([2, false]);   // a.ts (its resolution) and despues.ts
     expect(conflicted).toContain('&lt;&lt;&lt;&lt;&lt;&lt;&lt;');   // from the conflict markers to the resolution
     expect(JSON.parse(readFileSync(sidecarOf(c.file), 'utf8')).parts[0].since).not.toBe(execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: d }).toString().trim());
-  });
+ 
+  }, 90_000);   // many real git repos and pages: past 30 s under a full run
   it('a branch never pushed that merged main: the merge-base leaves main out, and the page says so', async () => {
     const d = repo();
     const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', ...a], { cwd: d }).toString();
