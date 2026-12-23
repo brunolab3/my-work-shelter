@@ -1011,23 +1011,32 @@ async function jiraContext(key: string) {
   return x?.title ? { title: x.title as string, status: x.state as string | undefined, epic: x.epic ? `${x.epic.key} ${x.epic.title}` : undefined, description: x.description as string | undefined } : undefined;
 }
 // the compare pages' reviewers, one per repo room (compareReview.ts)
+const reviewerRoomOf = (worktree: string) => {
+  const w = path.resolve(worktree);
+  const s = store.state.rooms.find(x => x.type === 'repo' && x.path && (path.resolve(x.path) === w || (repos[x.id]?.worktrees ?? []).some(y => path.resolve(y.path) === w)));
+  return s && { id: s.id, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
+};
 const compareReviewer = new CompareReviewer(DATA, {
   root: reviewsRoot,
   git: gitIn,
-  roomOf: worktree => {
-    const w = path.resolve(worktree);
-    const s = store.state.rooms.find(x => x.type === 'repo' && x.path && (path.resolve(x.path) === w || (repos[x.id]?.worktrees ?? []).some(y => path.resolve(y.path) === w)));
-    return s && { id: s.id, author: store.state.dwellers.find(h => h.roomId === s.id)?.id };
-  },
+  roomOf: reviewerRoomOf,
   rooms: () => store.state.rooms.filter(x => x.type === 'repo').map(x => x.id),
   jira: jiraContext,
-  start: async (r, file, prompt, previous) => {
-    if (previous && sessions.get(previous)) await sessions.closeAndStop(previous).catch(() => {});
+  start: async (r, file, prompt) => {
     reviewCopies(); broadcast({ t: 'repos', repos });
     return startWork(undefined, { t: 'start', roomId: REVIEW_ROOM, prompt, options: { cwd: r.folder, permissions: 'dontAsk', model: REVIEWER_MODEL, effort: REVIEWER_EFFORT, reviewer: file } });
   },
   changed: () => { reviewCopies(); broadcast({ t: 'repos', repos }); },
+  close: id => { if (sessions.get(id)) sessions.closeAndStop(id).catch(() => {}); },
   done: (file, branch, n) => broadcast({ t: 'notice', level: 'info', text: t('reviewer.doneNotice', { branch, n, link: path.basename(file) }) }),
+  // like a scheduled message: into its queue once its turn ends, or resumed if closed (toConversation)
+  tell: (to, text) => {
+    const open = sessions.list().find(s => s.state !== 'closed' && s.claudeId === to.claudeId);
+    const roomId = open?.roomId ?? reviewerRoomOf(to.worktree)?.id ?? pathRoom(to.worktree);
+    if (!roomId) return;
+    scheduled.hold({ roomId, sessionId: open?.id, claudeId: to.claudeId, cwd: path.resolve(to.worktree), title: open?.title ?? to.branch }, text, { kind: 'game' }, { roomId });
+    scheduled.sweep().catch(() => {});
+  },
 });
 // a review is one turn: when it ends (reported, failed or interrupted) its conversation closes, so nothing of it keeps
 // running (background subagents) and its hologram doesn't stay lit as «finished» until someone opens it

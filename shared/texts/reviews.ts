@@ -143,6 +143,11 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviewer.used': { es: 'usado', en: 'used' },
   'reviewer.dismissedN': { es: '{n} descartados', en: '{n} dismissed' },
   'reviewer.notInDiff': { es: 'fuera del diff', en: 'outside the diff' },
+  'reviewer.toRequester': {
+    es: '🔍 La revisión de IA de tu página de comparación ({branch}) encontró {n}:\n{findings}\n\nPágina: [{page}]({page}). Es orientativa: arregla lo que proceda; el push no la espera.',
+    en: '🔍 The AI review of your compare page ({branch}) found {n}:\n{findings}\n\nPage: [{page}]({page}). Advisory: fix what applies; the push does not wait for it.' },
+  'reviewer.toRequesterNone': { es: '🔍 La revisión de IA de tu página de comparación ({branch}) no encontró nada: [{page}]({page}).', en: '🔍 The AI review of your compare page ({branch}) found nothing: [{page}]({page}).' },
+  'reviewer.toRequesterFailed': { es: '🔍 La revisión de IA de tu página de comparación no terminó ({error}): [{page}]({page}).', en: '🔍 The AI review of your compare page did not finish ({error}): [{page}]({page}).' },
   'reviewer.doneNotice': { es: '🔍 Revisión de {branch}: {n} hallazgos en {link}', en: '🔍 Review of {branch}: {n} findings on {link}' },
   // the AI review of someone else's PR, in its review's conversation (server/prAiReview.ts, web/src/ui/Review.tsx)
   'reviews.promptAiPage': { es: '. Su revisión con IA (hallazgos sugeridos): {page}', en: '. Its AI review (suggested findings): {page}' },
