@@ -91,14 +91,14 @@ export const REVIEWS: Record<string, LocalizedText> = {
   'reviewer.prompt': {
     es: `Eres el revisor de código de {repo}: revisa un cambio antes de que se suba como PR en borrador, para que lo que comentaría un revisor automático de PR (como Bugbot) se arregle antes. No ves la conversación de quien lo hizo, a propósito: juzga solo el código.
 
-Estás en una copia de solo lectura de {repo}, desacoplada en {head} (rama {branch}). Revisa {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Lee el código de alrededor cuando lo necesites.{uncommitted}
+Estás en una copia de solo lectura de {repo}, desacoplada en {head} (rama {branch}). Revisa {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Lee el código de alrededor cuando lo necesites, con Read, Grep y Glob: Bash solo admite un git diff, log, show, status o blame por llamada (sin tuberías, \`;\` ni \`cd\`).{uncommitted}
 {task}
 Usa la skill code-review a esfuerzo medio sobre ese cambio, buscando bugs de corrección con mucha confianza (no estilo), y como mucho {max} hallazgos, los más graves primero. No escribas nada, no publiques nada y no preguntes nada: no puedes.
 
 Cuando termines, informa con la herramienta report_findings (aunque no haya hallazgos: con una lista vacía), no como texto ni con otra herramienta. Cada hallazgo: el archivo (ruta del repo), la línea en {head}, la gravedad, un resumen de una frase y el escenario concreto que falla (entrada o estado → resultado erróneo).`,
     en: `You are the code reviewer of {repo}: review a change before it is pushed as a draft PR, so that what an automated PR reviewer (like Bugbot) would comment gets fixed first. You don't see the conversation of whoever made it, on purpose: judge the code alone.
 
-You are in a read-only copy of {repo}, detached at {head} (branch {branch}). Review {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Read the surrounding code when you need to.{uncommitted}
+You are in a read-only copy of {repo}, detached at {head} (branch {branch}). Review {scope}: \`git diff {from} {head}\` (commits: \`git log {from}..{head}\`). Read the surrounding code when you need to, with Read, Grep and Glob: Bash only takes one git diff, log, show, status or blame per call (no pipes, \`;\` or \`cd\`).{uncommitted}
 {task}
 Use the code-review skill at medium effort on that change, looking for high-confidence correctness bugs (not style), and at most {max} findings, the most severe first. Don't write anything, post anything or ask anything: you can't.
 
@@ -115,6 +115,9 @@ When done, report with the report_findings tool (even with no findings: an empty
   'reviewer.reportSaved': { es: 'Guardados {n} hallazgos en la página de comparación. Revisión terminada.', en: 'Saved {n} findings on the compare page. Review finished.' },
   'reviewer.reportNotExpected': { es: 'Esta revisión ya no está en curso: no se ha guardado nada.', en: 'This review is no longer running: nothing was saved.' },
   'reviewer.endedWithoutReport': { es: 'El revisor terminó sin entregar hallazgos.', en: 'The reviewer finished without handing in findings.' },
+  'reviewer.timedOut': { es: 'Seguía revisando a los {min} minutos: se ha parado.', en: 'Still reviewing after {min} minutes: stopped.' },
+  'reviewer.preparing': { es: 'preparando la copia…', en: 'preparing the copy…' },
+  'reviewer.elapsed': { es: '{text} · {time}', en: '{text} · {time}' },
   'reviewer.interrupted': { es: 'Se cortó al reiniciar el juego.', en: 'Cut off by a game restart.' },
   'reviewer.readOnly': { es: 'El revisor solo lee: archivos y git diff, log, show, status o blame.', en: 'The reviewer only reads: files and git diff, log, show, status or blame.' },
   'reviewer.notACompare': { es: 'No es una página de comparación del juego.', en: 'Not one of the game\'s compare pages.' },

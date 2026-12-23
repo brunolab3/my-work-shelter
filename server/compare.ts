@@ -27,6 +27,9 @@ const MAX_LINES_FILE = 4000, MAX_LINES = 30000, MAX_LINE_CHARS = 10_000;
 const git = (cwd: string, args: string[]) => new Promise<string>((ok, fail) =>
   execFile('git', ['-c', 'core.quotepath=off', ...args], { cwd, env: gitEnvironment(), timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }, (err, out, errOut) => (err ? fail(new Error(String(errOut || err.message).trim())) : ok(out))));
 const gitOr = (cwd: string, args: string[]) => git(cwd, args).then(s => s.trim(), () => '');
+/** A git command's output when it exits with one of `codes` (merge-tree: 1 when it conflicts); '' otherwise */
+const gitStdout = (cwd: string, args: string[], codes: number[]) => new Promise<string>(ok =>
+  execFile('git', ['-c', 'core.quotepath=off', ...args], { cwd, env: gitEnvironment(), timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }, (err, out) => ok(!err || codes.includes(Number((err as { code?: unknown }).code)) ? out : '')));
 
 /** La base con la que comparar: la pedida; si no, lo ya subido de la rama (la remota que sigue u origin/<rama>); si la
  *  rama no se ha subido nunca, la principal del remoto (o la local) */
@@ -40,27 +43,35 @@ export async function compareBase(cwd: string, requested?: string): Promise<stri
   throw new Error(t('tool.compare.noBase'));
 }
 
-/** The default base when the branch, after being pushed, merged in the default branch (master/main brought in): the
- *  pushed head merged with that same commit (a commit made here with both parents, not a ref), so the page shows only
- *  what the branch adds on top: conflict resolutions and new commits. If that merge has conflicts, the merge-base with
- *  the default branch. Nothing (`{}`) when the branch merged none of it since its push */
+/** What a branch's newest merge of the default branch (master/main brought in) leaves on the page: its changes drop
+ *  out and only how its conflicts were resolved shows, with a note of what was left out. Pushed (`base` is the pushed
+ *  head, or another branch it stacks on): the page starts from `base` merged with that same commit (a commit made here
+ *  with both parents, not a ref), its conflicts with their markers, so the diff shows the resolutions and the new
+ *  commits. Never pushed (`base` is the default branch): the merge-base already leaves them out, only the note. Nothing
+ *  (`{}`) when the branch merged none of it after `base` */
 export async function mergedBase(cwd: string, base: string, ref: string): Promise<{ since?: string; note?: string }> {
   const exists = async (c: string) => !!c && !!(await gitOr(cwd, ['rev-parse', '--verify', '--quiet', c + '^{commit}']));
   const isAncestor = (a: string, b: string) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false);
   const remote = await gitOr(cwd, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   let main = '';
   for (const c of [remote, 'origin/main', 'origin/master', 'main', 'master']) if (c && await exists(c)) { main = c; break; }
-  if (!main || main === base || !(await isAncestor(base, ref))) return {};
-  // the merges made on the branch itself since its push, newest first, and the newest commit of the default branch they brought
-  let merged = '';
+  if (!main || !(await isAncestor(base, ref))) return {};
+  const pushed = main !== base;
+  // the merges made on the branch itself after `base`, newest first, and the commit of the default branch they brought
+  let merged = '', before = '';
   for (const l of (await gitOr(cwd, ['rev-list', '--merges', '--first-parent', '--parents', `${base}..${ref}`])).split('\n').filter(Boolean)) {
-    for (const p of l.split(' ').slice(2)) if (await isAncestor(p, main) && !(await isAncestor(p, base))) { merged = p; break; }
+    const [, first, ...others] = l.split(' ');
+    for (const p of others) if (await isAncestor(p, main) && (!pushed || !(await isAncestor(p, base)))) { merged = p; before = first; break; }
     if (merged) break;
   }
   if (!merged) return {};
-  const tree = (await git(cwd, ['merge-tree', '--write-tree', '--no-messages', base, merged]).catch(() => '')).split('\n')[0].trim();
+  const files = (await gitOr(cwd, ['diff', '--name-only', '--no-renames', `${before}...${merged}`])).split('\n').filter(Boolean).length;
+  // git merge-tree: the merged tree (with conflict markers where it conflicts, exit 1) and the conflicted files
+  const [tree, ...conflicted] = (await gitStdout(cwd, ['merge-tree', '--write-tree', '--name-only', '--no-messages', pushed ? base : before, merged], [0, 1])).split('\n').filter(Boolean);
+  const note = t('tool.compare.mainMerged', { main, commit: merged.slice(0, 12), conflicts: conflicted.length, files });
+  if (!pushed) return tree ? { note } : {};
   const since = tree && await gitOr(cwd, ['-c', 'user.name=work-shelter', '-c', 'user.email=work-shelter@localhost', 'commit-tree', tree, '-p', base, '-p', merged, '-m', 'work-shelter: compare base']);
-  if (since) return { since, note: t('tool.compare.mergedBase', { base, main, commit: merged.slice(0, 12) }) };
+  if (since) return { since, note };
   const fallback = await gitOr(cwd, ['merge-base', ref, main]);
   return fallback ? { since: fallback, note: t('tool.compare.mergedConflicts', { base, main }) } : {};
 }

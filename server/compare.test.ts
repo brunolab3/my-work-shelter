@@ -80,7 +80,7 @@ describe('comparación de cambios', () => {
     expect((await buildCompare(d, { head: 'HEAD', uncommitted: false })).more).toBe(2);
   });
 
-  it('a branch that merged main after its push: only what it adds on top, not what main brought; a conflicting merge falls back to the merge-base', async () => {
+  it('a branch that merged main after its push: only what it adds on top, not what main brought; a conflicting merge shows only how it was resolved', async () => {
     const d = repo();
     const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', ...a], { cwd: d }).toString();
     const origin = mkdtempSync(path.join(os.tmpdir(), 'origin-'));
@@ -96,7 +96,7 @@ describe('comparación de cambios', () => {
     expect([r.base, r.files]).toEqual(['origin/tarea', 1]);
     expect(html).toContain('despues.ts');
     expect(html).not.toContain('master1.ts');
-    expect(r.notes.join()).toMatch(/origin\/main/);
+    expect(r.notes.join()).toMatch(/^origin\/main \D+ [0-9a-f]{12} · 0 \D+ · 2 \D+ origin\/main/);
     expect(JSON.parse(readFileSync(sidecarOf(r.file), 'utf8')).parts[0].since).toMatch(/^[0-9a-f]{40}$/);
     expect((await buildCompare(d, { base: 'origin/tarea', uncommitted: false })).files).toBe(3);   // a base passed explicitly, as is
     // main changes a.ts against the pushed head: merging it onto origin/tarea conflicts
@@ -105,8 +105,21 @@ describe('comparación de cambios', () => {
     try { g('merge', '-q', '--no-edit', 'origin/main'); } catch { /* conflict */ }
     writeFileSync(path.join(d, 'a.ts'), 'const a = 9;\nconst b = "<script>3</script>";\n'); g('commit', '-qam', 'resolved');
     const c = await buildCompare(d, { uncommitted: false });
-    expect(c.notes.join()).toMatch(/conflict/);
-    expect(readFileSync(c.file, 'utf8')).not.toContain('master1.ts');
+    const conflicted = readFileSync(c.file, 'utf8');
+    expect(c.notes.join()).toMatch(/[0-9a-f]{12} · 1 \D+ · 1 \D+ origin\/main/);
+    expect([c.files, conflicted.includes('master1.ts')]).toEqual([2, false]);   // a.ts (its resolution) and despues.ts
+    expect(conflicted).toContain('&lt;&lt;&lt;&lt;&lt;&lt;&lt;');   // from the conflict markers to the resolution
+    expect(JSON.parse(readFileSync(sidecarOf(c.file), 'utf8')).parts[0].since).not.toBe(execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: d }).toString().trim());
+  });
+  it('a branch never pushed that merged main: the merge-base leaves main out, and the page says so', async () => {
+    const d = repo();
+    const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', ...a], { cwd: d }).toString();
+    g('add', '.'); g('commit', '-qm', 'more');
+    g('checkout', '-q', 'main'); writeFileSync(path.join(d, 'master1.ts'), 'export const m = 1;\n'); g('add', '.'); g('commit', '-qm', 'main moves');
+    g('checkout', '-q', 'tarea'); g('merge', '-q', '--no-edit', 'main');
+    const r = await buildCompare(d, { uncommitted: false });
+    expect([r.base, r.files, readFileSync(r.file, 'utf8').includes('master1.ts')]).toEqual(['main', 3, false]);
+    expect(r.notes.join()).toMatch(/^main \D+ [0-9a-f]{12} · 0 \D+ · 1 \D+ main/);
   });
   it('a diff over the limit: a page with every file and its counts, the diffs that fit, lockfiles left out first, and a note', async () => {
     const d = repo();

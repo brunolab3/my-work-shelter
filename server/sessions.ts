@@ -532,11 +532,12 @@ export class Sessions extends EventEmitter {
     // the game's self-gated servers as allow rules: in auto mode the classifier runs before canUseTool, and would judge them
     const options: Options = { ...this.optionsBase(x, resume), canUseTool: this.canUse(x), allowedTools: SELF_GATED.map(s => `mcp__${s}`) };
     // a compare page's reviewer reads and reports, nothing else: no game tools but its report, nothing asked, git's read
-    // commands only (a hook, so the project's own allow rules can't widen it); a PR's AI review also writes its review page
+    // commands only (a hook, so the project's own allow rules can't widen it); a PR's AI review also writes its review page.
+    // Claude Code's own ReportFindings, which the code-review skill asks for, would end the turn with no report
     if (x.options.reviewer) {
       const report = this.resolver.mcpReviewer?.(x.options.reviewer, x.r.id);
       const draft = this.resolver.mcpReviewerDraft?.(x.options.reviewer, x.r.worktree ?? x.r.cwd);
-      options.allowedTools = draft ? [...REVIEWER_TOOLS, mcpTool(MCP.reviewDraft, 'save_review_draft')] : REVIEWER_TOOLS; options.disallowedTools = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+      options.allowedTools = draft ? [...REVIEWER_TOOLS, mcpTool(MCP.reviewDraft, 'save_review_draft')] : REVIEWER_TOOLS; options.disallowedTools = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'ReportFindings'];
       options.canUseTool = async () => ({ behavior: 'deny', message: t('reviewer.readOnly') });
       options.hooks = { ...options.hooks, PreToolUse: [...options.hooks?.PreToolUse ?? [], { matcher: 'Bash', hooks: [async (h: any) => reviewerBash(String(h?.tool_input?.command ?? ''))] }] };
       options.mcpServers = Object.fromEntries([report, draft].flatMap(s => (s ? [[s.name, s]] : [])));

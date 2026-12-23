@@ -9,12 +9,14 @@
 // (main.ts: scheduled.hold). A review that fails or ends without a report tells the requester so in one line. Then the
 // reviewer retires: its conversation closes and its copy goes, unless the room has another page queued, which reuses
 // the copy (a checkout of the new head instead of a new copy and a full checkout). When an earlier review's head is an
-// ancestor, only the new commits are reviewed. Advisory: the push gate never waits for it (shared/compareReview.ts).
+// ancestor, only the new commits are reviewed (a merge of the default branch among them: only how it was resolved,
+// mergedBase). A turn over REVIEW_TIME_LIMIT fails and is told. Advisory: the push gate never waits for it
+// (shared/compareReview.ts).
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import { COMPARES_FOLDER, readHistory, type CompareRecord, readSidecar, writeSidecar, sidecarOf } from './compare.ts';
+import { COMPARES_FOLDER, mergedBase, readHistory, type CompareRecord, readSidecar, writeSidecar, sidecarOf } from './compare.ts';
 import { MCP } from './mcpServers.ts';
 import { cleanFindings, reviewFrom, MAX_FINDINGS, type CompareReview, type Finding, type PRRef } from '../shared/compareReview.ts';
 import { worktreeTask } from '../shared/tasks.ts';
@@ -22,6 +24,9 @@ import { t } from '../shared/language.ts';
 import { legacyCopy, makeCopy, removeCopy } from './reviewCopy.ts';
 
 export const REVIEWER_MODEL = 'sonnet', REVIEWER_EFFORT = 'medium';
+/** A reviewer turn takes under a minute (measured Dec 2026): one still going after this fails, so a stuck turn never
+ *  holds its room's queue */
+export const REVIEW_TIME_LIMIT = 10 * 60_000;
 /** What a reviewer conversation may use: reading the copy and git's read commands, the code-review skill (and its
  *  helpers) and its report. Everything else is denied without asking */
 export const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Skill', 'Agent', 'Task', 'TodoWrite',
@@ -56,8 +61,9 @@ export class CompareReviewer {
   private queue: Record<string, string[]> = {};       // compare pages waiting, by repo room, in order
   /** rooms whose reviewer is reviewing now, with its conversation ('' while it starts): only that one's end frees it */
   private active = new Map<string, string>();
+  private preparing = new Map<string, string>();     // the page whose copy and checkout are being made, by repo room
   private file: string;
-  constructor(dir: string, private ctx: CtxCompareReview, private folder = COMPARES_FOLDER, private history = path.join(folder, 'history.jsonl')) {
+  constructor(dir: string, private ctx: CtxCompareReview, private folder = COMPARES_FOLDER, private history = path.join(folder, 'history.jsonl'), private limit = REVIEW_TIME_LIMIT) {
     this.file = path.join(dir, 'compare-reviews.json');
     try {
       if (existsSync(this.file)) {
@@ -78,14 +84,15 @@ export class CompareReviewer {
   }
 
   /** What the page shows: whether it can be reviewed (a worktree of a repo room), its review and its place in the queue */
-  async state(p: unknown): Promise<{ reviewable: boolean; review?: CompareReview; ahead?: number; pr?: PRRef; owner?: string } | null> {
+  async state(p: unknown): Promise<{ reviewable: boolean; review?: CompareReview; ahead?: number; preparing?: boolean; pr?: PRRef; owner?: string } | null> {
     const f = this.page(p); if (!f) return null;
     const s = await readSidecar(f); const part = s?.parts[0];
     const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
     const ahead = room ? (this.queue[room.id] ?? []).indexOf(f) : -1;
     // a PR's page (prAiReview.ts): its notes go to the conversation that reviews it
     if (s?.pr) return { reviewable: false, review: s.review, pr: s.pr, owner: s.review?.sessionId };
-    return { reviewable: !!room, review: s?.review, ...ahead >= 0 ? { ahead: ahead + (this.active.has(room!.id) ? 1 : 0) } : {} };
+    return { reviewable: !!room, review: s?.review, ...ahead >= 0 ? { ahead: ahead + (this.active.has(room!.id) ? 1 : 0) } : {},
+      ...room && this.preparing.get(room.id) === f ? { preparing: true } : {} };
   }
 
   /** «🔍 Review»: queued for its room's reviewer, at the page's head */
@@ -95,7 +102,7 @@ export class CompareReviewer {
     const room = part?.head ? this.ctx.roomOf(part.worktree) : undefined;
     if (!s || !part || !room) throw new Error(t('reviewer.notReviewable'));
     if (s.review?.state === 'reviewing' || s.review?.state === 'queued') return s.review;
-    const review: CompareReview = { ...s.review ?? { from: '', anchor: part.head, findings: [] }, state: 'queued', head: part.head, startedAt: Date.now(), error: undefined, finishedAt: undefined, sessionId: undefined };
+    const review: CompareReview = { ...s.review ?? { from: '', anchor: part.head, findings: [] }, state: 'queued', head: part.head, queuedAt: Date.now(), startedAt: Date.now(), error: undefined, finishedAt: undefined, sessionId: undefined };
     await this.write(f, review);
     const q = this.queue[room.id] ??= [];
     if (!q.includes(f)) { q.push(f); this.save(); }
@@ -110,8 +117,8 @@ export class CompareReviewer {
       if (!q?.length || this.active.has(id)) continue;
       const f = q.shift()!;
       if (!q.length) delete this.queue[id];
-      this.active.set(id, ''); this.save();
-      const ok = await this.run(id, f).catch(async e => {
+      this.active.set(id, ''); this.preparing.set(id, f); this.save();
+      const ok = await this.run(id, f).finally(() => this.preparing.delete(id)).catch(async e => {
         const s = await readSidecar(f);
         if (s?.review) { await this.write(f, { ...s.review, state: 'failed', error: firstLine(e), finishedAt: Date.now() }); await this.failed(f, firstLine(e)); }
         return false;
@@ -138,7 +145,9 @@ export class CompareReviewer {
     const mergeBase = part.since || (await this.ctx.git(folder, ['merge-base', baseAt, head]).catch(() => baseAt)).trim() || baseAt;   // since: the page's own start (a merge of the default branch)
     const reviewed = s.review.reviewed;
     const after = !!reviewed && await this.ctx.git(folder, ['merge-base', '--is-ancestor', reviewed, head]).then(() => true, () => false);
-    const { from, incremental } = reviewFrom(reviewed, mergeBase, head, after);
+    const scope = reviewFrom(reviewed, mergeBase, head, after), { incremental } = scope;
+    // new commits that merged the default branch: from the last review's head merged with it, so its changes stay out
+    const from = incremental ? (await mergedBase(worktree, reviewed!, head)).since || scope.from : scope.from;
     const key = worktreeTask({ path: worktree, branch });
     const task = key ? await this.ctx.jira(key).catch(() => undefined) : undefined;
     const r: Reviewer = { ...this.reviewers[roomId], roomId, folder, author: room.author, repo, file: f };
@@ -150,12 +159,20 @@ export class CompareReviewer {
       task: task?.title ? t('reviewer.task', { key: key!, title: task.title, description: (task.description ?? '').slice(0, 6000) || '—' }) : '',
     });
     // findings of earlier reviews stay when only the new commits are reviewed (they already follow the head)
-    const review: CompareReview = { state: 'reviewing', head, from, anchor: head, reviewed, startedAt: Date.now(), findings: incremental ? s.review.findings : [] };
+    const review: CompareReview = { state: 'reviewing', head, from, anchor: head, reviewed, queuedAt: s.review.queuedAt, startedAt: Date.now(), findings: incremental ? s.review.findings : [] };
     await this.write(f, review);
     const id = await this.ctx.start(r, f, prompt);
     r.sessionId = id; this.active.set(roomId, id); this.save();
     await this.write(f, { ...review, sessionId: id });
+    setTimeout(() => { void this.overdue(id); }, this.limit).unref();
     return true;
+  }
+
+  /** A turn still reviewing past the time limit: failed (told to the requester) and closed, and the room goes on */
+  private async overdue(sessionId: string) {
+    const r = Object.values(this.reviewers).find(x => x.sessionId === sessionId);
+    if (!r || this.active.get(r.roomId) !== sessionId) return;
+    await this.ended(sessionId, t('reviewer.timedOut', { min: Math.round(this.limit / 60_000) }));
   }
 
   /** After a restart: a review that was running lost its conversation and failed (told, its reviewer retired); the

@@ -23,7 +23,7 @@ function repo() {
 const git = (cwd: string, args: string[]) => new Promise<string>((ok, fail) => execFile('git', ['-C', cwd, ...args], { env }, (e, o) => (e ? fail(e) : ok(String(o)))));
 const until = async (f: () => Promise<boolean>) => { for (let i = 0; i < 1000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout'); };
 
-function setup(rooms = ['r1']) {
+function setup(rooms = ['r1'], limit?: number) {
   const data = mkdtempSync(path.join(os.tmpdir(), 'revisor-datos-'));
   const pages = path.join(data, 'compares'), root = path.join(data, 'review');
   const started: { file: string; prompt: string; folder: string }[] = [], done: number[] = [], closed: string[] = [];
@@ -35,7 +35,7 @@ function setup(rooms = ['r1']) {
   };
   // the conversation that made a page, as compare_changes records it
   const made = (file: string, claudeId: string, worktree: string) => recordCompare({ claudeId, ts: Date.now(), file, branch: 'PROJ-1-thing', head: 'x', worktree }, path.join(pages, 'history.jsonl'));
-  return { reviewer: new CompareReviewer(data, ctx, pages), pages, root, started, done, closed, told, made };
+  return { reviewer: new CompareReviewer(data, ctx, pages, path.join(pages, 'history.jsonl'), limit), pages, root, started, done, closed, told, made };
 }
 
 describe('compare reviewers', { timeout: 90_000 }, () => {
@@ -166,6 +166,51 @@ describe('compare reviewers', { timeout: 90_000 }, () => {
     await until(async () => started.length === 2);
     expect(started[1].file).toBe(p2);
     expect(started[1].folder).toBe(started[0].folder);   // the queued page reuses the copy
+  });
+
+  it('a turn past the time limit fails, is told and frees the room; the wait counts from the click and the copy shows as preparing', async () => {
+    const a = repo(), other = a.d + '-PROJ-2';
+    a.g('worktree', 'add', '-q', '-b', 'PROJ-2-other', other);
+    const { reviewer, pages, started, told, closed, made } = setup(['r1'], 400);
+    const p1 = (await buildCompare(a.d, { base: 'main' }, pages)).file;
+    const p2 = (await buildCompare(other, { base: 'main' }, pages)).file;
+    await made(p1, 'c-task', a.d);
+    // the checkout waits until let go: meanwhile the page is preparing
+    let go!: () => void; const gate = new Promise<void>(r => { go = r; });
+    (reviewer as any).ctx.git = async (cwd: string, args: string[]) => { if (args[0] === 'checkout') await gate; return git(cwd, args); };
+    const asked = (await reviewer.start(p1)).queuedAt;
+    await until(async () => !!(await reviewer.state(p1))?.preparing);
+    go();
+    await until(async () => (await readSidecar(p1))?.review?.sessionId === 's1');
+    expect((await readSidecar(p1))!.review!.queuedAt).toBe(asked);
+    expect((await reviewer.state(p1))?.preparing).toBeUndefined();
+    await reviewer.start(p2);
+    await until(async () => (await readSidecar(p1))?.review?.state === 'failed');
+    expect((await readSidecar(p1))!.review!.error).toMatch(/\b0\b/);   // the minutes, rounded
+    expect([told.length, closed.includes('s1')]).toEqual([1, true]);
+    await until(async () => started.length === 2);
+    expect(started[1].file).toBe(p2);
+  });
+
+  it('after a merge of main, the next review leaves its changes out', async () => {
+    const { d, g } = repo();
+    const { reviewer, pages, started } = setup();
+    const page = (await buildCompare(d, { base: 'main' }, pages)).file;
+    await reviewer.start(page);
+    await until(async () => (await readSidecar(page))?.review?.sessionId === 's1');
+    await reviewer.report(page, 's1', []);
+    await reviewer.ended('s1');
+    const reviewed = g('rev-parse', 'HEAD').trim();
+    g('checkout', '-q', 'main'); writeFileSync(path.join(d, 'main.ts'), 'export const m = 1;\n'); g('add', '.'); g('commit', '-qm', 'main moves');
+    g('checkout', '-q', 'PROJ-1-thing'); g('merge', '-q', '--no-edit', 'main');
+    writeFileSync(path.join(d, 'after.ts'), 'export const z = 1;\n'); g('add', '.'); g('commit', '-qm', 'after');
+    await buildCompare(d, { base: 'main' }, pages);
+    await reviewer.start(page);
+    await until(async () => (await readSidecar(page))?.review?.sessionId === 's2');
+    const from = (await readSidecar(page))!.review!.from;
+    expect(from).not.toBe(reviewed);
+    expect(g('diff', '--name-only', from, 'HEAD').trim()).toBe('after.ts');
+    expect(started[1].prompt).toContain(from.slice(0, 12));
   });
 
   it("doesn't free the room when an earlier conversation's end arrives late", async () => {

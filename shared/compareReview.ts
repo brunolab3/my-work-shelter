@@ -20,7 +20,8 @@ export interface CompareReview {
   anchor: string;        // the commit the findings' lines refer to: moved along when the page is made at a new head
   reviewed?: string;     // the head the last finished review saw: the next one reviews only what came after it
   sessionId?: string; error?: string;
-  startedAt: number; finishedAt?: number;
+  startedAt: number; finishedAt?: number;   // startedAt: its turn's start (queued: when asked for)
+  queuedAt?: number;     // when «🔍 Review» asked for it: the chip counts its wait from here
   findings: Finding[];
 }
 

@@ -556,16 +556,21 @@ function BrowserWindow({ v }: { v: WindowNav }) {
 }
 
 export interface CompareReviewState { reviewable: boolean; review?: CompareReview; ahead?: number;
+  preparing?: boolean;   // its copy and checkout are being made (a large repo takes half a minute)
   pr?: PRRef; owner?: string }   // a PR's page (server/prAiReview.ts): its PR and the conversation that reviews it
 const findingTexts = (canSend: boolean) => ({
   canSend, label: t('reviewer.label'), useAsNote: t('reviewer.useAsNote'), sendToDweller: t('reviewer.sendToDweller'), dismiss: t('reviewer.dismiss'),
   restore: t('reviewer.restore'), outdated: t('reviewer.outdated'), used: t('reviewer.used'), dismissedN: t('reviewer.dismissedN', { n: '{n}' }), notInDiff: t('reviewer.notInDiff'),
 });
-/** How a compare page's review goes: queued, reviewing, N findings, failed, and a PR's review after its findings */
+const running = (r?: CompareReview) => r?.state === 'queued' || r?.state === 'reviewing';
+/** How long since `at`, as m:ss */
+const elapsed = (text: string, at = Date.now()) => { const s = Math.max(0, Math.round((Date.now() - at) / 1000)); return t('reviewer.elapsed', { text, time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }); };
+/** How a compare page's review goes: queued (its place and wait), its copy being made, reviewing (for how long), N
+ *  findings, failed, and a PR's review after its findings */
 function reviewStatus(state: CompareReviewState): { text: string; hint: string; urgent?: boolean } {
   const r = state.review!, n = unhandled(r), range = `${r.from.slice(0, 7)}..${r.head.slice(0, 7)}`;
-  if (r.state === 'queued') return { text: state.ahead ? t('reviewer.queuedAhead', { n: state.ahead }) : t('reviewer.queued'), hint: t('reviewer.buttonHint') };
-  if (r.state === 'reviewing') return { text: t('reviewer.reviewing'), hint: range };
+  if (r.state === 'queued') return { text: elapsed(state.preparing ? t('reviewer.preparing') : state.ahead ? t('reviewer.queuedAhead', { n: state.ahead }) : t('reviewer.queued'), r.queuedAt ?? r.startedAt), hint: t('reviewer.buttonHint') };
+  if (r.state === 'reviewing') return { text: elapsed(t('reviewer.reviewing'), r.startedAt), hint: range };
   if (r.state === 'waiting') return { text: t('reviewer.waiting', { n }), hint: t('reviewer.notesGoToReviewer'), urgent: true };
   if (r.state === 'drafting' || r.state === 'sent') return { text: t(r.state === 'drafting' ? 'reviewer.drafting' : 'reviewer.sent'), hint: t('reviewer.notesGoToReviewer') };
   if (r.state === 'failed') return { text: t('reviewer.failed', { error: (r.error ?? '').slice(0, 60) }), hint: r.error ?? '', urgent: true };
@@ -573,6 +578,8 @@ function reviewStatus(state: CompareReviewState): { text: string; hint: string; 
 }
 /** «🔍 Review» on a compare page with no review yet; once it has one, its status, and a click opens its findings */
 function AiReviewChip({ state, review, open }: { state: CompareReviewState; review: () => void; open: () => void }) {
+  const [, tick] = React.useState(0);   // the running time goes on between reads
+  useEffect(() => { if (!running(state.review)) return; const timer = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(timer); }, [state.review?.state]);
   if (!state.review) return <button className="console-x vn-notas" onClick={review} title={t('reviewer.buttonHint')}>🔍 {t('reviewer.button')}</button>;
   const st = reviewStatus(state);
   return <button className={'console-x vn-notas' + (st.urgent ? ' urgent' : '')} onClick={open} title={`${st.hint}\n${t('reviewer.openFindingsHint')}`}>🔍 {st.text}</button>;
