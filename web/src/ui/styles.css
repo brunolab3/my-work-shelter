@@ -262,8 +262,9 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 /* ---------- intercomunicador (diálogo con un habitante): un aparato del refugio, no un chat ---------- */
 .console { position: absolute; right: calc(var(--u) * 1.2); top: calc(var(--u) * 5.2); width: min(50vw, calc(var(--u) * 52)); max-height: calc(100vh - var(--u) * 7); display: flex; animation: enter-console .22s ease-out; z-index: 20; }
 .console.high { bottom: calc(var(--u) * 1.6); }
-/* an open panel (pages, the task's PRs, mode, schedule, whom to talk to) can't leave .console's layer: lift the whole
-   intercom just over the bar (.column-left, 100000) while one is open, still under ⌘K, the bar picking and the modals */
+/* an open panel (pages, the task's PRs, mode, schedule, whom to talk to; beside the intercom, intercom/popups.tsx) can't
+   leave .console's layer: lift the whole intercom just over the bar (.column-left, 100000) while one is open, still under
+   ⌘K, the bar picking and the modals */
 #ui:not(:has(> .search-backdrop)) > .console:not(.maximized):has(.pages-list, .console-who-list) { z-index: 100001; }
 @keyframes enter-console { from { transform: translateY(-14px); opacity: 0; } }
 .console-bevel { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: calc(var(--u) * 0.45) calc(var(--u) * 0.6) calc(var(--u) * 0.6);
@@ -301,6 +302,8 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .help-console kbd:first-child { margin-left: 0; }
 .screen-console { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: calc(var(--u) * 0.8) calc(var(--u) * 0.95); border-radius: 10px / 14px; font: 400 calc(var(--u) * 0.92)/1.5 var(--t-mono); }
 .screen-console > * { position: relative; z-index: 1; }
+/* the part holding an open side panel (the capabilities menu, ⏰ Schedule: intercom/popups.tsx) over the ones after it */
+.screen-console > :has(.pages-list) { z-index: 2; }
 .screen-console p { margin: 0 0 .6em; }
 .screen-console .voice { font-size: calc(var(--u) * 1.02); }
 .screen-console .voice::before { content: "» "; color: var(--phosphor-dim); }
@@ -754,7 +757,7 @@ span.vt-list-mark { cursor: default; }
 .console-who-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; text-align: left; }
 /* open, one row per talker under the chip, as the bar's hover list */
 /* wide enough for a hologram's task and its conversation's title, up to the intercom's right edge (--gap, from the chip's left) */
-.console-who .console-who-list { position: absolute; top: calc(100% + 3px); left: 0; z-index: 40; box-sizing: border-box; width: min(58em, var(--gap, 50vw)); min-width: 0; max-width: none; }
+.console-who .console-who-list { position: absolute; z-index: 40; box-sizing: border-box; min-width: 0; max-width: none; }
 .peek-bar .bar-peek-row.sel { background: #2b2722; }
 /* pilot · bust · name over its conversation (takes the free width) · state and when, right-aligned */
 .bar-peek-row:has(> .console-who-photo) { grid-template-columns: auto auto minmax(0, 1fr) auto 5.5em; }
@@ -1627,6 +1630,7 @@ html.in-background *, html.in-background *::before, html.in-background *::after 
 ::highlight(shelter-find-current) { background-color: #ff9632; color: #000; }
 /* the capabilities menu (CapsPicker in intercom/composer.tsx): model and effort rows of values, headings, held capabilities */
 .pages-list.caps-list { min-width: 30em; max-height: 70vh; }
+.pages-list.caps-list li { white-space: normal; }
 .caps-list li.caps-values { gap: .25em; flex-wrap: wrap; }
 .caps-list li.caps-values .chip { width: auto; padding: 0 .45em; }
 .caps-list li.caps-values .chip.on:focus-visible { outline: 1px solid var(--phosphor); outline-offset: 1px; }

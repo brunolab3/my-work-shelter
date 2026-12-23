@@ -22,6 +22,7 @@ import { type TabCom } from '../intercomSync';
 import { setTab, changeAttachments, attach, removeAttachment } from './state';
 import { answerWithFiles } from '@shared/pastedText';
 import { useEscDouble, useDrop, laterDone, CapsPicker, ComposerHelp } from './composer';
+import { usePopup } from './popups';
 import { ChromeNotice } from './chrome';
 import { isChromeTool } from '@shared/chrome';
 import { multiAnswer, previewAnnotation, type Annotations } from '@shared/questions';
@@ -187,7 +188,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
     if (!s.pending && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') && !frameKeys?.(e)) { area.current?.focus(); return false; }
     return false;
   }), [s.pending?.id]);
-  const [modeOpen, setModeOpen] = useState(false);
+  const [modeOpen, setModeOpen] = usePopup();
   const dictation = useDictation({ area, text, setText, onSend: send });
   const esc = useEscDouble();
   const [onTop, drop] = useDrop(f => attach(h.place, p.id, f));

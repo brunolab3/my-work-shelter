@@ -1,6 +1,6 @@
 // The intercom's actions: the conversation's state, its pages, the ⚑ mark, the PR to review, the task's PRs and
 // pre-flight, and the scheduled messages.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SessionSummary, LogInput } from '@shared/protocol';
 import { flagOf, type Flaggable } from '@shared/flagged';
 import { t } from '@shared/language';
@@ -22,6 +22,7 @@ import { outsized } from '@shared/deploy';
 import { jiraBoard, myPRs } from '../tasks';
 import { toggleFlag, ago, minimizeIntercom } from './state';
 import { folderOf } from './Session';
+import { usePopup, useSidePanel, OWN_KEYS } from './popups';
 
 export function StateChip({ s }: { s?: SessionSummary }) {
   const st: Record<string, [string, string]> = { starting: [t('windows.starting'), 'work'], working: [t('windows.working'), 'work'], waiting: [t('windows.waitingForYou'), 'hold'], finished: [t('windows.finished'), 'end'], idle: [t('windows.ready'), 'end'], error: [t('windows.fault'), 'err'], closed: [t('windows.closed'), 'rest'] };
@@ -47,8 +48,8 @@ export function WorktreePRs({ copy, roomId, hid, openBoard }: { copy: { path: st
   const task = worktreeTask({ path, branch }) ?? (prs[0] && pRTask(prs[0]));
   // the diff's size judged as on the deploy board: against its task's other PRs in every repo
   const big = useMemo(() => prs.filter(p => outsized(p, all)).length, [prs, all]);
-  const [open, setOpen] = useState(false);
-  const list = useListAtButton(open);
+  const [open, setOpen] = usePopup();
+  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
   if (!prs.length) return null;
   const openCount = prs.filter(p => p.state === 'open' || p.state === 'draft').length;
   // like the pages: a button with the count and, on click, the whole list at the button
@@ -209,8 +210,8 @@ export function ScheduledMenu({ h, s, resume }: { h: DwellerSummary; s?: Session
     const w = g.worktree && worktrees?.find(x => x.path === g.worktree);
     return w ? `◇ ${copyCaption(w, copyTask(w) ?? branchCaption(w.branch))}` : t('windows.scheduledMainCopy');
   };
-  const [open, setOpen] = useState(false);
-  const list = useListAtButton(open);
+  const [open, setOpen] = usePopup();
+  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
   const [editing, setEditing] = useState<{ id: string; when: string; message: string; error?: string } | null>(null);
   if (!mine.length) return null;
   const cancel = (x: ScheduledMessage) => { client.action('scheduled.cancel', { id: x.id }).then(() => SFX.click()).catch(() => SFX.notAllowed()); };
@@ -232,7 +233,7 @@ export function ScheduledMenu({ h, s, resume }: { h: DwellerSummary; s?: Session
       <button className="console-x" title={t(conversation ? 'windows.scheduledHint' : 'windows.scheduledHintPlace')} onClick={() => { setOpen(x => !x); setEditing(null); SFX.click(); }}>
         {t(mine.length > 1 ? 'windows.scheduledN' : 'windows.scheduled', { n: mine.length, when: whenShort(mine[0]) })}
       </button>
-      {open && <ul ref={list} className="pages-list scheduled-list" onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setEditing(null); setOpen(false); } }}>{groups.map(g => <Fragment key={g.worktree ?? (g.task ? 'task:' + g.task : '')}>
+      {open && <ul ref={list} className="pages-list scheduled-list" {...OWN_KEYS} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { setEditing(null); setOpen(false); } }}>{groups.map(g => <Fragment key={g.worktree ?? (g.task ? 'task:' + g.task : '')}>
         {headed && <li className="scheduled-group" title={g.task ? t('windows.scheduledNewHologramHint') : undefined}><span>{t('windows.scheduledGroup', { name: groupName(g), n: g.items.length })}</span></li>}
         {g.items.map(x => <Fragment key={x.id}>
         {editing?.id === x.id
@@ -276,40 +277,6 @@ export function TaskPages({ task, prs }: { task: string; prs?: ReactNode }) {
   </>;
 }
 
-// The action lists (pages, scheduled, PRs) open at their own button: right below it whenever there's room for a few rows
-// there (or all of them), otherwise to its right over the conversation, moved up just enough to end inside the intercom;
-// never taller nor wider than what's left of it (or of the frame given with [data-intercom-frame]; rows shorten their
-// texts, never their buttons), with scroll. Fitted again when the intercom resizes or the rows change
-function useListAtButton(open: boolean) {
-  const ref = useRef<HTMLUListElement>(null);
-  useLayoutEffect(() => {
-    const ul = ref.current, anchor = ul?.parentElement, zone = ul?.closest('.console-body, [data-intercom-frame]');
-    if (!open || !ul || !anchor || !zone) return;
-    const fit = () => {
-      const z = zone.getBoundingClientRect(), b = anchor.getBoundingClientRect();
-      const k = anchor.offsetWidth ? b.width / anchor.offsetWidth : 1;  // screen px per CSS px (a scaled intercom)
-      const margin = 6, height = (z.height - 2 * margin) / k, few = 160;
-      const width = (left: number) => ({ maxWidth: `${left}px`, minWidth: `min(26em, ${left}px)` });
-      Object.assign(ul.style, { maxHeight: 'none', top: '', left: '' });
-      const natural = ul.scrollHeight;
-      const below = (z.bottom - b.bottom - margin) / k;
-      if (natural <= below || below >= Math.min(few, height / 2)) {
-        Object.assign(ul.style, { top: '100%', left: '0', maxHeight: `${Math.max(0, below - 3)}px`, ...width((z.right - b.left - margin) / k) });
-        return;
-      }
-      const h = Math.min(natural, height);
-      const top = Math.max((z.top + margin - b.top) / k, Math.min(0, (z.bottom - margin - b.top) / k - h));
-      Object.assign(ul.style, { top: `${top}px`, left: `calc(100% + ${margin}px)`, maxHeight: `${height}px`, ...width((z.right - b.right) / k - 2 * margin) });
-    };
-    fit();
-    const rows = new MutationObserver(fit);
-    rows.observe(ul, { childList: true, subtree: true, characterData: true });
-    addEventListener('resize', fit);
-    return () => { rows.disconnect(); removeEventListener('resize', fit); };
-  }, [open]);
-  return ref;
-}
-
 // cuándo se cambió cada página (null: ya no está), compartido por todas las pestañas
 const pageTimes = new Map<string, number | null>();
 function PagesList({ sessionId, claudeId, entries, base, task, turns }: { sessionId: string; claudeId?: string; entries: LogInput[]; base?: string; task?: string; turns?: number }) {
@@ -320,7 +287,7 @@ function PagesList({ sessionId, claudeId, entries, base, task, turns }: { sessio
   const bySession = pageAnswers.use(x => x[sessionId]), byClaude = pageAnswers.use(x => (claudeId ? x[claudeId] : undefined)), byTask = pageAnswers.use(x => (task ? x[taskAnswersKey(task)] : undefined));
   const answers = useMemo(() => carryAnswers(byTask, carryAnswers(byClaude, bySession)), [bySession, byClaude, byTask]);
   const drafts = pageNotes.use(x => x), views = pageViews.use(x => x);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePopup();
   // a task's pages on disk, linked or not: asked when the list appears, when it opens and after each turn
   const [found, setFound] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -336,7 +303,7 @@ function PagesList({ sessionId, claudeId, entries, base, task, turns }: { sessio
   const known = () => { const l = paths ? paths.split('\n') : []; return l.every(r => pageTimes.has(r)) ? l : null; };
   const [existing, setExist] = useState<Set<string> | null>(() => { const l = known(); return l && new Set(l.filter(r => pageTimes.get(r))); });
   const [updated, setUpdated] = useState<Record<string, number>>(() => Object.fromEntries((known() ?? []).flatMap(r => pageTimes.get(r) ? [[r, pageTimes.get(r)!]] : [])));
-  const list = useListAtButton(open);
+  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
   useEffect(() => {
     if (!paths) return;
     let stillAlive = true;

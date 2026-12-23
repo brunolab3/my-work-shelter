@@ -31,6 +31,7 @@ import { makeRoomForIntercom } from './Browsers';
 import { withText, type WindowCom } from './intercomSync';
 import { intercoms, inRunning, urgency, sessionOf, win, update, newTab, ensureIntercom, activate, minimizeIntercom, toggleMaximize, askClose, closeAlready, takeTab, tabItem, useFlags, toggleFlag, tabConversation } from './intercom/state';
 import { WhoSelector } from './intercom/talkers';
+import { PopupScope } from './intercom/popups';
 import { comList } from './intercom/ComTabs';
 import { StateChip } from './intercom/actions';
 import { tabInView, ModelUsage, IntercomActions, IntercomTab } from './intercom/parts';
@@ -97,7 +98,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
   const written = v.confirm ? v.tabs.filter(x => v.confirm!.includes(x.id) && withText(x)).length : 0;
   const writtenNotice = written ? (written > 1 ? t('windows.youHaveUnsentTextIn', { n: written }) : v.confirm!.length > 1 ? t('windows.youHaveUnsentTextIn2') : t('windows.youHaveUnsentText')) : '';
   return (
-    <div className={'console interactive' + (high ? ' high' : '') + (v.maximized ? ' maximized' : '') + (copy ? ' of-copy' : '')} role="dialog" aria-label={t('windows.talkToName', { name: h.name })}>
+    <PopupScope><div className={'console interactive' + (high ? ' high' : '') + (v.maximized ? ' maximized' : '') + (copy ? ' of-copy' : '')} role="dialog" aria-label={t('windows.talkToName', { name: h.name })}>
       <div className="console-bevel">
         <div className="console-head" onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button')) toggleMaximize(hid); }}>
           <span className="grid" aria-hidden />
@@ -136,7 +137,7 @@ function Console({ h, v }: { h: DwellerSummary; v: WindowCom }) {
           button={confirming.length ? undefined : t('windows.closeAndDeleteEnter')}
           close={() => closeAlready(hid, v.confirm!)} minimize={() => { update(hid, { confirm: undefined }); minimizeIntercom(); }} cancel={() => update(hid, { confirm: undefined })} />}
       </div>
-    </div>
+    </div></PopupScope>
   );
 }
 

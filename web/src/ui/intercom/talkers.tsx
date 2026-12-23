@@ -15,6 +15,7 @@ import { REVIEW_ROOM } from '../Review';
 import { knowTasks, useColorsTasks } from '../tasks';
 import { withText, lastUsed, type WindowCom } from '../intercomSync';
 import { intercoms, urgency, tabState, restoreIntercom, useFlags, goTab, ago } from './state';
+import { usePopup, useSidePanel, OWN_KEYS } from './popups';
 
 /** A talker's place among those with something for you: waiting first, then marked as pending, then by urgency */
 const reviewRank = (q: Talker) => q.state === 'waiting' ? 0 : q.flagged ? 1 : 2 + (q.first ? urgency(q.first) : 5);
@@ -90,21 +91,17 @@ export function TalkerRow({ q, current, sel, option, onClick, onMouseEnter }: { 
 // Closed, a chip like the bar's, lit by the most urgent conversation of who you talk to; open, one row per talker as the
 // bar's hover list (TalkerRow). Picking one brings their intercom to the front on their most urgent conversation; their
 // tabs stay in their own strip and in the bar's ⋯ N list (ComTabs)
-/** The width the list has from the chip to the intercom's right edge (the intercom, or the frame a plain view gives it with
- *  [data-intercom-frame], clips what goes past it) */
-export const room = (el: HTMLElement | null) => el ? (el.closest('.console, [data-intercom-frame]') ?? document.body).getBoundingClientRect().right - el.getBoundingClientRect().left - 12 : 400;
-/** And the height from under the chip to the intercom's (or the window's) bottom edge: the rows past it scroll */
-export const below = (el: HTMLElement | null) => el ? Math.min(el.closest('.console, [data-intercom-frame]')?.getBoundingClientRect().bottom ?? innerHeight, innerHeight) - el.getBoundingClientRect().bottom - 12 : 300;
 export function WhoSelector({ h }: { h: DwellerSummary }) {
   const dwellers = juego.use(e => e.dwellers), copies = juego.use(e => e.copies);
   const list = intercoms.use(e => e.list);
   const sessions = live.use(e => e.sessions);
   const flags = useFlags();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePopup();
   // the row the keyboard or the pointer is on, by talker (the list re-sorts as states change); none: the open one
   const [selId, setSelId] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null), byKey = useRef(false);
+  // (it steps aside while a close is being confirmed, and comes back in its place)
+  const listRef = useSidePanel<HTMLDivElement>(open && !list.some(w => w.confirm), () => setOpen(false)), byKey = useRef(false);
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -141,7 +138,7 @@ export function WhoSelector({ h }: { h: DwellerSummary }) {
     else if (e.key === 'Enter') { e.preventDefault(); pick(talkers[sel]); }
   };
   return (
-    <div className="console-who" ref={box} onKeyDown={key}>
+    <div className="console-who" ref={box} {...OWN_KEYS} onKeyDown={key}>
       <button className={'chip-terminal front' + (h.copy ? ' of-copy' : '') + (tone(me) === ' urgent' ? tone(me) : tone(toReview[0]) || tone(me))} aria-haspopup="listbox" aria-expanded={open}
         title={[t('windows.talkToSomeoneElse'), toReview.length ? t('windows.othersToReview', { n: toReview.length }) + ': ' + toReview.map(q => q.name).join(', ') : '', drafts.length ? t('windows.othersWithDraft', { n: drafts.length }) + ': ' + drafts.map(q => q.name).join(', ') : ''].filter(Boolean).join('\n')} onClick={openTarget}>
         <span className={'pilot ' + (me.state ? PILOT[me.state] : 'off')} aria-hidden />
@@ -153,8 +150,7 @@ export function WhoSelector({ h }: { h: DwellerSummary }) {
       </button>
       {/* the list steps aside while a close is being confirmed */}
       {open && !list.some(w => w.confirm) && (
-        <div className="peek-bar console-who-list" ref={listRef} role="listbox" aria-label={t('windows.talkToSomeoneElse')}
-          style={{ '--gap': `${room(box.current)}px`, maxHeight: below(box.current) } as React.CSSProperties}>
+        <div className="peek-bar console-who-list" ref={listRef} role="listbox" aria-label={t('windows.talkToSomeoneElse')}>
           {talkers.map(q => <TalkerRow key={q.x.place} q={q} current={q === me} sel={talkers[sel] === q} option onClick={() => pick(q)} onMouseEnter={() => setSelId(q.x.place)} />)}
         </div>
       )}

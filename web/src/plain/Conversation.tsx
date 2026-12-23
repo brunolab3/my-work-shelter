@@ -18,6 +18,7 @@ import { interlocutor, roomPlace } from '../ui/copies';
 import { intercoms, ensureIntercom, activate, newTab, askClose, closeAlready, update, goView, tabItem, useFlags, inRunning, sessionOf, ago, withText, type WindowCom } from '../ui/intercom/state';
 import { tabInView, ModelUsage, IntercomActions, IntercomTab, resumeInTab } from '../ui/intercom/parts';
 import { StateChip, openLocalPage } from '../ui/intercom/actions';
+import { PopupScope } from '../ui/intercom/popups';
 import { openGit } from '../ui/git/window';
 import { MAC } from '../ui/windows';
 import { DeploymentBoard } from '../ui/Deploy';
@@ -79,7 +80,7 @@ function Docked({ h, v, place }: { h: DwellerSummary; v: WindowCom; place: Panel
   }, [hid]);
   if (!p || !shown) return null;
   return (
-    <div className="plain-convo" data-intercom-frame data-testid="plain-convo">
+    <PopupScope><div className="plain-convo" data-intercom-frame data-testid="plain-convo">
       <div className="plain-convo-main">
         <ConvTabs h={h} v={v} />
         {v.confirm && <Confirm hid={hid} v={v} />}
@@ -92,7 +93,7 @@ function Docked({ h, v, place }: { h: DwellerSummary; v: WindowCom; place: Panel
         <button className="plain-rail-fold" title={t('plain.convo.rail')} aria-expanded={!folded} onClick={() => foldRail(!folded)}>{folded ? '‹' : '›'}</button>
         {!folded && <Rail h={h} s={s} shown={shown} flags={flags} place={place} />}
       </aside>
-    </div>
+    </div></PopupScope>
   );
 }
 

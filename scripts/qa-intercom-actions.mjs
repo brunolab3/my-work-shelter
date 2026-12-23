@@ -1,8 +1,9 @@
 // QA of the intercom's «Actions» section (Dialog.tsx) on a hologram with pages + PRs (with their diff sizes) + pre-flight + scheduled at once,
 // with its own server in a test shelter and Playwright: the four buttons in order of importance right under the
-// dweller's data; each list opens right below its button in a normal and a maximized intercom, and to its right over the
-// conversation in a short window when there's no room below for a few rows; never outside the intercom, and with ten
-// scheduled ones (⏳, 📦, next window, to other rooms) every row's buttons reachable; the room's dweller's ⏰ list grouped
+// dweller's data; each list opens beside the intercom, as tall as it, on the side with the most room, and inside a
+// maximized one over its conversation; one at a time (the talkers' list and the capabilities menu too) and Esc closes it
+// before the intercom; with ten scheduled ones (⏳, 📦, next window, to other rooms) every row's buttons reachable; in the
+// plain client, inside, over the conversation; the room's dweller's ⏰ list grouped
 // by hologram. Task pages: an unlinked plan in the worktree's tmp/plans is listed, compares and logs are not, and the
 // hologram with no conversation open lists it too, with the answers its conversations share. The ⑂ list's board row opens
 // the task's deployment board, and Esc there comes back to the intercom. A huge entry (an 18 MB pasted log) renders folded,
@@ -64,7 +65,7 @@ try {
   }, [holo, wt, pages, full]);
   await pg.waitForSelector('.console-actions', { timeout: 15000 });
   await sleep(2500);
-  const side = async n => { const r = await pg.$eval('.console', e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); await pg.screenshot({ path: `${dir}/${n}.png`, clip: r, timeout: 120000 }); console.log('->', `${dir}/${n}.png`); };
+  const side = async n => { await pg.screenshot({ path: `${dir}/${n}.png`, timeout: 120000 }); console.log('->', `${dir}/${n}.png`); };
   // the huge entries: folded, never drawn whole; «open full text» opens the cut one's file in the page window
   check(await pg.$eval('[data-entry="huge"]', x => x.textContent.length < 25000 && !!x.querySelector('pre')), 'an 18 MB entry renders folded, in plain text');
   await pg.click('.console .full-text');
@@ -94,16 +95,24 @@ try {
   await side('2b-paginas-vista');
   await pg.click('.pages-main > .console-x'); await sleep(200);
   check(await pg.$eval('.console-actions', a => a.getBoundingClientRect().top - [...a.parentElement.children].at(-2).getBoundingClientRect().bottom < 30), 'the section sits right under the dweller\'s data');
-  // where the open list is: 'debajo' (right below its button) or 'derecha' (to its right), and inside the intercom
-  const spot = () => pg.$eval('.pages-list', u => {
-    const b = u.parentElement.getBoundingClientRect(), l = u.getBoundingClientRect(), z = u.closest('.console-body').getBoundingClientRect();
-    const inside = l.top >= z.top - 1 && l.bottom <= z.bottom + 1;
-    return Math.abs(l.top - b.bottom) < 3 && Math.abs(l.left - b.left) < 3 ? (inside ? 'debajo' : 'fuera') : l.left >= b.right && l.top <= b.bottom && l.bottom >= b.top ? (inside ? 'derecha' : 'fuera') : 'far';
+  // where the open list is: 'al-lado' (beside the intercom, as tall as it, on the side with the most room) or 'dentro'
+  // (a maximized one: over the conversation, as tall as its body)
+  const spot = (sel = '.pages-list') => pg.$eval(sel, u => {
+    const c = u.closest('.console'), z = c.getBoundingClientRect(), l = u.getBoundingClientRect();
+    if (l.width < 300) return 'estrecho';
+    if (c.classList.contains('maximized')) {
+      const body = c.querySelector('.console-body').getBoundingClientRect(), aside = c.querySelector('.console-side').getBoundingClientRect();
+      return l.left >= aside.right && l.right <= body.right + 1 && l.top >= body.top - 1 && l.bottom <= body.bottom + 1 && l.height > body.height - 20 && l.width >= 300 ? 'dentro' : 'mal';
+    }
+    const roomLeft = z.left, roomRight = innerWidth - z.right;
+    const tall = Math.abs(l.top - z.top) < 2 && Math.abs(l.bottom - z.bottom) < 2;
+    const beside = roomRight >= roomLeft ? l.left >= z.right && l.right <= innerWidth : l.right <= z.left && l.left >= 0;
+    return tall && beside ? 'al-lado' : 'mal';
   });
   check(await pg.$eval('.prs-copia > .console-x', b => !!b.querySelector('.pr-size.outsized') && b.textContent.includes('⚠')), 'the closed PRs button shows ⚠ when one is outsized');
   await side('1-cerrado');
   for (const [sel, n] of [['.pages-main > .console-x', '2-paginas'], ['.prs-copia > .console-x', '3-prs'], ['.scheduled-session > .console-x', '4-programados']]) {
-    await pg.click(sel); await sleep(400); check(await spot() === 'debajo', n + ': the list opens right below its button'); await side(n);
+    await pg.click(sel); await sleep(400); check(await spot() === 'al-lado', n + ': the list opens beside the intercom, as tall as it'); await side(n);
     if (n === '3-prs') {
       const sizes = await pg.$$eval('.pages-list .pr-size', l => l.map(x => (x.classList.contains('outsized') ? '!' : '') + x.textContent));
       check(sizes.length === 3 && sizes.filter(x => x.startsWith('!⚠')).length === 1 && sizes.some(x => x.includes('+2.4k −800')) && sizes.some(x => x === '+120 −30'), 'each PR row shows its size, the outsized one with ⚠: ' + sizes.join(' | '));
@@ -112,12 +121,34 @@ try {
   }
   await pg.evaluate(() => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.place === hid ? { ...v, maximized: true } : v) })); });
   await sleep(800); await side('5-max');
-  await pg.click('.pages-main > .console-x'); await sleep(400); check(await spot() === 'debajo', 'maximized: right below its button'); await side('6-max-paginas'); await pg.click('.pages-main > .console-x');
-  await pg.click('.scheduled-session > .console-x'); await sleep(400); check(await spot() === 'debajo', 'maximized: the scheduled list right below its button'); await side('7-max-programados'); await pg.click('.scheduled-session > .console-x');
-  // a short window: below the last button there's no room, so its list opens to its right, over the conversation
+  await pg.click('.pages-main > .console-x'); await sleep(400); check(await spot() === 'dentro', 'maximized: inside, over the conversation'); await side('6-max-paginas'); await pg.click('.pages-main > .console-x');
+  await pg.click('.scheduled-session > .console-x'); await sleep(400); check(await spot() === 'dentro', 'maximized: the scheduled list inside, over the conversation'); await side('7-max-programados'); await pg.click('.scheduled-session > .console-x');
+  await pg.evaluate(() => { const hid = window.__game.get().talkingWith; window.__intercoms.set(e => ({ list: e.list.map(v => v.place === hid ? { ...v, maximized: false } : v) })); });
+  // a short window: still beside the intercom, as tall as it
   await pg.setViewportSize({ width: 1400, height: 640 }); await sleep(800);
-  await pg.click('.scheduled-session > .console-x'); await sleep(400); check(['debajo', 'derecha'].includes(await spot()), 'short window: the scheduled list at its button, inside the intercom'); await side('8-bajo-programados'); await pg.click('.scheduled-session > .console-x');
-  await pg.click('.pages-main > .console-x'); await sleep(400); check(await spot() === 'debajo', 'short window: the pages list still below its button (room for a few rows), inside the intercom, scrolling'); await side('9-bajo-paginas');
+  await pg.click('.scheduled-session > .console-x'); await sleep(400); check(await spot() === 'al-lado', 'short window: the scheduled list beside the intercom'); await side('8-bajo-programados'); await pg.click('.scheduled-session > .console-x');
+  await pg.click('.pages-main > .console-x'); await sleep(400); check(await spot() === 'al-lado', 'short window: the pages list beside the intercom, scrolling'); await side('9-bajo-paginas');
+  await pg.click('.pages-main > .console-x'); await sleep(200);
+  await pg.setViewportSize({ width: 1600, height: 1000 }); await sleep(800);
+  // one at a time: opening another closes the open one, the talkers' list and the capabilities menu too
+  const lists = () => pg.$$eval('.console .pages-list, .console .console-who-list', l => l.map(x => x.className));
+  await pg.click('.pages-main > .console-x'); await sleep(300);
+  await pg.click('.prs-copia > .console-x'); await sleep(300);
+  let open = await lists(); check(open.length === 1 && (await pg.$('.prs-copia .pages-list')), 'pages, then PRs: only the PRs list is open: ' + open.join(' | '));
+  await pg.click('.console-who > button'); await sleep(300);
+  open = await lists(); check(open.length === 1 && /console-who-list/.test(open[0]), 'then the talkers: only their list: ' + open.join(' | '));
+  check(await spot('.console-who-list') === 'al-lado', 'the talkers\' list beside the intercom too'); await side('9b-quien');
+  await pg.click('[data-testid="caps-chip"]'); await sleep(300);
+  open = await lists(); check(open.length === 1 && /caps-list/.test(open[0]), 'then the capabilities menu: only it: ' + open.join(' | '));
+  check(await spot('.caps-list') === 'al-lado', 'the capabilities menu beside the intercom too'); await side('9c-capacidades');
+  await pg.keyboard.press('Escape'); await sleep(300);
+  check(!(await lists()).length && await pg.$('.console'), 'Esc closes the capabilities menu, the intercom stays');
+  await pg.click('.pages-main > .console-x'); await sleep(300);
+  await pg.keyboard.press('Escape'); await sleep(300);
+  check(!(await lists()).length && await pg.$('.console'), 'Esc closes the pages list, the intercom stays');
+  // over the COM chips: the intercom lifts above the bar while a list is open
+  await pg.click('.pages-main > .console-x'); await sleep(300);
+  check(await pg.$eval('.console', c => getComputedStyle(c).zIndex === '100001'), 'with a list open the intercom lifts over the bar');
   await pg.click('.pages-main > .console-x'); await sleep(200);
   // many scheduled ones (⏳ after the turn, 📦 packed, next window, dated, to other rooms): every row's buttons reachable,
   // in a short window and in a normal one, scrolling inside the list when it doesn't fit
@@ -135,7 +166,7 @@ try {
   });
   const reachable = () => pg.$eval('.pages-list', u => {
     // only the list scrolls (scrollIntoView would also scroll the intercom's clipping box and hide the problem)
-    const c = u.closest('.console-bevel').getBoundingClientRect(), bad = u.scrollWidth > u.clientWidth + 1 ? ['scrolls sideways'] : [];
+    const c = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, bad = u.scrollWidth > u.clientWidth + 1 ? ['scrolls sideways'] : [];
     for (const [i, li] of [...u.children].entries()) for (const b of li.querySelectorAll('button')) {
       u.scrollTop = Math.max(0, li.offsetTop + li.offsetHeight - u.clientHeight);
       const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -152,8 +183,7 @@ try {
     await side(`10${n}-muchos-programados`);
     const bad = await reachable();
     check(!bad.length, `${w}×${h}: every scheduled row's buttons visible and clickable` + (bad.length ? ': ' + bad.join(', ') : ''));
-    const room = await pg.$eval('.pages-list', u => u.closest('.console-body').getBoundingClientRect().bottom - u.parentElement.getBoundingClientRect().bottom);
-    check(await spot() === (room >= 166 ? 'debajo' : 'derecha'), `${w}×${h}: the scheduled list below its button with room for a few rows (${Math.round(room)} px), otherwise to its right`);
+    check(await spot() === (max ? 'dentro' : 'al-lado'), `${w}×${h}: the scheduled list ${max ? 'inside, over the conversation' : 'beside the intercom'}`);
     await side(`10${n}-muchos-programados-fin`);
     await pg.click('.scheduled-session > .console-x'); await sleep(200);
   }
@@ -190,5 +220,42 @@ try {
   await pg.keyboard.press('Escape'); await sleep(800);
   const after = await pg.evaluate(() => ({ panel: window.__game.get().panel, talking: window.__game.get().talkingWith }));
   check(!after.panel && after.talking === holo.id, 'Esc: the board closes and the intercom comes back: ' + JSON.stringify(after));
+  // the plain client: the conversation is docked with the rail on the right, so the lists open inside it, over the
+  // conversation, as tall as it (away from their button, which stays in sight); one at a time and Esc closes them there too
+  const pp = await b.newPage({ viewport: { width: 1600, height: 1000 } });
+  pp.on('pageerror', e => check(false, 'plain page error: ' + e.message));
+  await pp.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' });
+  await pp.waitForFunction(() => !!window.__live?.get().state, null, { timeout: 30000 });
+  await pp.evaluate(([holo, wt, pages]) => {
+    const now = Date.now();
+    const sess = { id: 'qa_p', claudeId: 'qa_pc', dwellerId: holo.copy.authorId, roomId: holo.room, cwd: wt, state: 'finished', activity: null, unread: false, title: 'QA plain', pending: 0, helpers: [], tools: 0, turns: 1, created: now, updated: now, model: 'claude-opus-5-5' };
+    const entries = pages.map((p, i) => ({ id: 'e' + i, ts: now - i * 1000, type: 'asistente', text: `Plan: [plan ${i + 1}](${p})` }));
+    const target = { type: 'conversation', roomId: holo.room, sessionId: 'qa_p', claudeId: 'qa_pc', cwd: wt, title: 'QA plain' };
+    window.__live.set(e => ({ sessions: { ...e.sessions, qa_p: sess }, entries: { ...e.entries, qa_p: entries }, scheduled: [{ id: 'pp1', created: now, when: now + 7200e3, requested: '', message: 'Revisar el carrito', origin: { roomId: holo.room, sessionId: 'qa_p', claudeId: 'qa_pc' }, target }] }));
+  }, [holo, wt, pages]);
+  await pp.click('[data-testid="plain-tab-rooms"]').catch(() => {});
+  await pp.click('.plain-task').catch(() => {});
+  check(await pp.waitForSelector('.plain-rail .pages-main > .console-x', { timeout: 15000 }).then(() => true, () => false), 'plain: the rail shows the pages button');
+  const plainSpot = sel => pp.$eval(sel, u => {
+    const f = u.closest('[data-intercom-frame]').getBoundingClientRect(), r = u.closest('[data-intercom-frame]').querySelector('.plain-rail').getBoundingClientRect(), l = u.getBoundingClientRect();
+    // and on top of the conversation: its lower corner (over the composer) is the panel's
+    const over = document.elementFromPoint(l.left + 20, l.bottom - 30);
+    if (!u.contains(over)) return 'debajo de ' + over?.className;
+    return l.width >= 300 && l.left >= f.left - 1 && l.right <= r.left + 1 && l.height > f.height - 30 ? 'dentro' : 'mal ' + JSON.stringify([l.left, l.right, l.top, l.bottom, r.left, f.top, f.bottom]);
+  });
+  await pp.click('.plain-rail .pages-main > .console-x'); await sleep(400);
+  check(await plainSpot('.pages-list') === 'dentro', 'plain: the pages list inside the conversation, as tall as it');
+  await pp.screenshot({ path: `${dir}/14-plain-paginas.png` }); console.log('->', `${dir}/14-plain-paginas.png`);
+  await pp.evaluate(() => { const s = window.__live.get().sessions.qa_p, now = Date.now();
+    window.__live.set({ scheduled: [{ id: 'pp1', created: now, when: now + 7200e3, requested: '', message: 'Revisar el carrito', origin: { roomId: s.roomId, sessionId: 'qa_p', claudeId: 'qa_pc' }, target: { type: 'conversation', roomId: s.roomId, sessionId: 'qa_p', claudeId: 'qa_pc', cwd: s.cwd, title: 'QA plain' } }] }); });
+  await sleep(300);
+  await pp.click('.plain-rail .scheduled-session > .console-x'); await sleep(300);
+  check((await pp.$$('[data-intercom-frame] .pages-list')).length === 1 && await pp.$('.scheduled-list'), 'plain: opening the scheduled closes the pages');
+  await pp.click('[data-testid="caps-chip"]'); await sleep(300);
+  const capsSpot = await plainSpot('.caps-list');
+  check((await pp.$$('[data-intercom-frame] .pages-list')).length === 1 && capsSpot === 'dentro', 'plain: the capabilities menu alone, inside the conversation, over the composer: ' + capsSpot);
+  await pp.screenshot({ path: `${dir}/15-plain-capacidades.png` }); console.log('->', `${dir}/15-plain-capacidades.png`);
+  await pp.keyboard.press('Escape'); await sleep(300);
+  check(!(await pp.$('[data-intercom-frame] .pages-list')) && await pp.$('[data-intercom-frame]'), 'plain: Esc closes it, the conversation stays');
 } finally { await b.close(); server.kill(); }
 process.exit(failures ? 1 : 0);
