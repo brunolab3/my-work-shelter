@@ -1,6 +1,7 @@
 // QA of the Review room (shared/reviews.ts, server/reviewRoom.ts, web/src/world/rooms/review.ts, web/src/ui/Review.tsx),
 // with a server of its own on a test shelter and Playwright. GitHub isn't connected there, so the board's data is made up
-// in the page (the worktrees and their retirement are covered by server/reviewRoom.test.ts):
+// in the page (the copies, their retirement and review_start are covered by server/reviewRoom.test.ts and
+// server/mcpTools.test.ts):
 // - the room exists in a new shelter, on floor 2 next to Communications, with its dweller; without GitHub the board
 //   says so;
 // - the wall screen shows three columns with each review (one PR) in its column, with its task's key when it has one;

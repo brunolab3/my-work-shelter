@@ -100,6 +100,8 @@ export class PRAiReviews {
   }
   /** A PR's review page, once drafted (an AI or a plain review's) */
   pageOf(url: string): string | undefined { const e = this.list_[url]; return e?.draft && e.draftFile ? e.draftFile : undefined; }
+  /** Whether a PR's review page holds a draft not posted yet (the Review room keeps its review for it) */
+  unsent(url: string) { const e = this.list_[url]; return !!e?.draft && e.state !== 'sent'; }
   private talked(e: PRAi) { return !!(e.plain || e.sessionId || e.claudeId); }
 
   /** «💬 open conversation» (its review page, its compare page, the board's row): by its PR, one of its pages, or a
@@ -295,6 +297,9 @@ export class PRAiReviews {
       if (ownCopy(e)) { if (!conversations.length) { await this.retireOwnCopy(e); delete this.list_[url]; this.save(); this.publish(true); } continue; }
       if (!p || !existsSync(e.folder)) {
         if (conversations.length || e.state === 'reviewing') continue;
+        // a draft not posted goes only with its review (the Review room asks the Overseer first), not with a folder
+        // removed by hand or a PR that left the board
+        if (this.unsent(url) && this.ctx.review?.(e.folder)) continue;
         if (e.draftFile) rmSync(e.draftFile, { force: true });
         delete this.list_[url]; this.save(); this.publish(true);
         continue;
@@ -366,7 +371,7 @@ export class PRAiReviews {
     }
     e.draft = d;
     await this.renderDraft(e);
-    if (e.state === 'waiting' && !review) await this.setState(e, 'drafting');
+    if ((e.state === 'waiting' || e.state === 'sent') && !review) await this.setState(e, 'drafting');   // sent: a new draft, not posted
     this.save(); this.publish(true);
     // what GitHub won't take inline, or the page can't show, goes back to the reviewer to fix
     const off = d.comments.filter(c => c.outside || c.unread).map(c => `- ${commentPlace(c)}: ${[c.unread && t(`reviews.page.unread.${c.unread}`), c.outside && t('reviews.page.outsideShort')].filter(Boolean).join(' · ')}`);

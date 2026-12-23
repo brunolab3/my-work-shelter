@@ -4,7 +4,7 @@
 // once the Review room moves the copy, the PR leaving, and a copy of its own from before retired
 import { describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCompare, readSidecar } from './compare.ts';
@@ -299,6 +299,32 @@ describe('AI review of a PR', { timeout: 90_000 }, () => {
     expect(started[0]).toMatchObject({ mode: 'review', folder });
     expect(reviews.ofPR(pr.url)?.state).toBe('reviewing');
     expect(reviews.pageOf(pr.url)).toBe(page);
+  });
+
+  it('an unsent draft stays while its review does: not with its folder removed by hand nor its PR off the board; a new draft after posting is unsent again', async () => {
+    const { room, head } = origin();
+    const { reviews, ctx, plain, prs } = setup(room);
+    const pr = prOf(head);
+    const folder = await ctx.prepare(pr);
+    plain.push({ pr, folder }); prs.push(pr);
+    await reviews.saveDraft(folder, { event: 'COMMENT', body: 'One thing.', comments: [] });
+    const page = reviews.pageOf(pr.url)!;
+    expect(reviews.unsent(pr.url)).toBe(true);
+    rmSync(folder, { recursive: true, force: true });
+    await reviews.follow(prs);
+    await reviews.follow([]);
+    expect([reviews.unsent(pr.url), existsSync(page)]).toEqual([true, true]);
+    plain.length = 0;   // its review retired (the Overseer said so): the page goes with it
+    await reviews.follow([]);
+    expect([reviews.unsent(pr.url), existsSync(page)]).toEqual([false, false]);
+    // posted, then drafted again: unsent
+    const again = await ctx.prepare(pr);
+    plain.push({ pr, folder: again });
+    await reviews.saveDraft(again, { event: 'COMMENT', body: 'x', comments: [] });
+    await reviews.postDraft(again, async () => true);
+    expect(reviews.unsent(pr.url)).toBe(false);
+    await reviews.saveDraft(again, { event: 'COMMENT', body: 'y', comments: [] });
+    expect(reviews.unsent(pr.url)).toBe(true);
   });
 
   it('stacked PRs of one task: each page\'s notes go to its own PR\'s review conversation, never the other\'s', async () => {

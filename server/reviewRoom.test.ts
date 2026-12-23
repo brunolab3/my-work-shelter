@@ -39,7 +39,8 @@ const node = (head: string, o: any = {}) => ({ number: 12, url: 'https://github.
 function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: 'acme/web' }) {
   const told: string[] = [], opened: string[] = [], closed: string[] = [], asked: { text: string; yes: () => Promise<void> }[] = [], notices: string[] = [];
   let answer: any = { data: { viewer: { login: 'me' }, requested: { nodes: [node(s.head)] }, reviewed: { nodes: [] } } };
-  let sessions: SessionSummary[] = [], ai = false;
+  let sessions: SessionSummary[] = [], ai = false, state = 'MERGED', unsent = false;
+  const read: string[][] = [];
   const ctx: CtxReviewRoom = {
     connection: async () => ({ real: true }),
     query: async () => answer,
@@ -56,9 +57,12 @@ function room(s: ReturnType<typeof setup>, remote: { repo?: string } = { repo: '
     notice: text => { notices.push(text); },
     changed: () => {},
     aiFollows: () => ai,
+    states: async urls => { read.push(urls); if (state === 'fail') throw new Error('GitHub'); return Object.fromEntries(urls.map(u => [u, state])); },
+    unsent: () => unsent,
   };
   const r = new ReviewRoom(s.tmp, ctx);
-  return { r, told, opened, closed, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; }, setAi: (x: boolean) => { ai = x; } };
+  return { r, told, opened, closed, asked, notices, set: (a: any) => { answer = a; }, setSessions: (x: SessionSummary[]) => { sessions = x; }, setAi: (x: boolean) => { ai = x; },
+    setState: (x: string) => { state = x; }, setUnsent: (x: boolean) => { unsent = x; }, read };
 }
 const K = 'acme/web#12';
 /** What the repo room's .git says: its refs, its worktrees, its last fetch (a copy must change none of it) */
@@ -197,18 +201,73 @@ describe('ReviewRoom', () => {
     expect([existsSync(folder), x.closed, x.asked.length, x.r.startedReviews()]).toEqual([false, ['sess-1'], 0, []]);
   });
 
-  it('a review with nothing in it (its repo has no room) has no hologram, and the one-time cleanup lists and removes it', async () => {
+  it('a review with nothing in it (its repo has no room) has no hologram unless it holds an unsent draft, and is never stale while its PR is open', async () => {
     const s = setup(), x = room(s, {});
     await x.r.poll(); await x.r.open(K);
     const folder = path.join(s.root, 'web-12');
     expect([existsSync(folder), existsSync(path.join(folder, '.git'))]).toEqual([true, false]);
     x.setSessions([{ id: 'sess-1', state: 'idle', cwd: folder } as SessionSummary]);
     expect(x.r.startedReviews().map(r => [r.key, r.number, r.column])).toEqual([[K, 12, 'review']]);   // its conversation is open
-    expect(x.r.stale()).toEqual([]);
     x.setSessions([]);
-    expect([x.r.startedReviews(), x.r.stale()]).toEqual([[], [{ key: K, title: 'ABC-1 Thing', why: 'empty' }]]);
-    await x.r.cleanStale([K]);
-    expect([existsSync(folder), x.r.reviews().map(v => [v.key, v.started])]).toEqual([false, [[K, false]]]);
+    expect([x.r.startedReviews(), x.r.stale()]).toEqual([[], []]);
+    x.setUnsent(true);
+    expect(x.r.startedReviews().map(r => r.key)).toEqual([K]);   // its draft is on its review page, not in its folder
+    // its PR left the board, still open: it stays, and isn't stale
+    x.set(empty); x.setState('OPEN');
+    await x.r.poll();
+    expect([existsSync(folder), x.r.stale(), x.asked.length]).toEqual([true, [], 0]);
+  });
+
+  it('a PR off the board retires only once GitHub says it is merged or closed: still open, not read or a failed read keep it', async () => {
+    const s = setup(), x = room(s);
+    await x.r.poll(); await x.r.open(K);
+    const folder = path.join(s.root, 'web-12');
+    x.set(empty); x.setState('fail');
+    await x.r.poll();
+    x.setState('OPEN');
+    await x.r.poll();
+    expect([existsSync(folder), x.r.stale(), x.read.length]).toEqual([true, [], 2]);
+    await x.r.poll();
+    expect(x.read.length).toBe(2);   // an open one is read again after a while, not every round
+    await x.r.finish(K);   // «Done with this review» by hand
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it('work not sent asks the Overseer before a merged PR\'s review goes: a file left in the copy, files in a folder with no copy, an unsent draft', async () => {
+    const s = setup(), x = room(s);
+    await x.r.poll(); await x.r.open(K);
+    const folder = path.join(s.root, 'web-12');
+    writeFileSync(path.join(folder, 'review-draft.md'), 'my draft\n');   // untracked: still work
+    x.set(empty);
+    await x.r.poll(); await x.r.poll();
+    expect([x.asked.length, existsSync(folder)]).toEqual([1, true]);
+    expect(x.asked[0].text).toContain('web-12');
+    await x.asked[0].yes();
+    expect(existsSync(folder)).toBe(false);
+    // no room: a draft file in its folder, and a draft on its review page
+    const t2 = setup(), y = room(t2, {});
+    await y.r.poll(); await y.r.open(K);
+    const f2 = path.join(t2.root, 'web-12');
+    writeFileSync(path.join(f2, 'review-draft.md'), 'x\n');
+    y.setUnsent(true); y.set(empty);
+    await y.r.poll();
+    expect([y.asked.length, existsSync(f2)]).toEqual([1, true]);
+    expect(y.asked[0].text).toMatch(/review-draft|web-12/);
+  });
+
+  it('review_start: a PR by its URL, owner/repo#n or folder name opens the board\'s way, and a folder removed by hand is made again', async () => {
+    const s = setup(), x = room(s);
+    await x.r.poll();
+    const folder = path.join(s.root, 'web-12');
+    expect(await x.r.openRef('https://github.com/acme/web/pull/12')).toEqual({ key: K, folder, id: 'sess-1' });
+    expect(sh(folder, 'rev-parse', 'HEAD')).toBe(s.head);
+    rmSync(folder, { recursive: true, force: true });   // as the dweller did by hand
+    expect((await x.r.openRef('web-12')).key).toBe(K);
+    expect(sh(folder, 'rev-parse', 'HEAD')).toBe(s.head);
+    expect(x.r.startedReviews().map(r => r.key)).toEqual([K]);
+    expect((await x.r.openRef('Acme/Web#12')).key).toBe(K);
+    await expect(x.r.openRef('acme/web#99')).rejects.toThrow();
+    expect(x.opened).toHaveLength(3);
   });
 
   it('the one-time cleanup lists a review whose PR left the board before the round retires it', async () => {

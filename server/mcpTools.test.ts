@@ -53,6 +53,17 @@ describe('game MCP tools', () => {
       'mcp__shelter__apply_decor', 'mcp__shelter__current_decor', 'mcp__shelter__props_catalogue', 'mcp__shelter__remove_decor', 'mcp__shelter__view_room']);
   });
 
+  it('review_start, only in the Review room, opens a PR\'s review the board\'s way', async () => {
+    const asked: string[] = [];
+    const reviews = { room: () => 'review', open: async (ref: string) => { asked.push(ref); if (ref.includes('99')) throw new Error('not found'); return { key: 'acme/web#12', folder: '/r/web-12', id: 's9' }; } };
+    expect(tools(mcpRooms({ rooms: () => [], reviews } as any, 'a'))).not.toHaveProperty('review_start');
+    const s = mcpRooms({ rooms: () => [], reviews } as any, 'review', 's1');
+    expect(params(tools(s).review_start)).toEqual(['pr']);
+    const r = await call(s, 'review_start', { pr: 'web-12' });
+    expect([r.isError, r.content[0].text, asked]).toEqual([undefined, t('tool.review.started', { key: 'acme/web#12', folder: '/r/web-12' }), ['web-12']]);
+    expect((await call(s, 'review_start', { pr: 'web-99' })).isError).toBe(true);
+  });
+
   it('send_to_room takes room, message and key', async () => {
     const started: { roomId: string; prompt: string }[] = [];
     const ctx: CtxRooms = {

@@ -36,7 +36,7 @@ import { describeTool, describeInput, permissionTitle, toolMode, toolPath, isAge
 import { t } from '../shared/language.ts';
 import { CONVERSATION_MARK, processesOf, stopProcesses } from './sessionProcesses.ts';
 import { resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
-import { ANNEX, bridgeAnnex, annexGit, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
+import { ANNEX, bridgeAnnex, annexGit, reviewAnnex, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
 import { chromeAllowed, chromeArgs, chromeDue, chromeBlocked, chromeOffline, chromeTabBlocked, chromeTabsSeen } from '../shared/chrome.ts';
 
 class Queue<T> implements AsyncIterable<T> {
@@ -459,7 +459,7 @@ export class Sessions extends EventEmitter {
         // where each Chrome tab is, as the extension reports it after each call: what the gate above checks a tab against
         PostToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => { chromeSeen(x.chromeTabs, String(h?.tool_name ?? ''), h?.tool_input, h?.tool_response); return {}; }] }],
       },
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: ANNEX + (x.r.roomId === 'bridge' ? ' ' + bridgeAnnex() : x.r.roomId === 'git' ? ' ' + annexGit(this.resolver.reposOfShelter?.() ?? []) : x.r.roomId === 'review' ? ' ' + reviewAnnex() : '') + (x.r.worktree ? ' ' + (this.resolver.taskAnnex?.(x.r.roomId, x.r.worktree) ?? '') : '').trimEnd() },
       ...(x.r.roomId === 'git' ? { additionalDirectories: this.resolver.reposOfShelter?.() ?? [] } : {}),
       includePartialMessages: true,
       // Claude Code only emits CwdChanged when a settings hook asks for it: this no-op one makes the callback above fire

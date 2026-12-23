@@ -260,6 +260,7 @@ const ctxRooms: CtxRooms = {
   verifications: { plans: verifications,
     conversation: id => { const s = id ? sessions.list().find(x => x.id === id) : undefined; return s && { roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId, cwd: path.resolve(s.worktree ?? s.cwd), title: s.title }; },
     taskOfSession: id => { const s = id ? sessions.list().find(x => x.id === id) : undefined; return s ? worktreeTask({ path: s.worktree ?? s.cwd }) : undefined; } },
+  reviews: { room: () => REVIEW_ROOM, open: ref => reviewRoom.openRef(ref) },
   medals: { room: () => workLog.digestRoom(),
     propose: (sid, m) => {
       const claudeId = sid ? sessions.list().find(x => x.id === sid)?.claudeId : undefined;
@@ -1121,6 +1122,14 @@ const reviewRoom = new ReviewRoom(DATA, {
     sessions.close(id);
     for (let k = 0; k < 100 && sessions.get(id)?.alive; k++) await new Promise(r => setTimeout(r, 100));
   },
+  // read-only: the state of the PRs that left the board, one GraphQL read for all of them
+  states: async urls => {
+    const c = await connectionGitHub();
+    if (!c.real) return {};
+    const j = await (await import('./git.ts')).graphQL(`query { ${urls.map((u, i) => `p${i}: resource(url: ${JSON.stringify(u)}) { ... on PullRequest { state } }`).join(' ')} }`, c.token);
+    return Object.fromEntries(urls.flatMap((u, i) => j?.data?.[`p${i}`]?.state ? [[u, String(j.data[`p${i}`].state)]] : []));
+  },
+  unsent: url => prAiReviews.unsent(url),
   jira: jiraContext,
   aiPage: url => prAiReviews.page(url),
   aiFollows: url => prAiReviews.follows(url),

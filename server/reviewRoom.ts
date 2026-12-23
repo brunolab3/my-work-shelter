@@ -6,10 +6,12 @@
 // without the Overseer's yes (post_review, `reviewGate` in sessions.ts). A copy is a repository of its own that borrows the repo room's objects (reviewCopy.ts): nothing of it is
 // in the room's .git, so the repos' rooms never see it.
 // What changes later goes to that conversation: new commits (the copy follows them if nothing was changed in it), a
-// request made again after a verdict. A PR leaves when it is merged or closed, or no longer requested and never
-// reviewed; its review then retires with its folder by itself: an idle conversation there is closed first, a working one
-// is waited for, and something changed in the copy asks the Overseer once.
-// A review with nothing in it (no copy, an empty folder, no open conversation: a repo with no room) has no hologram.
+// request made again after a verdict. A PR leaves the board when it is merged or closed, or no longer requested and
+// never reviewed; its review retires by itself only once GitHub says the PR is merged or closed (an open one stays until
+// «Done with this review»): an idle conversation there is closed first, a working one is waited for, and work not sent
+// (something changed or left in the copy or its folder, a review draft not posted) asks the Overseer once.
+// A review with nothing in it (no copy, an empty folder, no open conversation, no unsent draft: a repo with no room) has
+// no hologram. A PR's review is (re)started by the board's «Review» or by the Review room dweller's `review_start`.
 // Read-only towards GitHub: `git fetch` with the Overseer's own credentials, as when pulling.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -72,6 +74,9 @@ export interface CtxReviewRoom {
   /** to the review's conversation only if there is one (open, or the last one there resumed): false if none */
   tell(folder: string, text: string): Promise<boolean>;
   close?(id: string): Promise<void>;                         // closes an idle conversation, so its review can retire
+  /** the state on GitHub of PRs that left the board (OPEN, MERGED or CLOSED): only a merged or closed one retires */
+  states?(urls: string[]): Promise<Record<string, string>>;
+  unsent?(url: string): boolean;                             // its review page holds a draft not posted (prAiReview.ts)
   jira(key: string): Promise<TaskContext | undefined>;
   aiPage?(url: string): string | undefined;                 // the compare page of a PR's AI review, if it has one (prAiReview.ts)
   aiFollows?(url: string): boolean;                          // its AI review tells its conversation of new commits itself
@@ -92,6 +97,8 @@ export class ReviewRoom {
   private prs: ReviewPR[] = [];
   private repoRooms: RepoRoom[] = [];
   private read = false;                      // GitHub answered at least once
+  private ended = new Set<string>();         // PRs GitHub says are merged or closed
+  private stillOpen = new Map<string, number>();   // PRs off the board that were open, and when: read again after a while
   private file: string;
   constructor(dir: string, private ctx: CtxReviewRoom) {
     this.file = path.join(dir, 'reviews.json');
@@ -117,18 +124,16 @@ export class ReviewRoom {
     return Object.entries(this.started).filter(([, s]) => !this.empty(s))
       .map(([key, s]) => ({ key, ...(s.task ? { task: s.task } : {}), folder: s.folder, title: s.title, repos: [s.repo], number: s.number, column: s.column }));
   }
-  /** Nothing in a started review: no copy, its folder missing or empty, and no open conversation there */
+  /** Nothing in a started review: no copy, its folder missing or empty, no open conversation there and no unsent draft */
   private empty(s: Started) {
-    return !s.dir && !this.conversationIn(s.folder) && (!existsSync(s.folder) || !readdirSync(s.folder).length);
+    return !s.dir && !this.conversationIn(s.folder) && (!existsSync(s.folder) || !readdirSync(s.folder).length) && !this.ctx.unsent?.(s.url);
   }
 
-  /** What is stale now, for the one-time cleanup the Overseer confirms: reviews whose PR left the board (merged,
-   *  closed, no longer requested) and reviews with nothing in them */
+  /** What is stale now, for the one-time cleanup the Overseer confirms: reviews whose PR is merged or closed (`empty`:
+   *  with nothing in them). An open PR's review never is, requested or not */
   stale(): { key: string; title: string; why: 'gone' | 'empty' }[] {
-    return Object.entries(this.started).flatMap(([key, s]) => {
-      const why = this.read && !this.prs.some(x => x.url === s.url) ? 'gone' as const : this.empty(s) ? 'empty' as const : undefined;
-      return why ? [{ key, title: s.title, why }] : [];
-    });
+    return Object.entries(this.started).flatMap(([key, s]) =>
+      this.ended.has(s.url) && !this.prs.some(x => x.url === s.url) ? [{ key, title: s.title, why: this.empty(s) ? 'empty' as const : 'gone' as const }] : []);
   }
   /** The cleanup the Overseer confirmed: each review retires (asking first if something was changed in its copy) */
   async cleanStale(keys: string[]) {
@@ -149,24 +154,62 @@ export class ReviewRoom {
     this.prs = reviewPRsOfGitHub(j).prs;
     this.repoRooms = await this.ctx.rooms();
     this.read = true;
+    await this.readEnded();
     let changed = false;
     for (const key of Object.keys(this.started)) changed = await this.follow(key).catch(e => { console.error(`Review ${key}:`, String((e as Error).message).split('\n')[0]); return false; }) || changed;
     if (changed) this.save();
     this.publish();
   }
 
-  /** Opens a review (the Overseer's click): its copy and its conversation. The conversation's id */
+  /** Whether GitHub says the started reviews' PRs that left the board are merged or closed (a failed read: still open,
+   *  so nothing retires on it; an open one is read again every 10 minutes) */
+  private async readEnded() {
+    const now = Date.now();
+    const urls = [...new Set(Object.values(this.started).map(s => s.url))]
+      .filter(u => !this.ended.has(u) && !this.prs.some(x => x.url === u) && !((this.stillOpen.get(u) ?? -Infinity) > now - 10 * 60_000));
+    if (!urls.length || !this.ctx.states) return;
+    const states = await this.ctx.states(urls).catch(e => { console.error('Review room, PR states:', String((e as Error).message).split('\n')[0]); return {} as Record<string, string>; });
+    for (const u of urls) {
+      if (states[u] === 'MERGED' || states[u] === 'CLOSED') { this.ended.add(u); this.stillOpen.delete(u); }
+      else if (states[u]) this.stillOpen.set(u, now);
+    }
+  }
+
+  /** Opens a review (the board's «Review», or `review_start`): its copy and its conversation, the copy made again if
+   *  its folder went. The conversation's id */
   async open(key: string): Promise<string | undefined> {
     const p = this.prs.find(x => reviewKey(x) === key);
     if (!p && !this.started[key]) throw new Error(t('reviews.notFound', { key: key }));
+    const failed = (n: number, repo: string) => (e: unknown) => this.ctx.notice(t('reviews.couldNotCheckOut', { number: n, repo, error: String((e as Error).message).split('\n')[0].slice(0, 160) }));
     if (!this.started[key] && p) {
-      await this.start(key, p).catch(e => this.ctx.notice(t('reviews.couldNotCheckOut', { number: p.number, repo: p.repo, error: String((e as Error).message).split('\n')[0].slice(0, 160) })));
+      await this.start(key, p).catch(failed(p.number, p.repo));
+      this.save();
+      this.publish();
+    } else if (!existsSync(this.started[key].folder) || (!this.started[key].dir && !readdirSync(this.started[key].folder).length)) {
+      // its folder went (removed by hand) or never had a copy: made again, at the PR's head
+      const s = this.started[key];
+      if (s.dir && !existsSync(s.dir)) delete s.dir;
+      this.repoRooms = await this.ctx.rooms();
+      await this.copy(s, p ?? s).catch(failed(s.number, s.repo)).finally(() => mkdirSync(s.folder, { recursive: true }));
+      if (p && s.dir) s.head = p.head;
       this.save();
       this.publish();
     }
     const s = this.started[key];
     const context = s.task && isJiraKey(s.task) ? await this.ctx.jira(s.task).catch(() => undefined) : undefined;
     return this.ctx.open(s.folder, this.prompt(key, context), false);
+  }
+
+  /** A PR's review by what a dweller writes (its URL, owner/repo#n, repo#n or its folder's name), opened as the board's
+   *  «Review» does: its key and the conversation's id */
+  async openRef(ref: string): Promise<{ key: string; folder: string; id?: string }> {
+    const r = ref.trim(), url = r.match(/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/i);
+    const all = [...this.prs.map(p => ({ key: reviewKey(p), repo: p.repo, number: p.number })), ...Object.entries(this.started).map(([key, s]) => ({ key, repo: s.repo, number: s.number }))];
+    const hit = all.find(x => url ? x.key === `${url[1].toLowerCase()}#${url[2]}`
+      : [x.key, `${x.repo.split('/').pop()!.toLowerCase()}#${x.number}`, reviewPRFolder(x.repo, x.number).toLowerCase()].includes(r.toLowerCase()));
+    if (!hit) throw new Error(t('reviews.notFound', { key: r }));
+    const id = await this.open(hit.key);
+    return { key: hit.key, folder: this.started[hit.key].folder, id };
   }
 
   /** The copy of a PR's review, starting the review (without its conversation) if it wasn't: for its AI review
@@ -231,7 +274,7 @@ export class ReviewRoom {
     try { await this.copy(s, p); } finally { mkdirSync(folder, { recursive: true }); }
   }
   /** The PR's copy in a started review's folder, when its repo has a room */
-  private async copy(s: Started, p: ReviewPR) {
+  private async copy(s: Started, p: Pick<ReviewPR, 'repo' | 'number' | 'head'>) {
     const room = this.repoRooms.find(r => r.repo === p.repo.toLowerCase());
     if (!room) return;
     if (!existsSync(path.join(s.folder, '.git'))) {
@@ -261,7 +304,9 @@ export class ReviewRoom {
   private async follow(key: string): Promise<boolean> {
     const s = this.started[key];
     const p = this.prs.find(x => x.url === s.url);
-    if (!p) return this.retire(key, false);   // merged, closed, or no longer asking for this review
+    // off the board: it retires only once merged or closed; an open PR's review stays (no longer requested, or not
+    // read yet) until «Done with this review»
+    if (!p) return this.ended.has(s.url) ? this.retire(key, false) : false;
     const news: string[] = [];
     let changed = await this.migrate(s, p).catch(e => { console.error(`Review ${key}:`, String((e as Error).message).split('\n')[0]); return false; });
     const column = reviewColumn(p);
@@ -295,11 +340,17 @@ export class ReviewRoom {
     return this.ctx.sessions().filter(x => x.state !== 'closed' && inside(dir, x.worktree ?? x.cwd));
   }
   private conversationIn(dir: string) { return this.conversationsIn(dir).length > 0; }
-  /** Whether a copy (or the review's folder) can go now: no open conversation in it and nothing changed in it (or
-   *  the Overseer said so) */
-  private async removable(dir: string, head: string, approved: boolean): Promise<boolean> {
-    if (approved || !existsSync(dir)) return true;
-    return this.clean(dir, head).catch(() => true);
+  /** Work not sent in a review, which asks the Overseer before it goes: changes, commits or files left in its copy (or
+   *  in its folder, when it has none) and a review draft not posted. Each said for the question */
+  private async workLeft(s: Started): Promise<string[]> {
+    const left: string[] = [];
+    if (s.dir && existsSync(s.dir)) {
+      const status = (await this.ctx.git(s.dir, ['status', '--porcelain', '--untracked-files=normal']).catch(() => '')).trim();
+      const own = (await this.ctx.git(s.dir, ['rev-list', '--count', `${s.head}..HEAD`]).catch(() => '0')).trim();
+      if (status || (own !== '0' && own !== '')) left.push(t('reviews.leftChanges', { where: path.basename(s.dir) }));
+    } else if (!s.dir && !this.shared(s) && existsSync(s.folder) && readdirSync(s.folder).length) left.push(t('reviews.leftFiles', { where: path.basename(s.folder) }));
+    if (this.ctx.unsent?.(s.url)) left.push(t('reviews.leftDraft'));
+    return left;
   }
   private async removeDir(dir: string) {
     if (!existsSync(dir)) return;
@@ -309,6 +360,9 @@ export class ReviewRoom {
     if (inside(this.ctx.root(), dir)) await removeCopy(this.ctx.git, this.ctx.root(), dir);
   }
 
+  /** Its folder is also another review's (from when a review was a task across repos): it stays for that one */
+  private shared(s: Started) { return Object.values(this.started).some(x => x !== s && x.folder === s.folder); }
+
   /** Retires a review: its copy and its folder (what isn't git's goes to the Trash; a folder shared with another
    *  review, from when one was a task, stays for it). With a working conversation there it waits; with work left in
    *  the copy it asks the Overseer once; then an idle conversation there is closed and everything goes */
@@ -317,11 +371,12 @@ export class ReviewRoom {
     const approved = this.approved.includes(key);
     const open = this.conversationsIn(s.folder);
     if (open.some(working) || (open.length && !this.ctx.close)) { if (byHand) this.ctx.notice(t('reviews.closeConversationFirst', { key: key })); return false; }
-    if (s.dir && !(await this.removable(s.dir, s.head, approved))) {
-      const asked = `${key}|${path.basename(s.dir)}`;
+    const left = approved ? [] : await this.workLeft(s);
+    if (left.length) {
+      const asked = `${key}|${path.basename(s.dir ?? s.folder)}`;
       if (!byHand && this.asked.includes(asked)) return false;
       this.asked.push(asked);
-      this.ctx.ask(t('reviews.workLeft', { key: key, where: path.basename(s.dir) }), async () => {
+      this.ctx.ask(t('reviews.workLeft', { key: key, what: left.join('; ') }), async () => {
         if (!this.started[key]) return;
         this.approved.push(key);
         await this.retire(key, true);
@@ -334,7 +389,7 @@ export class ReviewRoom {
     if (this.conversationIn(s.folder)) return false;   // one didn't close: next round
     if (s.dir) await this.removeDir(s.dir);
     delete this.started[key];
-    if (!Object.values(this.started).some(x => x.folder === s.folder)) {
+    if (!this.shared(s)) {
       const loose = existsSync(s.folder) ? readdirSync(s.folder).map(n => path.join(s.folder, n)) : [];
       if (loose.length) await this.ctx.trash(loose);
       rmSync(s.folder, { recursive: true, force: true });

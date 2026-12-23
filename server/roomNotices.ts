@@ -66,6 +66,9 @@ export interface CtxRooms {
   // production verification plans (verifications.ts): verification_plan and verification_report, for the task of the
   // conversation's worktree (or the key the dweller passes)
   verifications?: { plans: Pick<Verifications, 'get' | 'propose' | 'report'>; taskOfSession(sessionId?: string): string | undefined; conversation?(sessionId?: string): PlanConversation | undefined };
+  // the Review room's reviews (reviewRoom.ts): review_start, offered only in that room, opens a PR's review as the
+  // board's «Review» does (its copy, its hologram, its conversation there)
+  reviews?: { room(): string; open(ref: string): Promise<{ key: string; folder: string; id?: string }> };
   // the career ladder (workLog.ts): the Friday digest's medals (award_propose) and the verification the Overseer asks
   // for (ladder_progress), offered only in the room that runs them
   medals?: {
@@ -250,6 +253,7 @@ export function mcpRooms(ctx: CtxRooms, since: string, fromSession?: string, inW
       ...(ctx.scheduled ? scheduleTools(ctx.scheduled, since, fromSession) : []),
       ...(ctx.verifications ? verificationTools(ctx.verifications, fromSession) : []),
       ...(ctx.medals?.room() === since ? [medalTool(ctx.medals, fromSession), progressTool(ctx.medals)] : []),
+      ...(ctx.reviews?.room() === since ? [reviewStartTool(ctx.reviews)] : []),
       ...inWorktree ? [tool('request_worktree_cleanup', tr('tool.cleanup.description'), { note: z.string().optional().describe(tr('tool.cleanup.paramNote')) },
         async ({ note }) => { const r = await requestCleanup(ctx, since, fromSession, note); return r.ok ? text(r.text) : { ...text(r.text), isError: true }; }, { alwaysLoad: true })] : [],
     ],
@@ -273,6 +277,16 @@ function scheduleTools(p: NonNullable<CtxRooms['scheduled']>, since: string, fro
     tool('cancel_scheduled', tr('tool.schedule.cancelDescription'), { id: z.string().describe(tr('tool.schedule.paramId')) },
       async ({ id }) => (p.cancel(id.trim(), fromSession ?? '') ? text(tr('tool.schedule.cancelled', { id })) : { ...text(tr('tool.schedule.notFound', { id })), isError: true })),
   ];
+}
+
+// a PR's review (re)started the board's way: its copy in its own folder and the conversation there (the last one,
+// resumed with its history, if it had one), never a job to this room
+function reviewStartTool(r: NonNullable<CtxRooms['reviews']>) {
+  return tool('review_start', tr('tool.review.description'), { pr: z.string().describe(tr('tool.review.paramPR')) },
+    async ({ pr }) => {
+      try { const o = await r.open(pr); return text(tr('tool.review.started', { key: o.key, folder: o.folder })); }
+      catch (e) { return { ...text(String((e as Error).message).split('\n')[0]), isError: true }; }
+    }, { alwaysLoad: true });
 }
 
 // a medal toward an award of the ladder, proposed with evidence from a source it allows (the Overseer accepts or

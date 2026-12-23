@@ -28,6 +28,13 @@ export const annexGit = (repos: string[]) => [
   'Work on them with git and gh when asked. Never force-push to a main branch; ask before pushing, opening or merging pull requests, or publishing anything.',
 ].join(' ');
 
+// The Review room's dweller: a PR's review only the game's way (reviewRoom.ts), never a job to itself or a checkout of
+// its own, and its folders are never removed by hand (an unsent draft or an open request goes with them)
+export const reviewAnnex = () => [
+  'Start or reopen a PR\'s review with `review_start` (its copy, hologram and conversation), never with send_to_room or a checkout of your own.',
+  `Never remove review folders or copies yourself: a review retires once its PR is merged or closed, or with «${t('reviews.done')}».`,
+].join(' ');
+
 // In a task worktree: where its outputs go (shared/sessionPages.ts, TASK_LAYOUT; server/taskPages.ts), so the intercom
 // lists the plans and reports without them being linked, and leaves the rest out
 export const taskAnnex = (f: { plans: string; reports: string; tmp: string }) => {
