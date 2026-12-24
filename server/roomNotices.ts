@@ -4,13 +4,15 @@
 // any other goes into its queue now, as the Overseer's do); with none open, the
 // last one in the task's worktree, resumed; with none there, a new
 // one in it (and if the room has no worktree for it yet, in a new one with the key in its name, so the task's next
-// messages land there). Sin
-// clave, una conversación nueva con el habitante en su copia principal; the same conversation's next messages to that room
+// messages land there; in a room with no git, the conversation that key's messages went to while it is open). Without
+// key, to the receiver's open main-copy conversation already talking with the sender's room (one per pair of rooms),
+// else a new one in its main copy; the same conversation's next messages to that room
 // continue in it while it is open, and its replies come back to the conversation that wrote; from a conversation in a task
 // worktree to another room that has that task's conversation or worktree, it carries the task's key. A job or question
 // carries who it is for (the conversation that started the chain; relays keep it), and a message without key or thread
 // from its receiver to that room goes back there. A compare reviewer is never a way back: read-only, it closes after
-// its turn (a reply to one goes by key, or to its room's main copy). While one is
+// its turn (a reply to one goes by key, or to its room's main copy). Each room's messages are routed one at a time,
+// so two close ones never both start a conversation. While one is
 // waiting (held for a busy receiver's turn, over the per-minute limit, scheduled), the same conversation's next ones to
 // the same place join it and go out together (server/scheduled.ts: joinMessage). With a thread (`cleanup`), to that
 // thread's open conversation in the main copy, so different senders' messages queue there one at a time; request_worktree_cleanup sends a worktree's cleanup through `cleanup`.
@@ -115,7 +117,6 @@ const followUps = new Map<string, { session: string; answer: boolean; key?: stri
 // who each conversation works for, by its id: the conversation (and room) that started the chain of jobs or questions
 // that reached it, kept through relays; in memory too
 const origins = new Map<string, { session: string; roomId: string }>();
-export const forgetThreads = () => { threads.clear(); followUps.clear(); origins.clear(); };
 // the same conversation: the same id, or the same Claude Code id (closed and resumed, it has a new id in the game)
 const sameConversation = (ctx: CtxRooms, a: string, b: string) => { if (a === b) return true; const c = ctx.claudeIdOf?.(a); return !!c && c === ctx.claudeIdOf?.(b); };
 // a route of a conversation (`${id}${suffix}`), by its id or by another id of the same conversation
@@ -124,6 +125,21 @@ function routeOf<T>(ctx: CtxRooms, m: Map<string, T>, session: string, suffix = 
   if (direct || !ctx.claudeIdOf?.(session)) return direct;
   for (const [k, v] of m) if (k.endsWith(suffix) && sameConversation(ctx, k.slice(0, k.length - suffix.length), session)) return v;
   return undefined;
+}
+// each pair of rooms' conversation in the main copy of one (`${otherRoom}>${itsRoom}`): the last one there that wrote to or
+// got a message without key from the other room; in memory too
+const talks = new Map<string, string>();
+// in a room with no git (no worktrees), each key's conversation (`${room}#${key}`); in memory too
+const keyed = new Map<string, string>();
+export const forgetThreads = () => { threads.clear(); followUps.clear(); origins.clear(); talks.clear(); keyed.clear(); };
+// each room's routing in turn (by receiving room): a start in flight is seen by the next message, never raced
+const lanes = new Map<string, Promise<unknown>>();
+function inLane<T>(roomId: string, f: () => Promise<T>): Promise<T> {
+  const r = (lanes.get(roomId) ?? Promise.resolve()).then(f, f);
+  const tail = r.catch(() => {});
+  lanes.set(roomId, tail);
+  tail.then(() => { if (lanes.get(roomId) === tail) lanes.delete(roomId); });
+  return r;
 }
 const threadOf = (h: string) => { const x = h.trim().toLowerCase(); return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x) && x.length <= 40 ? x : undefined; };
 
@@ -146,10 +162,14 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
   const repo = !target ? named : undefined;
   if (repo && ctx.offerRoom) {
     // its repo has no room: the Overseer is offered one, and the message goes there by itself once it exists
-    ctx.offerRoom(repo, roomId => { sendToRoom(ctx, since, { room: roomId, message, key: taskKeyOf, thread: requestedThread, important }, fromSession).catch(() => {}); });
+    ctx.offerRoom(repo, roomId => { sendToRoom(ctx, since, { room: roomId, message, key: taskKeyOf, thread: requestedThread, important, purpose }, fromSession).catch(() => {}); });
     return { ok: true, text: tr('tool.rooms.roomOffered', { repo }) };
   }
   if (!target) return { ok: false, text: tr('tool.rooms.noRoom', { room: room, rooms: rooms.map(s => `${s.id} (${s.name})`).join(', ') }) };
+  return inLane(target.id, () => route(ctx, since, origin, target, { message, key: taskKeyOf, thread: requestedThread, important, purpose }, fromSession, o));
+}
+
+async function route(ctx: CtxRooms, since: string, origin: RoomInfo | undefined, target: RoomInfo, { message, key: taskKeyOf, thread: requestedThread, important, purpose }: { message: string; key?: string; thread?: string; important?: boolean; purpose?: Purpose }, fromSession: string | undefined, o: { scheduled?: boolean }): Promise<{ ok: boolean; text: string; limited?: boolean; permanent?: boolean }> {
   const same = target.id === since;
   if (!message.trim()) return { ok: false, text: tr('tool.rooms.empty') };
   let k = taskKeyOf?.trim() ? taskKey(taskKeyOf) : undefined;
@@ -205,7 +225,7 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
     if (t && (same ? open && open !== fromSession : open || (cwd = await ctx.worktreeOfTask(target.id, t)))) k = inherited = t;
   }
   const text = frame(k);
-  const open = k ? ctx.sessionOfTask(target.id, k) : undefined;
+  const open = k ? ctx.sessionOfTask(target.id, k) ?? keyed.get(`${target.id}#${k}`) : undefined;
   // permanent: the sender is that conversation, so no later try can deliver it (a scheduled one is dropped, not retried)
   if (!how && same && open && open === fromSession) return { ok: false, permanent: true, text: tr('tool.rooms.ownConversation', { key: k! }) };
   // a thread's conversation, while open and never the sender itself (if important, held for its turn's end if it's busy)
@@ -214,6 +234,8 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
   // the task's open conversation (if important, held for when its turn ends if it is busy)
   else if (open) { if (notify(open, text)) { how = tr('tool.rooms.toOpen', { key: k! }); receiver = open; } }
   else if (ofThread && ofThread !== fromSession && notify(ofThread, text)) { how = tr('tool.rooms.toThread', { thread: thread! }); receiver = ofThread; }
+  // without key or thread, from another room: its open main-copy conversation already talking with the sender's room
+  else if (!k && !thread && !same) { const talk = talks.get(pair); if (talk && talk !== fromSession && notify(talk, text)) { how = tr('tool.rooms.toTalk', { room: origin?.name ?? since }); receiver = talk; } }
   if (how && held) how += tr('tool.rooms.heldForTurn');
   if (how && reopened) how += tr('tool.rooms.reopened');
   if (!how) {
@@ -235,11 +257,15 @@ export async function sendToRoom(ctx: CtxRooms, since: string, { room, message, 
     try { ({ id: receiver, inWorktree } = await ctx.start(target.id, text, cwd ? { cwd } : worktree ? { worktree } : undefined)); }
     catch (e) { return { ok: false, text: tr('tool.rooms.couldNotStart', { room: target.name, error: (e as Error).message }) }; }
     if (thread) threads.set(`${target.id}/${thread}`, receiver);
+    if (k && !cwd && !inWorktree) keyed.set(`${target.id}#${k}`, receiver);
     // dónde ha caído de verdad: si no se pudo hacer el worktree, se dice (nunca a la copia principal en silencio)
     how = cwd ? tr('tool.rooms.inTaskWorktree', { key: k! }) : thread ? tr('tool.rooms.inNewThread', { thread: thread }) : !worktree ? tr('tool.rooms.inMainCopy')
       : inWorktree ? tr('tool.rooms.inNewWorktree', { key: k!, worktree }) : tr('tool.rooms.inMainCopyNoGit', { key: k! });
   }
   sent.set(pair, [...recent, now]);
+  // the pair of rooms' talk: the receiver, if it got it without key in its main copy, and the sender, if it is in its own
+  if (!same && receiver && !k && !thread && !await ctx.worktreeOfSession?.(target.id, receiver)) talks.set(pair, receiver);
+  if (!same && fromSession && !await ctx.worktreeOfSession?.(since, fromSession)) talks.set(`${target.id}>${since}`, fromSession);
   // never the sender's own: recibe can't be it, so neither can a follow-up
   if (fromSession && receiver && receiver !== fromSession) {
     if (!k && !thread) followUps.set(`${fromSession}>${target.id}`, { session: receiver, answer: false });

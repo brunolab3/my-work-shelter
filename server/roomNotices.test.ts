@@ -173,23 +173,25 @@ describe('mensajes entre salas', () => {
     expect(x.notified.at(-1)?.sessionId).toBe('ses-a');
     expect(r3.text).toContain('te escribió');
     expect(x.fresh).toHaveLength(1);
-    // another sender conversation, another room, or no sender conversation: new ones
+    // another sender conversation of the same room: the conversation the two rooms already talk in
     await sendToRoom(x.c, 'express', { room: 'pagos', message: 'c' }, 'ses-b');
+    expect(x.notified.at(-1)?.sessionId).toBe('nueva');
+    // another room, or another sender room with no conversation: new ones
     await sendToRoom(x.c, 'express', { room: 'tareas', message: 'd' }, 'ses-a');
     await sendToRoom(x.c, 'tareas', { room: 'pagos', message: 'e' });
-    expect(x.fresh).toHaveLength(4);
+    expect(x.fresh).toHaveLength(3);
     // a key or a thread keep their own routing
     timer.t += 61_000;
     await sendToRoom(x.c, 'express', { room: 'pagos', message: 'f', key: 'ABC-2' }, 'ses-a');
     await sendToRoom(x.c, 'express', { room: 'pagos', message: 'g', thread: 'deps' }, 'ses-a');
-    expect(x.fresh).toHaveLength(6);
+    expect(x.fresh).toHaveLength(5);
     // closed: a new one, which the next messages then follow
     closed.add('nueva');
     await sendToRoom(x.c, 'express', { room: 'pagos', message: 'h' }, 'ses-a');
-    expect(x.fresh).toHaveLength(7);
+    expect(x.fresh).toHaveLength(6);
     timer.t += 61_000;
     await sendToRoom(x.c, 'express', { room: 'pagos', message: 'i' }, 'ses-a');
-    expect(x.notified.at(-1)?.sessionId).toBe('nueva-7');
+    expect(x.notified.at(-1)?.sessionId).toBe('nueva-6');
   });
 
   it('same room without key: never the sender\'s own conversation', async () => {
@@ -236,9 +238,10 @@ describe('mensajes entre salas', () => {
     const n = x.fresh.length;
     await sendToRoom(x.c, 'express', { room: 'express', message: 'b' }, 'holo-abc7');
     expect(x.fresh.slice(n)).toEqual([expect.objectContaining({ roomId: 'express', cwd: undefined, worktree: undefined })]);
-    // from a main copy: a new conversation in the main copy
+    // from another of its conversations: pagos' main copy that the two rooms already talk in, not a new one
     await sendToRoom(x.c, 'express', { room: 'pagos', message: 'c' }, 'ses-principal');
-    expect(x.fresh.at(-1)).toMatchObject({ roomId: 'pagos', cwd: undefined, worktree: undefined });
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'pagos-main' });
+    expect(x.fresh.slice(n)).toHaveLength(1);
   });
 
   it('with the key the question came with, a reply goes back to the asker; another key or room goes to others', async () => {
@@ -366,6 +369,103 @@ describe('mensajes entre salas', () => {
     expect(x.notified[0].text).toContain('tarea ABC-7');
     expect(r.text).toContain('Sin key');
     expect(x.fresh).toEqual([]);
+  });
+
+  it('without key, from another room: its open main-copy conversation already talking with that room, queued if busy; none open, a new one', async () => {
+    const closed = new Set<string>(), busy = new Set<string>(), timer = { t: 1_000_000 };
+    const x = ctx({ closed, busy, timer });
+    x.c.worktreeOfSession = async (_room, sess) => sess.startsWith('holo-') ? { path: '/repos/x/.claude/worktrees/shelter-abc-7-x-1a2b', branch: 'b', local: false, main: '/repos/x' } : undefined;
+    // two conversations of one room, a day apart, about the same PR: one conversation there
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'PR #12 needs a rebase' }, 'ses-1');
+    busy.add('nueva');
+    const r = await sendToRoom(x.c, 'express', { room: 'pagos', message: 'PR #12 again' }, 'ses-2');
+    expect(x.fresh).toHaveLength(1);
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'nueva' });
+    expect(x.nows.at(-1)).toBe(true);
+    expect(r.text).toContain('ya habla con app-web');
+    // the other way round: pagos' main copy writing to express is the conversation express' messages then reach
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'tareas', { room: 'pagos', message: 'q' }, 'tareas-1');
+    expect(x.fresh).toHaveLength(2);
+    await sendToRoom(x.c, 'pagos', { room: 'tareas', message: 'a question' }, 'pagos-main');
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'tareas-1' });
+    await sendToRoom(x.c, 'tareas', { room: 'pagos', message: 'answer' }, 'tareas-2');
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'pagos-main' });
+    // a conversation in a task worktree is never the pair's: the next one from elsewhere doesn't go there
+    forgetThreads();   // the routes are the module's: y starts with none
+    const y = ctx({ openSessions: { 'pagos/ABC-7': 'holo-pagos' } });
+    y.c.worktreeOfSession = x.c.worktreeOfSession;
+    await sendToRoom(y.c, 'express', { room: 'pagos', message: 'task', key: 'ABC-7' }, 'ses-1');
+    await sendToRoom(y.c, 'pagos', { room: 'express', message: 'reply' }, 'holo-pagos');
+    await sendToRoom(y.c, 'express', { room: 'pagos', message: 'other' }, 'ses-3');
+    expect(y.fresh).toEqual([expect.objectContaining({ roomId: 'pagos', cwd: undefined, worktree: undefined })]);
+    // closed: a new one, which becomes the pair's
+    forgetThreads();
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'a' }, 'ses-4');
+    closed.add('nueva-3');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'b' }, 'ses-5');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'c' }, 'ses-6');
+    expect(x.fresh).toHaveLength(4);
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'nueva-4' });
+    // inside one room nothing changes: a new conversation each time
+    const z = ctx();
+    await sendToRoom(z.c, 'express', { room: 'express', message: 'a' }, 'ses-1');
+    await sendToRoom(z.c, 'express', { room: 'express', message: 'b' }, 'ses-2');
+    expect(z.fresh).toHaveLength(2);
+  });
+
+  it('two messages at once to the same room: the second sees the first one\'s start, never a second conversation', async () => {
+    const x = ctx();
+    const start = x.c.start;
+    x.c.start = async (...a) => { await new Promise(ok => setTimeout(ok, 20)); return start(...a); };
+    const [a, b] = await Promise.all([
+      sendToRoom(x.c, 'express', { room: 'pagos', message: 'a' }, 'ses-1'),
+      sendToRoom(x.c, 'express', { room: 'pagos', message: 'b' }, 'ses-2'),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(x.fresh).toHaveLength(1);
+    expect(x.notified).toEqual([expect.objectContaining({ sessionId: 'nueva' })]);
+    // and with a key, in a room with no git
+    const y = ctx({ noGit: true });
+    const startY = y.c.start;
+    y.c.start = async (...a) => { await new Promise(ok => setTimeout(ok, 20)); return startY(...a); };
+    await Promise.all([1, 2].map(i => sendToRoom(y.c, 'express', { room: 'tareas', key: 'B2BI-1', message: String(i) }, `ses-${i}`)));
+    expect(y.fresh).toHaveLength(1);
+    expect(y.notified).toHaveLength(1);
+  });
+
+  it('with a key, in a room with no git: that key\'s open conversation there, as a task\'s; another key or once closed, a new one', async () => {
+    const closed = new Set<string>(), timer = { t: 1_000_000 };
+    const x = ctx({ noGit: true, closed, timer });
+    await sendToRoom(x.c, 'pagos', { room: 'tareas', key: 'B2BI-16867', message: 'a' });
+    const r = await sendToRoom(x.c, 'express', { room: 'tareas', key: 'b2bi-16867', message: 'b' });
+    expect(x.fresh).toHaveLength(1);
+    expect(x.notified).toEqual([expect.objectContaining({ sessionId: 'nueva' })]);
+    expect(x.notified[0].text).toContain('tarea B2BI-16867');
+    expect(r.text).toContain('B2BI-16867');
+    await sendToRoom(x.c, 'express', { room: 'tareas', key: 'B2BI-16924', message: 'c' });
+    expect(x.fresh).toHaveLength(2);
+    closed.add('nueva');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'express', { room: 'tareas', key: 'B2BI-16867', message: 'd' });
+    await sendToRoom(x.c, 'express', { room: 'tareas', key: 'B2BI-16867', message: 'e' });
+    expect(x.fresh).toHaveLength(3);
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'nueva-3' });
+  });
+
+  it('a reply reaches the conversation that wrote, never a new one while it is open, even with the pair\'s talk elsewhere', async () => {
+    const busy = new Set<string>(['ses-a']);
+    const x = ctx({ busy });
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'q1' }, 'ses-a');
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'q2', key: 'ABC-1' }, 'ses-b');
+    // both replies from pagos: each to its asker, busy or not, none started
+    await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'r1', important: true }, 'nueva');
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'ses-a' });
+    await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'r2', key: 'ABC-1' }, 'nueva-2');
+    expect(x.notified.at(-1)).toMatchObject({ sessionId: 'ses-b' });
+    expect(x.fresh).toHaveLength(2);
   });
 
   it('request_worktree_cleanup: the game writes the request from the sender\'s worktree and sends it through its room\'s cleanup thread', async () => {
@@ -501,7 +601,9 @@ describe('mensajes entre salas', () => {
     expect((await sendToRoom(x.c, 'express', { room: 'tareas', message: 'x' })).ok).toBe(true);   // otra sala, otra cuenta
     timer.t += 61_000;
     expect((await sendToRoom(x.c, 'express', { room: 'pagos', message: 'x' })).ok).toBe(true);
-    expect(x.fresh).toHaveLength(5);
+    // the same pair of rooms: the conversation they already talk in; another room, another one
+    expect(x.fresh).toHaveLength(2);
+    expect(x.notified).toHaveLength(3);
   });
 
   it('con clave, al worktree que otra conversación acaba de crear (leído de git al momento), no a la copia principal', async () => {

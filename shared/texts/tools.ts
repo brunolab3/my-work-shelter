@@ -32,6 +32,7 @@ export const TOOLS: Record<string, LocalizedText> = {
   'tool.rooms.badThread': { es: '«{thread}» no vale como hilo: un slug corto en minúsculas (cleanup, deps).', en: '“{thread}” is not a valid thread: a short lowercase slug (cleanup, deps).' },
   'tool.rooms.keyAndThread': { es: 'key y thread no van juntos: la clave lleva al worktree de la tarea, el hilo a la copia principal.', en: 'key and thread don\'t go together: a key goes to the task\'s worktree, a thread to the main copy.' },
   'tool.rooms.toThread': { es: 'a la conversación abierta del hilo {thread}', en: 'to the open conversation of the {thread} thread' },
+  'tool.rooms.toTalk': { es: 'a su conversación abierta que ya habla con {room}', en: 'to their open conversation already talking with {room}' },
   'tool.rooms.toFollowUp': { es: 'a la conversación que recibió tu mensaje anterior', en: 'to the conversation that got your previous message' },
   'tool.rooms.toReply': { es: 'a la conversación que te escribió', en: 'to the conversation that wrote to you' },
   'tool.rooms.toOrigin': { es: 'a la conversación para la que es el trabajo', en: 'to the conversation the work is for' },

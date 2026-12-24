@@ -205,8 +205,10 @@ const ctxPlan: Pick<CtxAssignment, 'plans' | 'notify' | 'messenger' | 'sessionOf
       sessions.deliver(id, text, origin); return true;
     } catch { return false; }
   },
+  // in a room with no git (no worktrees), a conversation whose title starts with the key, as the Jira board's Plan starts one
   sessionOfTask: (roomId, key) =>
-    sessions.list().filter(s => s.roomId === roomId && s.state !== 'closed' && worktreeHasTask({ path: s.worktree ?? s.cwd }, key)).sort((a, b) => b.updated - a.updated)[0]?.id,
+    sessions.list().filter(s => s.roomId === roomId && s.state !== 'closed' && (worktreeHasTask({ path: s.worktree ?? s.cwd }, key) || repos[roomId]?.isGit === false && s.title.startsWith(key + ' ')))
+      .sort((a, b) => b.updated - a.updated)[0]?.id,
   messenger: (since, a, reason) => broadcast({ t: 'messenger', since, a, reason }),
 };
 // a PR's CI failure or new reviews (ciFailures.ts, prReviews.ts): packed with the others of that PR for that conversation

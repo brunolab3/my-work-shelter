@@ -245,14 +245,22 @@ export function PanelLogistics() {
 // sala de cada repo, cada parte en su worktree (server/dispatch.ts)
 export const coordinationRooms = (): any[] => ((live.get().state?.rooms ?? []) as any[]).filter(s => s.type === 'coordination' && s.path)
   .sort((a, b) => Number(b.id === PLANNING_ROOM) - Number(a.id === PLANNING_ROOM));
+// a task already being planned there (its conversation open, or its start on the way) is never started again: P takes
+// the Overseer to that room's conversations instead
+const planning = new Set<string>();
 export async function planTask(task: TaskJira, roomId?: string): Promise<string | null> {
   const room = coordinationRooms().find(s => !roomId || s.id === roomId);
   if (!room) return t('panels.thereIsNoLogisticsRoom');
-  // con la descripción, si Jira la da (en DEMO no hay)
-  const complete = await client.action<TaskJira & { description?: string }>('integration.task', { source: 'jira', key: task.key }).catch(() => task);
-  client.send({ t: 'start', roomId: room.id, prompt: planPrompt(complete), options: { permissions: 'plan' } });
-  SFX.shortSuccess(); closePanel(); goA(room.id, roomPlace(room.id), true);
-  return null;
+  const go = () => { closePanel(); goA(room.id, roomPlace(room.id), true); return null; };
+  if (planning.has(task.key) || inRunning(live.get().sessions ?? {}, task.key).includes(room.id)) return go();
+  planning.add(task.key);
+  try {
+    // con la descripción, si Jira la da (en DEMO no hay)
+    const complete = await client.action<TaskJira & { description?: string }>('integration.task', { source: 'jira', key: task.key }).catch(() => task);
+    client.send({ t: 'start', roomId: room.id, prompt: planPrompt(complete), options: { permissions: 'plan' } });
+  } finally { setTimeout(() => planning.delete(task.key), 5000); }   // until its conversation shows up in `sessions`
+  SFX.shortSuccess();
+  return go();
 }
 // las salas que trabajan ya en una tarea: sus conversaciones empiezan por la clave (la planificación y el reparto)
 const inRunning = (sessions: Record<string, any>, key: string) => [...new Set(Object.values(sessions).filter((s: any) => s.state !== 'closed' && String(s.title ?? '').startsWith(key + ' ')).map((s: any) => s.roomId as string))];
