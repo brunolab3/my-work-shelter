@@ -65,7 +65,7 @@ import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand,
 import { tonesForRepeated } from '../shared/recruits.ts';
 import { startPlace } from './startPlace.ts';
 import { placeLabel, pRTask, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
-import { stagingHost, stagingHostsOf } from '../shared/chrome.ts';
+import { productionHost, productionHostsOf, stagingHost, stagingHostsOf } from '../shared/chrome.ts';
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
@@ -309,6 +309,7 @@ const sessions = new Sessions({
   mcpPlan: id => { const s = store.state.rooms.find(x => x.id === id && x.type === 'repo'); return s && plans.ofRoom(id).length ? mcpPlan(ctxPlan, { roomId: id, room: s.name }) : undefined; },
   preflight: { state: cwd => preflightToolset.state(cwd), respond: (cwd, item, state, note) => preflightToolset.respond(cwd, item, state, note) },
   stagingHosts: roomId => stagingHostsOf(store.state.rooms.find(s => s.id === roomId)?.stagingHosts),
+  productionHosts: roomId => productionHostsOf(store.state.rooms.find(s => s.id === roomId)?.productionHosts),
   trustedFolders: () => ((store.state.settings as any).trustedFolders ?? []) as string[],
   trust: filePath => { const a = store.state.settings as any; a.trustedFolders = [...new Set([...(a.trustedFolders ?? []).filter((r: string) => existsSync(r)), path.resolve(filePath)])]; store.save(); },
   clonedFolders: () => ((store.state.settings as any).clonedFolders ?? []) as string[],
@@ -1410,6 +1411,18 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       broadcast({ t: 'state', state: store.state as any });
       return true;
     }
+    // the hosts Claude in Chrome may only read in the room, with a conversation's production reads on (chromeGate)
+    case 'room.productionHosts': {
+      const sr = e.rooms.find(s => s.id === d.roomId);
+      if (!sr) throw new Error(t('server.thatRoomDoesNotExist'));
+      const typed = String(d.hosts ?? '').split(/[\s,]+/).filter(Boolean);
+      const bad = typed.filter(h => !productionHost(h));
+      if (bad.length) throw new Error(t('server.productionHostsBad', { hosts: bad.join(', ') }));
+      const hosts = productionHostsOf(typed);
+      store.change(x => { const s = x.rooms.find(y => y.id === sr.id); if (s) { if (hosts.length) s.productionHosts = hosts; else delete s.productionHosts; } });
+      broadcast({ t: 'state', state: store.state as any });
+      return true;
+    }
     case 'room.adaptPrompt': return adaptPrompt();
     case 'room.removeDecor': { if (!ctxDecor.room(String(d.roomId))) throw new Error(t('server.thatRoomDoesNotExist')); ctxDecor.save(String(d.roomId), null); return true; }
     case 'openIn': return openIn(String(d.app), String(d.path));
@@ -1882,6 +1895,10 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       break;
     case 'phone':
       try { await sessions.phone(m.sessionId, !!m.on); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
+      catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }
+      break;
+    case 'productionReads':
+      try { sessions.productionReads(m.sessionId, !!m.on); if (m.request) send(ws, { t: 'response', request: m.request, data: true }); }
       catch (err) { if (m.request) send(ws, { t: 'response', request: m.request, error: (err as Error).message }); else send(ws, { t: 'notice', level: 'error', text: firstLineOf(err) }); }
       break;
     case 'chrome':

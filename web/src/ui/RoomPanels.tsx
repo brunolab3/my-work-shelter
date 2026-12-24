@@ -349,7 +349,7 @@ function RoomPanel() {
   const example = live.use(e => !!e.repos[roomId]?.example);
   const [link, setLink] = useState(false);
   const [plans, setPlans] = useState(false);
-  const [staging, setStaging] = useState(false);
+  const [hosts, setHosts] = useState<'staging' | 'production' | undefined>();
   const [assignment, setAssignment] = useState(() => juego.get().panelData?.view === 'assignment');   // desde el buscador: directo al tablero
   const [deployment, setDeployment] = useState(() => juego.get().panelData?.view === 'deployment');
   // a task's board, from the intercom's ⑂ list: Esc closes it and brings that intercom back
@@ -361,14 +361,14 @@ function RoomPanel() {
   if (!room) return null;
   if (link) return <LinkRoom room={room} example={example} goBack={() => setLink(false)} />;
   if (plans) return <PlansFolder room={room} goBack={() => setPlans(false)} />;
-  if (staging) return <StagingHosts room={room} goBack={() => setStaging(false)} />;
+  if (hosts) return <ChromeHosts room={room} production={hosts === 'production'} goBack={() => setHosts(undefined)} />;
   // la sala de coordinación (la carpeta con todos los repos) revisa las tareas y planifica su reparto por salas
   if (assignment) return <JiraBoard coordination={roomId} goBack={exit(setAssignment)} />;
   // y el despliegue: tus PR por estado, sus bloqueos y el orden en que pueden ir
   if (deployment) return <DeploymentBoard roomId={roomId} task={task} goBack={back ? () => { restoreIntercom(back); closePanel(); } : exit(setDeployment)} />;
   // un worktree y una conversación por cada tarea con PR abiertos en el repo de la sala
   if (organize) return <OrganizeRooms roomId={roomId} goBack={exit(setOrganize)} />;
-  return <RoomMenu roomId={roomId} room={room} onLink={() => setLink(true)} onPlans={() => setPlans(true)} onStaging={() => setStaging(true)} onDistribute={() => setAssignment(true)} onDeploy={() => setDeployment(true)} onOrganize={() => setOrganize(true)} />;
+  return <RoomMenu roomId={roomId} room={room} onLink={() => setLink(true)} onPlans={() => setPlans(true)} onStaging={() => setHosts('staging')} onProduction={() => setHosts('production')} onDistribute={() => setAssignment(true)} onDeploy={() => setDeployment(true)} onOrganize={() => setOrganize(true)} />;
 }
 // where the room's tasks keep their plans and reports (server/taskPages.ts): a folder outside the repo, or none (each
 // task worktree's tmp/)
@@ -395,23 +395,25 @@ function PlansFolder({ room, goBack }: { room: any; goBack: () => void }) {
     </Device>
   );
 }
-// the hosts Claude in Chrome may open in this room besides localhost (chromeGate in server/sessions.ts)
-function StagingHosts({ room, goBack }: { room: any; goBack: () => void }) {
-  const [text, setText] = useState<string>((room.stagingHosts ?? []).join(', '));
+// the hosts Claude in Chrome may open in this room besides localhost (chromeGate in server/sessions.ts), or only read
+// (`production`, with a conversation's production reads on)
+function ChromeHosts({ room, production, goBack }: { room: any; production?: boolean; goBack: () => void }) {
+  const kind = production ? 'productionHosts' : 'stagingHosts';
+  const [text, setText] = useState<string>((room[kind] ?? []).join(', '));
   const [error, setError] = useState('');
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const save = async () => {
-    try { await client.action('room.stagingHosts', { roomId: room.id, hosts: text }); SFX.shortSuccess(); goBack(); }
+    try { await client.action(`room.${kind}`, { roomId: room.id, hosts: text }); SFX.shortSuccess(); goBack(); }
     catch (e) { SFX.error(); setError((e as Error).message); }
   };
   return (
     <Device label={t('panels.roomPanelRoom', { room: room.name })} width={52} onClose={goBack}>
-      <p>{t('panels.stagingHostsAsk')}</p>
-      <p className="dim">{t('panels.stagingHostsHint')}</p>
+      <p>{t(`panels.${kind}Ask`)}</p>
+      <p className="dim">{t(`panels.${kind}Hint`)}</p>
       <div className="line-entry active">
         <span className="prompt-sim">›</span>
-        <input ref={ref} className="field" value={text} onChange={e => setText(e.target.value)} spellCheck={false} placeholder={t('panels.stagingHostsNone')} data-testid="staging-hosts"
+        <input ref={ref} className="field" value={text} onChange={e => setText(e.target.value)} spellCheck={false} placeholder={t(`panels.${kind}None`)} data-testid={production ? 'production-hosts' : 'staging-hosts'}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); goBack(); } }} />
       </div>
       {error && <p className="notice-console">{error}</p>}
@@ -419,7 +421,7 @@ function StagingHosts({ room, goBack }: { room: any; goBack: () => void }) {
     </Device>
   );
 }
-function RoomMenu({ roomId, room, onLink, onPlans, onStaging, onDistribute, onDeploy, onOrganize }: { roomId: string; room: any; onLink: () => void; onPlans: () => void; onStaging: () => void; onDistribute: () => void; onDeploy: () => void; onOrganize: () => void }) {
+function RoomMenu({ roomId, room, onLink, onPlans, onStaging, onProduction, onDistribute, onDeploy, onOrganize }: { roomId: string; room: any; onLink: () => void; onPlans: () => void; onStaging: () => void; onProduction: () => void; onDistribute: () => void; onDeploy: () => void; onOrganize: () => void }) {
   const repo = live.use(e => e.repos[roomId]);
   const dwellers = juego.use(e => e.dwellers.filter(h => h.room === roomId && !h.copy));
   const [notice, setNotice] = useState('');
@@ -463,6 +465,7 @@ function RoomMenu({ roomId, room, onLink, onPlans, onStaging, onDistribute, onDe
     } }] : []),
     ...(repo?.isGit ? [{ text: <>{t('panels.plansFolder')} <b>{room.plansFolder ? room.plansFolder.split('/').filter(Boolean).slice(-2).join('/') : t('panels.plansFolderNone')}</b></>, hint: t('panels.plansFolderItem'), f: onPlans }] : []),
     ...(ofRepo && chromeAllowed(roomId) ? [{ text: <>{t('panels.stagingHosts')} <b>{room.stagingHosts?.length ? room.stagingHosts.join(', ') : t('panels.stagingHostsNone')}</b></>, hint: t('panels.stagingHostsItem'), f: onStaging }] : []),
+    ...(ofRepo && chromeAllowed(roomId) ? [{ text: <>{t('panels.productionHosts')} <b>{room.productionHosts?.length ? room.productionHosts.join(', ') : t('panels.productionHostsNone')}</b></>, hint: t('panels.productionHostsItem'), f: onProduction }] : []),
     ...(movable ? [{ text: t('panels.linkTheRoomToAnother'), hint: t('panels.oneOfYourReposThe'), f: onLink }] : []),
     ...(movable ? [{ text: t('panels.hideTheRoom'), hint: t('panels.hideTheRoomHint'), f: async () => {
       try { await client.action('room.hide', { roomId }); closePanel(); } catch (e) { setNotice((e as Error).message); }

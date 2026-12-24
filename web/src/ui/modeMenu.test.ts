@@ -44,4 +44,13 @@ describe('capabilities chip and rows', () => {
     expect(capRows({ ...base, state: 'waiting', pending: { type: 'trust' } as SessionSummary['pending'] }).find(c => c.key === 'phone')?.held).toBe('windows.caps.phoneTrust');
     expect(capRows({ ...base, state: 'closed' })).toEqual([]);
   });
+  it('production reads: only with Chrome on, not switching, in a room with production hosts; urgent on the chip', () => {
+    expect(capRows({ ...base, chrome: true }).map(c => c.key)).toEqual(['chrome', 'phone']);
+    expect(capRows({ ...base, chrome: true }, true).map(c => c.key)).toEqual(['chrome', 'production', 'phone']);
+    expect(capRows({ ...base }, true).map(c => c.key)).toEqual(['chrome', 'phone']);
+    expect(capRows({ ...base, chrome: true, state: 'working', chromeNext: false }, true).map(c => c.key)).toEqual(['chrome', 'phone']);
+    // left on while the room's list was emptied: still shown, to turn it off
+    expect(capRows({ ...base, chrome: true, productionReads: true }).find(c => c.key === 'production')).toEqual({ key: 'production', on: true });
+    expect(capsSummary({ ...base, chrome: true, productionReads: true }).at(-1)).toEqual({ text: 'windows.caps.chipProduction', urgent: true });
+  });
 });

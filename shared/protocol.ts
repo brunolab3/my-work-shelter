@@ -87,6 +87,7 @@ export interface SessionSummary {
   chrome?: boolean;              // Claude in Chrome on (shared/chrome.ts): the switch's state
   chromeNext?: boolean;          // the Chrome switch chosen during a turn: on (true) or off (false) once it ends
   chromeOffline?: ChromeOffline; // on, but the extension didn't answer: the notice and its install or reconnect page
+  productionReads?: boolean;     // with Chrome on, the room's production hosts may be read (never acted on); off at each launch
   phone?: boolean;               // Remote Control on in place: reachable from claude.ai/code and the Claude phone app
   phoneUrl?: string;             // its page at claude.ai/code (enableRemoteControl's session_url)
   worktree?: string;
@@ -175,6 +176,7 @@ export type ClientMessage =
   | { t: 'sideQuestion'; sessionId: string; question: string }
   | { t: 'permissionMode'; sessionId: string; mode: string }
   | { t: 'chrome'; sessionId: string; on: boolean; request?: string }   // the Claude in Chrome switch: relaunches it with resume
+  | { t: 'productionReads'; sessionId: string; on: boolean; request?: string }   // read-only production hosts in Chrome
   | { t: 'phone'; sessionId: string; on: boolean; request?: string }    // Remote Control in place on the live conversation
   | { t: 'model' | 'effort'; sessionId: string; value: string; request?: string }   // the capabilities menu: from the next turn
   | { t: 'history'; roomId: string; cwd?: string; request: string }   // cwd: un worktree de la sala (el archivo de una copia holográfica)

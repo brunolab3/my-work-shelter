@@ -6,7 +6,7 @@ import { capRows, capsSummary, confirmsFirst, effortValue, modeChangeable, model
 import { togglePhone } from './phone';
 import { openLink } from '../Browsers';
 import { t } from '@shared/language';
-import { client, addNotice } from '../../net/client';
+import { client, addNotice, live } from '../../net/client';
 import { SFX } from '../../ui-core/audio';
 import { usePopup, useSidePanel, OWN_KEYS } from './popups';
 import { AFTER_TURN, describeWhenShort, localInput, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
@@ -40,12 +40,13 @@ export const laterDone = (x: ScheduledMessage) => t(x.afterTurn ? 'windows.sched
 // It wraps instead of clipping when the intercom is narrow.
 // The conversation's settings, at the right of its status line: one chip that sums them up (capsSummary in ../modeMenu.ts,
 // «Opus · high · auto · Chrome · 📱») and, on click or ⇧Tab in the composer, a menu beside the intercom (popups.tsx) with its model, effort,
-// permission mode and on/off capabilities (Claude in Chrome, Remote Control). ↑↓ move between rows, ←→ change the model
+// permission mode and on/off capabilities (Claude in Chrome, its production reads, Remote Control). ↑↓ move between rows, ←→ change the model
 // or effort, Space or Enter picks or toggles, Esc closes back to the composer. «No limits» asks first; a capability that
 // can't change now stays in sight, dimmed, with why. A closed conversation only shows the chip. Claude Code may refuse a
 // mode (bypassPermissions in a process not started with it): then a notice says so
 export function CapsPicker({ s, open, setOpen }: { s: SessionSummary; open: boolean; setOpen: (x: boolean) => void }) {
   const [asking, setAsking] = useState(false);
+  const production = live.use(e => !!e.state?.rooms?.find((r: any) => r.id === s.roomId)?.productionHosts?.length);
   const box = useRef<HTMLSpanElement>(null);
   const latest = useRef(s); latest.current = s;
   const name = (m?: string) => t(PERMISSION_MODES.find(x => x.value === m)?.text ?? m ?? '');
@@ -77,6 +78,7 @@ export function CapsPicker({ s, open, setOpen }: { s: SessionSummary; open: bool
   const toggle = (c: CapRow) => {
     if (c.held) { SFX.notAllowed(); return; }
     if (c.key === 'phone') togglePhone(s);
+    else if (c.key === 'production') { SFX.toggle(); client.ask({ t: 'productionReads', sessionId: s.id, on: !c.on }).catch(fail); }
     // a switch waiting for the turn is cancelled by asking for what it is now
     else { SFX.toggle(); client.ask({ t: 'chrome', sessionId: s.id, on: c.next !== undefined ? c.on : !c.on }).catch(fail); }
   };
@@ -104,7 +106,7 @@ export function CapsPicker({ s, open, setOpen }: { s: SessionSummary; open: bool
       {list.map(v => <button key={v.value} className={'chip' + (v.value === current ? ' on' : '')} aria-pressed={v.value === current} onClick={() => set(kind, v.value)}>
         {v.value ? (v.text.startsWith('windows.') ? t(v.text) : v.text) : t('windows.caps.default')}</button>)}
     </li>;
-  const caps = capRows(s);
+  const caps = capRows(s, production);
   return (
     <span ref={box} className="mode mode-picker caps-picker">
       <button className="mode-current" data-testid="caps-chip" aria-haspopup="menu" aria-expanded={open} title={t('windows.caps.change')} onClick={() => { if (open) close(); else { setOpen(true); SFX.click(); } }}>{parts} ▾</button>
@@ -123,9 +125,9 @@ export function CapsPicker({ s, open, setOpen }: { s: SessionSummary; open: bool
             {caps.length > 0 && <li className="caps-heading dim" aria-hidden>{t('windows.caps.capabilities')}</li>}
             {caps.map(c => <li key={c.key} className={(c.on ? 'on' : '') + (c.held ? ' held' : '') + (c.next !== undefined ? ' next' : '')}>
               <button className="chip" data-testid={`${c.key}-switch`} role="switch" aria-checked={c.on} aria-disabled={!!c.held} onClick={() => toggle(c)}
-                title={t(c.key === 'chrome' ? (c.on ? 'windows.chrome.onHint' : 'windows.chrome.offHint') : (c.on ? 'windows.phone.onHint' : 'windows.phone.offHint'))}>
-                <span className="mode-mark">{c.next !== undefined ? '⏳' : c.on ? '◉' : '○'}</span> {c.key === 'phone' ? '📱 ' : ''}{t(c.key === 'chrome' ? 'windows.chrome.name' : 'windows.phone.name')}{' '}
-                <span className="dim">{t(c.held ?? (c.next !== undefined ? (c.next ? 'windows.caps.chromeNextOn' : 'windows.caps.chromeNextOff') : c.key === 'chrome' ? 'windows.caps.chromeHint' : 'windows.caps.phoneHint'))}</span>
+                title={t(`windows.${c.key}.${c.on ? 'onHint' : 'offHint'}`)}>
+                <span className="mode-mark">{c.next !== undefined ? '⏳' : c.on ? '◉' : '○'}</span> {c.key === 'phone' ? '📱 ' : c.key === 'production' ? '👁 ' : ''}{t(`windows.${c.key}.name`)}{' '}
+                <span className="dim">{t(c.held ?? (c.next !== undefined ? (c.next ? 'windows.caps.chromeNextOn' : 'windows.caps.chromeNextOff') : `windows.caps.${c.key}Hint`))}</span>
               </button>
             </li>)}
             {s.phone && s.phoneUrl && <li><button className="chip" data-testid="phone-url" title={s.phoneUrl} onClick={() => { close(); openLink(s.phoneUrl); }}><span className="mode-mark">↗</span> {t('windows.phone.open')}</button></li>}

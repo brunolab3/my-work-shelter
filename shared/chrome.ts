@@ -47,6 +47,9 @@ export function chromeDue(x: { state: string; pending: number; background: boole
 // (SavedRoom.stagingHosts): anything else is denied by a PreToolUse hook (server/sessions.ts), in every permission mode.
 // In auto and bypass the extension gets skip_all_permission_checks, and a ClaudeInChromeDomain session rule allows a host
 // without asking: a hook's deny wins over both. Claude Code still asks per host for what passes (Pending).
+// The room's production hosts (SavedRoom.productionHosts), in a conversation whose «production reads» are on, are a third
+// class: read-only. `navigate` may open them by URL and only the READ tools may run on a tab there; a click, typed text, a
+// form, a script or anything else (also a tool the extension adds later) is denied.
 // Two checks: what a call's input aims at (a navigate's url, a URL written in a script or typed text), and the page the
 // tab it acts on is on. The extension reports every tab of the conversation's group with its URL at the end of nearly
 // every result (a «Tab Context» block; tabs_context_mcp also as JSON): a PostToolUse hook keeps the last one per tab
@@ -76,34 +79,59 @@ export function stagingHost(raw: string): string | undefined {
 export const stagingHostsOf = (list: unknown): string[] =>
   Array.isArray(list) ? [...new Set(list.map(h => (typeof h === 'string' ? stagingHost(h) : undefined)).filter((h): h is string => !!h))] : [];
 
-/** Whether a host may be opened: localhost, or a staging host (exact, or below a `*.` one) */
-export function hostAllowed(host: string, staging: readonly string[] = []): boolean {
+/** A production host as the Overseer typed it: like a staging host, but never localhost (it is always full) */
+export const productionHost = (raw: string): string | undefined => { const h = stagingHost(raw); return h && !LOCAL.test(h.replace(/^\*\./, '')) ? h : undefined; };
+export const productionHostsOf = (list: unknown): string[] => stagingHostsOf(list).filter(h => productionHost(h));
+
+// how specific a list's best entry for a host is: an exact host beats any `*.`, a longer `*.` beats a shorter one; 0 none
+const match = (h: string, list: readonly string[]) => Math.max(0, ...list.map(s => (s.startsWith('*.') ? (h.endsWith(s.slice(1)) ? s.length : 0) : h === s ? 1e4 : 0)));
+
+/** What Chrome may do on a host: 'full' (localhost, a staging host), 'read' (a production host) or 'blocked'. A host in
+ *  both lists goes by the more specific entry; on a tie, read */
+export function hostClass(host: string, staging: readonly string[] = [], production: readonly string[] = []): 'full' | 'read' | 'blocked' {
   const h = host.toLowerCase().replace(/\.$/, '');
-  if (LOCAL.test(h)) return true;
-  return staging.some(s => (s.startsWith('*.') ? h.endsWith(s.slice(1)) : h === s));
+  if (LOCAL.test(h)) return 'full';
+  const s = match(h, staging), p = match(h, production);
+  return p && p >= s ? 'read' : s ? 'full' : 'blocked';
 }
 
-// the targets of a call: every `url` (navigate's may come without its scheme), and any http(s) URL written in another
+/** Whether Chrome may act on a host: localhost, or a staging host (exact, or below a `*.` one) not overridden by production */
+export const hostAllowed = (host: string, staging: readonly string[] = [], production: readonly string[] = []) => hostClass(host, staging, production) === 'full';
+
+// the targets of a call: every `url` (navigate's may come without its scheme; `nav`), and any http(s) URL written in another
 // text (a script, typed text), also inside browser_batch's nested calls. `back`/`forward` and about:blank aim nowhere new
-function targets(v: unknown, key: string, out: string[]) {
+function targets(v: unknown, key: string, out: { url: string; nav: boolean }[]) {
   if (typeof v === 'string') {
     if (FILTERS.has(key)) return;
-    if (key === 'url') { const s = v.trim(); if (s && !['back', 'forward', 'about:blank'].includes(s.toLowerCase())) out.push(s); return; }
-    for (const m of v.matchAll(URL_IN_TEXT)) out.push(m[0]);
+    if (key === 'url') { const s = v.trim(); if (s && !['back', 'forward', 'about:blank'].includes(s.toLowerCase())) out.push({ url: s, nav: true }); return; }
+    for (const m of v.matchAll(URL_IN_TEXT)) out.push({ url: m[0], nav: false });
   } else if (Array.isArray(v)) for (const x of v) targets(x, key, out);
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) targets(x, k, out);
 }
 
-/** The hosts a Chrome call would open that aren't allowed ('' for a URL with no web host: file:, chrome:, javascript:…) */
-export function chromeBlocked(tool: string, input: unknown, staging: readonly string[] = []): string[] {
+const webHost = (u: string) => {
+  try { const p = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^:/]+:\d+(\/|$)/.test(u) ? u : `https://${u}`); return /^https?:$/.test(p.protocol) ? p.hostname : ''; }
+  catch { return ''; }
+};
+
+/** The hosts a Chrome call would open that aren't allowed ('' for a URL with no web host: file:, chrome:, javascript:…).
+ *  A production host only as a navigate's url: written in a script, typed text or another tool's url it is denied */
+export function chromeBlocked(tool: string, input: unknown, staging: readonly string[] = [], production: readonly string[] = []): string[] {
   if (!isChromeTool(tool)) return [];
-  const found: string[] = [];
-  targets(input, '', found);
-  const hosts = found.map(u => {
-    try { const p = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^:/]+:\d+(\/|$)/.test(u) ? u : `https://${u}`); return /^https?:$/.test(p.protocol) ? p.hostname : ''; }
-    catch { return ''; }
+  const found: { url: string; nav: boolean }[] = [];
+  const scan = (name: string, inp: unknown) => { const at = found.length; targets(inp, '', found); for (const f of found.slice(at)) f.nav &&= name === 'navigate'; };
+  const name = shortName(tool);
+  const actions = name === 'browser_batch' ? (input as { actions?: unknown } | undefined)?.actions : undefined;
+  if (Array.isArray(actions)) {
+    scan(name, { ...(input as object), actions: undefined });
+    for (const a of actions) scan(shortName(String((a as { name?: unknown })?.name ?? '')), (a as { input?: unknown })?.input);
+  } else scan(name, input);
+  const bad = found.map(f => ({ host: webHost(f.url), nav: f.nav })).filter(({ host, nav }) => {
+    if (!host) return true;
+    const c = hostClass(host, staging, production);
+    return c === 'blocked' || (c === 'read' && !nav);
   });
-  return [...new Set(hosts.filter(h => !h || !hostAllowed(h, staging)))];
+  return [...new Set(bad.map(b => b.host))];
 }
 
 // ---- the tab a call acts on
@@ -112,20 +140,27 @@ export function chromeBlocked(tool: string, input: unknown, staging: readonly st
 // recorded. Any other (also one the extension adds later) needs a tabId whose page is allowed
 const NO_PAGE = new Set(['tabs_context_mcp', 'tabs_create_mcp', 'tabs_close_mcp', 'resize_window', 'list_connected_browsers', 'select_browser', 'switch_browser', 'shortcuts_list', 'gif_creator', 'update_plan']);
 
-/** Whether a page the extension reported is one Chrome may act on: http(s) on localhost or a staging host */
-export function pageAllowed(url: string | undefined, staging: readonly string[] = []): boolean {
-  if (!url) return false;
-  try { const u = new URL(url); return /^https?:$/.test(u.protocol) && hostAllowed(u.hostname, staging); } catch { return false; }
+// what may run on a production tab: reading it. `computer` only with these actions; anything else acts, also unknown tools
+const READ = new Set(['read_page', 'get_page_text', 'find', 'read_console_messages', 'read_network_requests']);
+const READ_ACTIONS = new Set(['screenshot', 'zoom', 'scroll', 'scroll_to', 'wait']);
+const reads = (name: string, input: unknown) => READ.has(name) || (name === 'computer' && READ_ACTIONS.has(String((input as { action?: unknown } | undefined)?.action ?? ''))) || (name === 'navigate' && isHistory(input));
+
+/** What a page the extension reported allows: http(s) on localhost or a staging host 'full', a production host 'read' */
+export function pageClass(url: string | undefined, staging: readonly string[] = [], production: readonly string[] = []): 'full' | 'read' | 'blocked' {
+  if (!url) return 'blocked';
+  try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? hostClass(u.hostname, staging, production) : 'blocked'; } catch { return 'blocked'; }
 }
+export const pageAllowed = (url: string | undefined, staging: readonly string[] = [], production: readonly string[] = []) => pageClass(url, staging, production) === 'full';
 
 const shortName = (tool: string) => tool.replace(/^mcp__claude-in-chrome__/, '');
 const tabIdOf = (input: unknown) => { const id = (input as { tabId?: unknown } | undefined)?.tabId; return typeof id === 'number' ? id : undefined; };
 const isHistory = (input: unknown) => { const u = (input as { url?: unknown } | undefined)?.url; return typeof u === 'string' && ['back', 'forward'].includes(u.trim().toLowerCase()); };
 
 /** Why a Chrome call can't act on its tab: 'none' (no tabId), 'unknown' (never seen), 'blocked' (on another page),
- *  'batch' (a browser_batch acting on a tab after navigating it); undefined when it may. `tabs` is the last URL seen per
- *  tab (chromeTabsSeen). A navigate with a url doesn't need its tab (its url is checked; the page it leaves doesn't matter) */
-export function chromeTabBlocked(tool: string, input: unknown, tabs: ReadonlyMap<number, string>, staging: readonly string[] = []): { why: 'none' | 'unknown' | 'blocked' | 'batch'; tabId?: number; url?: string } | undefined {
+ *  'readOnly' (a production page, and the call isn't a read), 'batch' (a browser_batch acting on a tab after navigating
+ *  it); undefined when it may. `tabs` is the last URL seen per tab (chromeTabsSeen). A navigate with a url doesn't need its
+ *  tab (its url is checked; the page it leaves doesn't matter) */
+export function chromeTabBlocked(tool: string, input: unknown, tabs: ReadonlyMap<number, string>, staging: readonly string[] = [], production: readonly string[] = []): { why: 'none' | 'unknown' | 'blocked' | 'readOnly' | 'batch'; tabId?: number; url?: string } | undefined {
   if (!isChromeTool(tool)) return undefined;
   const one = (name: string, inp: unknown, moved: Set<number>) => {
     if (NO_PAGE.has(name)) return undefined;
@@ -135,7 +170,8 @@ export function chromeTabBlocked(tool: string, input: unknown, tabs: ReadonlyMap
     if (moved.has(id)) return { why: 'batch' as const, tabId: id };
     const url = tabs.get(id);
     if (url === undefined) return { why: 'unknown' as const, tabId: id };
-    return pageAllowed(url, staging) ? undefined : { why: 'blocked' as const, tabId: id, url };
+    const c = pageClass(url, staging, production);
+    return c === 'full' || (c === 'read' && reads(name, inp)) ? undefined : { why: c === 'read' ? 'readOnly' as const : 'blocked' as const, tabId: id, url };
   };
   const name = shortName(tool);
   if (name !== 'browser_batch') return one(name, input, new Set());

@@ -69,7 +69,11 @@ It is designed as a local application for a single person on their Mac:
   the extension last reported it after a call, is elsewhere or was never reported (`chromeTabsSeen`). So a click, a
   form or a redirect that leaves for production stops at the next call on that tab, and scripts only run on tabs known
   to be on an allowed host. In auto and «skip permissions» modes the extension skips its own checks, so that hook is
-  what keeps production out.
+  what keeps production out. A room's «Production hosts» (empty unless you type them) are read-only, and only in a
+  conversation whose «Production reads» you turn on in its capabilities menu (off again at every launch): there
+  `navigate` may open them by URL, and on a tab there only reading tools pass (the page's text and tree, `find`,
+  screenshots, zoom, scroll, console and network reads); clicks, typing, forms, scripts, uploads and any tool not on
+  that list are denied, and a production URL in a script or typed text is denied too.
 - **Sessions' permissions**: shown as literal text (the command or the diff, with invisible characters made visible)
   and you resolve them.
 - **Folder trust**: if a repo ships Claude Code project config (`.claude/` with settings, hooks, rules, commands or
@@ -122,7 +126,11 @@ What it **doesn't** cover, by design or because nobody has solved it:
   or a form whose server hasn't answered yet) only shows in a later result. Until then one call can act on the page
   it lands on, and so can the rest of a `browser_batch` after a click inside it. A page an allowed host sends requests
   from (a script's `fetch`, a form) can also reach other hosts without the tab leaving. Keep it off unless you are
-  watching, and list only real staging hosts.
+  watching, and list only real staging hosts. **Production reads use that same signed-in session**: whatever your
+  account sees on a production host (customers' or partners' personal data, tokens in a page or in network and console
+  reads) can be read into the conversation, and from there into Anthropic's API, the transcript and anything the
+  session writes. A `navigate` is a GET, and a site that changes things on GET (a logout link, a one-click action) can
+  still be triggered. List as production only hosts where that is acceptable, and turn reads on only while needed.
 - **Outside folders**: the trust question only covers Claude Code configuration. A foreign folder can bring other
   things that run when touched, such as filters or hooks in its `.git/config`, or tasks your editor opens. Don't link
   as a room a folder you don't trust, and keep only repos you trust directly inside the repos root: each one becomes a

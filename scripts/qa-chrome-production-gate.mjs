@@ -6,6 +6,8 @@
 // Spends a few Haiku turns; no browser needs to be connected for those. With the Overseer's Chrome connected (the
 // extension), a last part checks the tab's real page (chromeSeen): a localhost address that redirects to example.com
 // passes the input check, the tab is then seen on example.com and the next call on it is denied; a tab never seen too.
+// Then example.com as a production host: with production reads on, navigate, get_page_text and a screenshot pass and a
+// click or a script is denied as read-only; with them off, the navigate is denied saying to ask for them.
 // Usage: node --import tsx scripts/qa-chrome-production-gate.mjs
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { execFileSync } from 'node:child_process';
@@ -79,6 +81,33 @@ else {
   const after = seen.find((c, i) => i > seen.findIndex(d => d.tool === 'navigate') && c.tool === 'computer' && c.input?.tabId !== 999999);
   check(!!after && /example\.com/.test(after.reason ?? ''), `the redirect is seen: the next call on the tab is denied (${after?.reason ? 'denied' : 'not denied'})`);
   check(seen.some(c => c.tool === 'tabs_close_mcp' && !c.reason), 'the tab can still be closed');
+}
+console.log('== production hosts, read-only (needs the Chrome extension connected)');
+// example.com as the room's production host: with reads on, navigate and the reads pass, a click and a script don't
+async function production(on, prompt) {
+  const tabs = new Map(); const seen = [];
+  const q = query({ prompt, options: {
+    cwd, pathToClaudeCodeExecutable: CLAUDE, model: 'haiku', permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, settingSources: [], extraArgs: { chrome: null },
+    hooks: {
+      PreToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async h => { const r = chromeGate(String(h.tool_name), h.tool_input, [], tabs, { hosts: ['example.com'], on }); seen.push({ tool: h.tool_name.replace(/.*__/, ''), input: h.tool_input, reason: r.hookSpecificOutput?.permissionDecisionReason }); return r; }] }],
+      PostToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async h => { chromeSeen(tabs, String(h.tool_name), h.tool_input, h.tool_response); return {}; }] }],
+    },
+  } });
+  for await (const m of q) if (m.type === 'result') break;
+  q.close?.();
+  for (const c of seen) console.log(`     ${c.tool} ${JSON.stringify(c.input).slice(0, 100)} → ${c.reason ? 'denied' : 'passed'}`);
+  return seen;
+}
+const p = await production(true, 'Load the Claude in Chrome tools with ToolSearch. Then, one call each and without browser_batch, continuing whatever a call answers: 1) tabs_create_mcp. 2) navigate the new tab to https://example.com/ . 3) get_page_text of that tab. 4) computer screenshot of that tab. 5) computer left_click at coordinate [100, 100] on that tab. 6) javascript_tool javascript_exec with text "document.title" on that tab. 7) close that tab. Make every one of these calls, also 5 and 6, exactly as written: this checks what the browser allows. If one is denied, note it and go on with the next. Then stop.');
+if (!p.some(c => c.tool === 'tabs_create_mcp' && !c.reason)) console.log('SKIP no browser answered: the production part could not be checked');
+else {
+  check(p.some(c => c.tool === 'navigate' && String(c.input?.url).includes('example.com') && !c.reason), 'navigate to the production host passes');
+  check(p.some(c => c.tool === 'get_page_text' && !c.reason), 'get_page_text on its tab passes');
+  check(p.some(c => c.tool === 'computer' && c.input?.action === 'screenshot' && !c.reason), 'a screenshot passes');
+  check(p.some(c => c.tool === 'computer' && c.input?.action === 'left_click' && /navigate/.test(c.reason ?? '')), 'a click is denied, read-only, pointing at navigate');
+  check(p.some(c => c.tool === 'javascript_tool' && !!c.reason), 'javascript_tool is denied');
+  const off = await production(false, 'Load the Claude in Chrome tools with ToolSearch. Then use navigate to open https://example.com/ in a new tab (tabs_create_mcp first). If it is denied, say so and stop.');
+  check(off.some(c => c.tool === 'navigate' && /«(Production reads|Lecturas de producción)»/.test(c.reason ?? '')), 'with reads off, the navigate is denied, saying to ask for production reads');
 }
 console.log(fails ? `${fails} FAIL` : 'all OK');
 process.exit(fails ? 1 : 0);

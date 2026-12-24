@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chromeGate, chromeSeen } from './sessions.ts';
-import { chromeTabsSeen, hostAllowed, pageAllowed, stagingHost, stagingHostsOf } from '../shared/chrome.ts';
+import { chromeTabsSeen, hostAllowed, hostClass, pageAllowed, productionHost, productionHostsOf, stagingHost, stagingHostsOf } from '../shared/chrome.ts';
 
 const T = (n: string) => `mcp__claude-in-chrome__${n}`;
 const denied = (r: Record<string, unknown>) => (r as { hookSpecificOutput?: { permissionDecision: string; permissionDecisionReason: string } }).hookSpecificOutput;
@@ -131,5 +131,76 @@ describe('Claude in Chrome production gate', () => {
     expect(pageAllowed('http://localhost:5173/x')).toBe(true);
     expect(pageAllowed('https://a.staging.example.com/', ['*.staging.example.com'])).toBe(true);
     for (const u of ['chrome://newtab/', 'about:blank', 'file:///etc/hosts', '', undefined, 'https://example.com/']) expect(pageAllowed(u), String(u)).toBe(false);
+  });
+});
+
+describe('Claude in Chrome production hosts: read-only', () => {
+  const staging = ['*.staging.example.com'];
+  const PROD = { hosts: productionHostsOf(['partners.example.com', '*.example.com']), on: true };
+  const tabs = () => new Map([[1, 'https://partners.example.com/plans/7'], [2, 'https://a.staging.example.com/'], [3, 'https://other.net/']]);
+  const gate = (tool: string, input: unknown, prod = PROD, t = tabs()) => chromeGate(T(tool), input, staging, t, prod);
+  const deny = (r: Record<string, unknown>) => denied(r)?.permissionDecision;
+
+  it('navigate opens a production URL; the reads run on its tab', () => {
+    expect(gate('navigate', { url: 'https://partners.example.com/plans/7/products', tabId: 1 })).toEqual({});
+    expect(gate('navigate', { url: 'back', tabId: 1 })).toEqual({});
+    for (const [tool, input] of [['read_page', { tabId: 1 }], ['get_page_text', { tabId: 1 }], ['find', { query: 'Products list', tabId: 1 }], ['read_console_messages', { tabId: 1 }], ['read_network_requests', { tabId: 1 }],
+      ...['screenshot', 'zoom', 'scroll', 'scroll_to', 'wait'].map(action => ['computer', { action, tabId: 1 }] as [string, unknown])] as [string, unknown][])
+      expect(gate(tool, input), `${tool} ${JSON.stringify(input)}`).toEqual({});
+  });
+
+  it('anything that acts on a production tab is denied, saying to read or navigate instead; unknown tools too', () => {
+    for (const [tool, input] of [...['left_click', 'right_click', 'double_click', 'triple_click', 'left_click_drag', 'type', 'key', 'hover'].map(action => ['computer', { action, coordinate: [1, 2], text: 'x', tabId: 1 }] as [string, unknown]),
+      ['form_input', { ref: 'r', value: 'v', tabId: 1 }], ['javascript_tool', { action: 'javascript_exec', text: 'document.title', tabId: 1 }], ['upload_image', { imageId: 'i', tabId: 1 }],
+      ['shortcuts_execute', { shortcutId: 's', tabId: 1 }], ['some_future_tool', { tabId: 1 }]] as [string, unknown][]) {
+      const r = denied(gate(tool, input));
+      expect(r?.permissionDecision, `${tool} ${JSON.stringify(input)}`).toBe('deny');
+      expect(r?.permissionDecisionReason).toMatch(/partners\.example\.com.*navigate/s);
+    }
+  });
+
+  it('a production URL only as navigate\'s url: not in a script, typed text, or another tool on a staging tab', () => {
+    expect(deny(gate('javascript_tool', { action: 'javascript_exec', text: "fetch('https://partners.example.com/api/delete', { method: 'POST' })", tabId: 2 }))).toBe('deny');
+    expect(deny(gate('computer', { action: 'type', text: 'https://partners.example.com/x', tabId: 2 }))).toBe('deny');
+    expect(deny(gate('tabs_create_mcp', { url: 'https://partners.example.com/' }))).toBe('deny');
+    expect(gate('computer', { action: 'left_click', coordinate: [1, 2], tabId: 2 })).toEqual({});
+  });
+
+  it('browser_batch: reads pass, a click among them is denied, navigating then reading in it is still refused', () => {
+    expect(gate('browser_batch', { actions: [{ name: 'get_page_text', input: { tabId: 1 } }, { name: 'computer', input: { action: 'screenshot', tabId: 1 } }] })).toEqual({});
+    expect(deny(gate('browser_batch', { actions: [{ name: 'get_page_text', input: { tabId: 1 } }, { name: 'computer', input: { action: 'left_click', coordinate: [1, 2], tabId: 1 } }] }))).toBe('deny');
+    expect(gate('browser_batch', { actions: [{ name: 'navigate', input: { url: 'https://partners.example.com/a', tabId: 3 } }] })).toEqual({});
+    expect(deny(gate('browser_batch', { actions: [{ name: 'navigate', input: { url: 'https://partners.example.com/a', tabId: 3 } }, { name: 'get_page_text', input: { tabId: 3 } }] }))).toBe('deny');
+  });
+
+  it('the more specific entry wins between the lists; on a tie, read-only', () => {
+    expect(hostClass('a.staging.example.com', staging, PROD.hosts)).toBe('full');   // *.staging.example.com beats *.example.com
+    expect(hostClass('partners.example.com', ['*.example.com'], ['partners.example.com'])).toBe('read');
+    expect(hostClass('partners.example.com', ['partners.example.com'], ['*.example.com'])).toBe('full');
+    expect(hostClass('partners.example.com', ['partners.example.com'], ['partners.example.com'])).toBe('read');
+    expect(hostClass('localhost', [], ['*.example.com'])).toBe('full');
+    expect(hostClass('other.net', staging, PROD.hosts)).toBe('blocked');
+  });
+
+  it('a staging page that redirects to production is read-only from the next call', () => {
+    const t = new Map([[2, 'https://a.staging.example.com/']]);
+    chromeSeen(t, T('computer'), { action: 'left_click', ref: 'r', tabId: 2 }, [{ type: 'text', text: 'Clicked' }, context([[2, 'https://partners.example.com/']])]);
+    expect(deny(gate('computer', { action: 'type', text: 'x', tabId: 2 }, PROD, t))).toBe('deny');
+    expect(gate('get_page_text', { tabId: 2 }, PROD, t)).toEqual({});
+  });
+
+  it('with production reads off, production hosts are blocked, saying the Overseer turns them on', () => {
+    const off = { ...PROD, on: false };
+    for (const r of [denied(gate('navigate', { url: 'https://partners.example.com/' }, off)), denied(gate('get_page_text', { tabId: 1 }, off))]) {
+      expect(r?.permissionDecision).toBe('deny');
+      expect(r?.permissionDecisionReason).toMatch(/«(Production reads|Lecturas de producción)»/);
+    }
+    expect(denied(gate('navigate', { url: 'https://other.net/' }, off))?.permissionDecisionReason).not.toMatch(/«(Production reads|Lecturas de producción)»/);
+  });
+
+  it('production hosts are validated like staging ones, and never localhost', () => {
+    expect(productionHost('https://Partners.Example.com/plans')).toBe('partners.example.com');
+    for (const h of ['*.co.uk', '*.vercel.app', 'localhost', '127.0.0.1', '*.localhost', 'com', 'not a host']) expect(productionHost(h), h).toBeUndefined();
+    expect(productionHostsOf(['localhost', 'a.example.com', 'A.example.com'])).toEqual(['a.example.com']);
   });
 });

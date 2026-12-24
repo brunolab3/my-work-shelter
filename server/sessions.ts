@@ -37,7 +37,7 @@ import { t } from '../shared/language.ts';
 import { CONVERSATION_MARK, processesOf, stopProcesses } from './sessionProcesses.ts';
 import { resetMs, stopsWork, UNKNOWN_RESET_MS } from './limitResume.ts';
 import { ANNEX, bridgeAnnex, annexGit, reviewAnnex, HIDDEN_SKILLS, withoutWorkConnectors } from './annex.ts';
-import { chromeAllowed, chromeArgs, chromeDue, chromeBlocked, chromeOffline, chromeTabBlocked, chromeTabsSeen } from '../shared/chrome.ts';
+import { chromeAllowed, chromeArgs, chromeDue, chromeBlocked, chromeOffline, chromeTabBlocked, chromeTabsSeen, hostClass } from '../shared/chrome.ts';
 
 class Queue<T> implements AsyncIterable<T> {
   private items: T[] = []; private waits: ((r: IteratorResult<T>) => void)[] = []; private end = false;
@@ -123,8 +123,10 @@ export interface RoomsResolver {
     state(cwd: string): Promise<string>;
     respond(cwd: string, item: string, state: 'ok' | 'n/a' | 'pending', note?: string): Promise<string>;
   };
-  // the hosts Claude in Chrome may open in a room besides localhost (SavedRoom.stagingHosts, chromeGate)
+  // the hosts Claude in Chrome may open in a room besides localhost (SavedRoom.stagingHosts, chromeGate), and those it may
+  // only read, with the conversation's production reads on (SavedRoom.productionHosts)
   stagingHosts?(roomId: string): string[];
+  productionHosts?(roomId: string): string[];
   // carpetas que el Supervisor ha marcado de confianza en el juego (ver confianza())
   trustedFolders?(): string[]; trust?(filePath: string): void; clonedFolders?(): string[];
   // the window Claude Code auto-compacts at (vault setting, shared/compact.ts); undefined: Claude Code's own
@@ -273,16 +275,26 @@ export function mergeGate(cmd: string): Record<string, unknown> {
 }
 
 /** The PreToolUse hook on Claude in Chrome: a call aiming at a host that isn't localhost or one of the room's staging
- *  hosts, or acting on a tab not last seen on one (`tabs`, chromeTabsSeen), is denied, saying what to do (shared/chrome.ts) */
-export function chromeGate(tool: string, input: unknown, staging: readonly string[] = [], tabs: ReadonlyMap<number, string> = new Map()): Record<string, unknown> {
+ *  hosts, or acting on a tab not last seen on one (`tabs`, chromeTabsSeen), is denied, saying what to do (shared/chrome.ts).
+ *  The room's production hosts are read-only, and only while the conversation's «production reads» are `on` */
+export function chromeGate(tool: string, input: unknown, staging: readonly string[] = [], tabs: ReadonlyMap<number, string> = new Map(), production: { hosts: readonly string[]; on: boolean } = { hosts: [], on: false }): Record<string, unknown> {
   const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
-  const hosts = chromeBlocked(tool, input, staging);
-  if (hosts.length) return deny(t('server.chromeGate.denied', { hosts: hosts.map(h => h || t('server.chromeGate.noHost')).join(', ') }));
-  const tab = chromeTabBlocked(tool, input, tabs, staging);
+  const live = production.on ? production.hosts : [];
+  // a production host while its reads are off: the Overseer turns them on
+  const off = (host: string) => !production.on && !!host && hostClass(host, staging, production.hosts) === 'read';
+  const hosts = chromeBlocked(tool, input, staging, live);
+  if (hosts.length) {
+    const named = hosts.map(h => h || t('server.chromeGate.noHost')).join(', ');
+    if (hosts.some(off)) return deny(t('server.chromeGate.productionOff', { host: named }));
+    if (hosts.some(h => h && hostClass(h, staging, live) === 'read')) return deny(t('server.chromeGate.productionNavigate', { hosts: named }));
+    return deny(t('server.chromeGate.denied', { hosts: named }));
+  }
+  const tab = chromeTabBlocked(tool, input, tabs, staging, live);
   if (!tab) return {};
-  if (tab.why !== 'blocked') return deny(t(`server.chromeGate.tab.${tab.why}`, { tab: String(tab.tabId ?? '') }));
+  if (tab.why !== 'blocked' && tab.why !== 'readOnly') return deny(t(`server.chromeGate.tab.${tab.why}`, { tab: String(tab.tabId ?? '') }));
   let host = ''; try { host = new URL(tab.url ?? '').hostname; } catch { /* not a web page */ }
-  return deny(t('server.chromeGate.tab.blocked', { tab: String(tab.tabId), host: host || t('server.chromeGate.noHost') }));
+  if (off(host)) return deny(t('server.chromeGate.productionOff', { host }));
+  return deny(t(`server.chromeGate.tab.${tab.why}`, { tab: String(tab.tabId), host: host || t('server.chromeGate.noHost') }));
 }
 
 /** The PostToolUse hook on Claude in Chrome: the URL each tab is on, from the result, into the conversation's list */
@@ -319,7 +331,7 @@ export class Sessions extends EventEmitter {
     x.r.updated = Date.now(); x.r.pendingCount = x.pending.length; x.r.pending = x.pending[0]?.pet; x.r.helpers = [...x.helpers.values()];
     x.r.queue = x.queue.length ? x.queue.map(q => overCap(q.text) ? { ...q, text: capText(q.text).text } : q) : undefined;
     const queue = x.queue.map(m => m.id).join();
-    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.effort, x.r.chrome, x.r.chromeNext, x.r.chromeOffline, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.cwd, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
+    const signature = () => JSON.stringify([x.r.state, x.r.activity, x.r.pending?.id, x.r.pendingCount, x.r.helpers, x.r.lastText?.length, x.r.unread, x.r.title, x.r.error, x.r.lateral, x.r.permissionMode, x.r.effort, x.r.chrome, x.r.chromeNext, x.r.chromeOffline, x.r.productionReads, x.r.phone, x.r.phoneUrl, x.r.model, x.r.claudeId, x.r.turns, x.r.background, x.r.cwd, x.r.worktree, x.r.limit, x.r.queue?.map(m => m.id)]);
     const key = signature();
     const u = this.lastEmission.get(x.r.id);
     if (u && u.key === key) return;
@@ -452,9 +464,10 @@ export class Sessions extends EventEmitter {
           { matcher: 'Bash', hooks: [async (h: any) => this.originalRepoGate(x, String(h?.tool_input?.command ?? ''))] },
           { matcher: 'EnterWorktree', hooks: [async () => this.noOwnWorktree()] },
           { matcher: 'Agent', hooks: [async (h: any) => h?.tool_input?.isolation === 'worktree' ? this.noOwnWorktree() : {}] },
-          // Claude in Chrome only opens and acts on localhost and the room's staging hosts: a hook, so it holds in auto and bypass (the
-          // extension then skips its own checks) and over the conversation's «allow this site» rules
-          { matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => chromeGate(String(h?.tool_name ?? ''), h?.tool_input, this.resolver.stagingHosts?.(x.r.roomId), x.chromeTabs)] },
+          // Claude in Chrome only opens and acts on localhost and the room's staging hosts, and only reads its production hosts
+          // with production reads on: a hook, so it holds in auto and bypass (the extension then skips its own checks) and
+          // over the conversation's «allow this site» rules
+          { matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => chromeGate(String(h?.tool_name ?? ''), h?.tool_input, this.resolver.stagingHosts?.(x.r.roomId), x.chromeTabs, { hosts: this.resolver.productionHosts?.(x.r.roomId) ?? [], on: !!x.r.productionReads })] },
         ],
         // where each Chrome tab is, as the extension reports it after each call: what the gate above checks a tab against
         PostToolUse: [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [async (h: any) => { chromeSeen(x.chromeTabs, String(h?.tool_name ?? ''), h?.tool_input, h?.tool_response); return {}; }] }],
@@ -529,6 +542,7 @@ export class Sessions extends EventEmitter {
 
   private async launch(x: Session, resume?: string, queue = new Queue<SDKUserMessage>()) {
     x.input = queue; x.alive = true; x.chromeTabs = new Map(); this.forgetBackground(x);
+    if (x.r.productionReads) { x.r.productionReads = undefined; this.add(x, this.input('system', t('server.production.off'))); }
     // the game's self-gated servers as allow rules: in auto mode the classifier runs before canUseTool, and would judge them
     const options: Options = { ...this.optionsBase(x, resume), canUseTool: this.canUse(x), allowedTools: SELF_GATED.map(s => `mcp__${s}`) };
     // a compare page's reviewer reads and reports, nothing else: no game tools but its report, nothing asked, git's read
@@ -1121,6 +1135,25 @@ export class Sessions extends EventEmitter {
       if (on) setTimeout(() => this.checkChrome(x), CHROME_CHECK_MS).unref();
     }
     this.add(x, this.input('system', t(on ? 'server.chrome.on' : 'server.chrome.off')));
+    this.play(x);
+  }
+
+  // Production reads (shared/chrome.ts): with Chrome on, the room's production hosts may be opened and read, never acted
+  // on. Read by the gate at each call, so no relaunch; off again at every launch (launch())
+  productionReads(id: string, on: boolean) {
+    const x = this.must(id);
+    if (on) {
+      if (!x.options.chrome || x.r.state === 'closed') throw new Error(t('server.production.chromeFirst'));
+      const hosts = this.resolver.productionHosts?.(x.r.roomId) ?? [];
+      if (!hosts.length) throw new Error(t('server.production.noHosts'));
+      if (x.r.productionReads) return;
+      x.r.productionReads = true;
+      this.add(x, this.input('system', t('server.production.on', { hosts: hosts.join(', ') })));
+    } else {
+      if (!x.r.productionReads) return;
+      x.r.productionReads = undefined;
+      this.add(x, this.input('system', t('server.production.off')));
+    }
     this.play(x);
   }
 
