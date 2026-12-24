@@ -262,7 +262,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 /* ---------- intercomunicador (diálogo con un habitante): un aparato del refugio, no un chat ---------- */
 .console { position: absolute; right: calc(var(--u) * 1.2); top: calc(var(--u) * 5.2); width: min(50vw, calc(var(--u) * 52)); max-height: calc(100vh - var(--u) * 7); display: flex; animation: enter-console .22s ease-out; z-index: 20; }
 .console.high { bottom: calc(var(--u) * 1.6); }
-/* an open panel (pages, the task's PRs, mode, schedule, whom to talk to; beside the intercom, intercom/popups.tsx) can't
+/* an open panel (pages, the task's PRs, mode, schedule, whom to talk to; over the intercom, intercom/popups.tsx) can't
    leave .console's layer: lift the whole intercom just over the bar (.column-left, 100000) while one is open, still under
    ⌘K, the bar picking and the modals */
 #ui:not(:has(> .search-backdrop)) > .console:not(.maximized):has(.pages-list, .console-who-list) { z-index: 100001; }
@@ -302,7 +302,7 @@ button.counter { font: inherit; color: inherit; text-shadow: inherit; background
 .help-console kbd:first-child { margin-left: 0; }
 .screen-console { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: calc(var(--u) * 0.8) calc(var(--u) * 0.95); border-radius: 10px / 14px; font: 400 calc(var(--u) * 0.92)/1.5 var(--t-mono); }
 .screen-console > * { position: relative; z-index: 1; }
-/* the part holding an open side panel (the capabilities menu, ⏰ Schedule: intercom/popups.tsx) over the ones after it */
+/* the part holding an open panel (the capabilities menu, ⏰ Schedule: intercom/popups.tsx) over the ones after it */
 .screen-console > :has(.pages-list) { z-index: 2; }
 .screen-console p { margin: 0 0 .6em; }
 .screen-console .voice { font-size: calc(var(--u) * 1.02); }

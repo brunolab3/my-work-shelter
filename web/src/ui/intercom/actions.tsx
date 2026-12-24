@@ -22,7 +22,7 @@ import { outsized } from '@shared/deploy';
 import { jiraBoard, myPRs } from '../tasks';
 import { toggleFlag, ago, minimizeIntercom } from './state';
 import { folderOf } from './Session';
-import { usePopup, useSidePanel, OWN_KEYS } from './popups';
+import { usePopup, usePopupPanel, OWN_KEYS } from './popups';
 
 export function StateChip({ s }: { s?: SessionSummary }) {
   const st: Record<string, [string, string]> = { starting: [t('windows.starting'), 'work'], working: [t('windows.working'), 'work'], waiting: [t('windows.waitingForYou'), 'hold'], finished: [t('windows.finished'), 'end'], idle: [t('windows.ready'), 'end'], error: [t('windows.fault'), 'err'], closed: [t('windows.closed'), 'rest'] };
@@ -49,7 +49,7 @@ export function WorktreePRs({ copy, roomId, hid, openBoard }: { copy: { path: st
   // the diff's size judged as on the deploy board: against its task's other PRs in every repo
   const big = useMemo(() => prs.filter(p => outsized(p, all)).length, [prs, all]);
   const [open, setOpen] = usePopup();
-  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
+  const list = usePopupPanel<HTMLUListElement>(open, () => setOpen(false));
   if (!prs.length) return null;
   const openCount = prs.filter(p => p.state === 'open' || p.state === 'draft').length;
   // like the pages: a button with the count and, on click, the whole list at the button
@@ -211,7 +211,7 @@ export function ScheduledMenu({ h, s, resume }: { h: DwellerSummary; s?: Session
     return w ? `◇ ${copyCaption(w, copyTask(w) ?? branchCaption(w.branch))}` : t('windows.scheduledMainCopy');
   };
   const [open, setOpen] = usePopup();
-  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
+  const list = usePopupPanel<HTMLUListElement>(open, () => setOpen(false));
   const [editing, setEditing] = useState<{ id: string; when: string; message: string; error?: string } | null>(null);
   if (!mine.length) return null;
   const cancel = (x: ScheduledMessage) => { client.action('scheduled.cancel', { id: x.id }).then(() => SFX.click()).catch(() => SFX.notAllowed()); };
@@ -303,7 +303,7 @@ function PagesList({ sessionId, claudeId, entries, base, task, turns }: { sessio
   const known = () => { const l = paths ? paths.split('\n') : []; return l.every(r => pageTimes.has(r)) ? l : null; };
   const [existing, setExist] = useState<Set<string> | null>(() => { const l = known(); return l && new Set(l.filter(r => pageTimes.get(r))); });
   const [updated, setUpdated] = useState<Record<string, number>>(() => Object.fromEntries((known() ?? []).flatMap(r => pageTimes.get(r) ? [[r, pageTimes.get(r)!]] : [])));
-  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
+  const list = usePopupPanel<HTMLUListElement>(open, () => setOpen(false));
   useEffect(() => {
     if (!paths) return;
     let stillAlive = true;

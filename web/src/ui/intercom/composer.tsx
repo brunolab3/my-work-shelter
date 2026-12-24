@@ -8,7 +8,7 @@ import { openLink } from '../Browsers';
 import { t } from '@shared/language';
 import { client, addNotice, live } from '../../net/client';
 import { SFX } from '../../ui-core/audio';
-import { usePopup, useSidePanel, OWN_KEYS } from './popups';
+import { usePopup, usePopupPanel, OWN_KEYS } from './popups';
 import { AFTER_TURN, describeWhenShort, localInput, schedulePresets, type ScheduledMessage } from '@shared/scheduled';
 
 // Esc con algo escrito no lo borra a la primera (como en Claude Code): avisa y, si se repite enseguida, lo hace
@@ -34,12 +34,12 @@ export const laterDone = (x: ScheduledMessage) => t(x.afterTurn ? 'windows.sched
 
 // ⏰ Schedule in the composer's help line: in an open conversation «When it finishes» first (AFTER_TURN: when its turn
 // ends), then one-click presets (schedulePresets) or any date and time; `pick` sends the draft for then (action
-// `programados.ventana` with `when`, checked on the server like schedule_message). It opens beside the intercom (popups.tsx)
+// `programados.ventana` with `when`, checked on the server like schedule_message). It opens over the intercom at its button (popups.tsx)
 // The composer's bottom line: only what it needs as buttons (schedule first, then the day's last window: both send it
 // later); every shortcut is in the ⌨'s panel, shown on hover or keyboard focus (a native title barely shows in Electron).
 // It wraps instead of clipping when the intercom is narrow.
 // The conversation's settings, at the right of its status line: one chip that sums them up (capsSummary in ../modeMenu.ts,
-// «Opus · high · auto · Chrome · 📱») and, on click or ⇧Tab in the composer, a menu beside the intercom (popups.tsx) with its model, effort,
+// «Opus · high · auto · Chrome · 📱») and, on click or ⇧Tab in the composer, a menu over the intercom at the chip (popups.tsx) with its model, effort,
 // permission mode and on/off capabilities (Claude in Chrome, its production reads, Remote Control). ↑↓ move between rows, ←→ change the model
 // or effort, Space or Enter picks or toggles, Esc closes back to the composer. «No limits» asks first; a capability that
 // can't change now stays in sight, dimmed, with why. A closed conversation only shows the chip. Claude Code may refuse a
@@ -52,7 +52,7 @@ export function CapsPicker({ s, open, setOpen }: { s: SessionSummary; open: bool
   const name = (m?: string) => t(PERMISSION_MODES.find(x => x.value === m)?.text ?? m ?? '');
   const parts = capsSummary(s).map((x, k) => <span key={k} className={x.urgent ? 'urgent' : undefined}>{k ? ' · ' : ''}{x.raw ? x.text : t(x.text)}</span>);
   const close = (refocus = true) => { setOpen(false); setAsking(false); if (refocus) (box.current?.closest('.session')?.querySelector('.line-entry textarea') as HTMLTextAreaElement | null)?.focus(); };
-  const list = useSidePanel<HTMLUListElement>(open, close);
+  const list = usePopupPanel<HTMLUListElement>(open, close);
   useEffect(() => {
     if (!open) return;
     (box.current?.querySelector<HTMLButtonElement>('.caps-list li:first-child button.on') ?? box.current?.querySelector<HTMLButtonElement>('.caps-list button'))?.focus();
@@ -155,7 +155,7 @@ export function ComposerHelp({ send, shortcuts, sendLater, armed, afterTurn }: {
 
 function ScheduleAt({ pick, afterTurn }: { pick: (when: string) => void; afterTurn?: boolean }) {
   const [open, setOpen] = usePopup();
-  const list = useSidePanel<HTMLUListElement>(open, () => setOpen(false));
+  const list = usePopupPanel<HTMLUListElement>(open, () => setOpen(false));
   const [when, setWhen] = useState('');
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {

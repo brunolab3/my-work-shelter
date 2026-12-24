@@ -1,7 +1,7 @@
 // The intercom's popups (its pages, the task's PRs, the scheduled ones, whom to talk to, the capabilities menu, ⏰ Schedule):
-// one open at a time per intercom (opening one closes the other) and each a side panel as tall as the intercom, beside it
-// on the side with the most room; a maximized intercom or a frame given with [data-intercom-frame] (the plain client's
-// conversation) holds it inside, over the conversation. Esc closes it first, before the intercom
+// one open at a time per intercom (opening one closes the other), each drawn over the intercom (or the frame given with
+// [data-intercom-frame], the plain client's conversation) at the button that opened it, as big as its rows (scrolling
+// past the room on its side of it) and never past the intercom's bounds. Esc closes it first, before the intercom
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Store } from '../store';
 
@@ -34,18 +34,20 @@ const FRAME = '.console, [data-intercom-frame]';
 /** Panels that handle their own Esc (a step back inside them first) carry it on their element */
 export const OWN_KEYS = { 'data-own-keys': '' };
 
-/** Places the open panel (`ref`) beside the intercom and closes it with Esc. Fitted again when the intercom or the window
- *  resizes (maximizing too) */
-export function useSidePanel<T extends HTMLElement>(open: boolean, close: () => void) {
+/** Places the open panel (`ref`) over the intercom at its button and closes it with Esc. Fitted again when the intercom,
+ *  the window (maximizing too) or its rows change */
+export function usePopupPanel<T extends HTMLElement>(open: boolean, close: () => void) {
   const ref = useRef<T>(null);
   const closing = useRef(close); closing.current = close;
   useLayoutEffect(() => {
     const el = ref.current, frame = el?.closest(FRAME) as HTMLElement | null;
     if (!open || !el || !frame) return;
-    const fit = () => placeBeside(el, frame);
+    const fit = () => placeAtButton(el, frame);
     fit();
     const sizes = new ResizeObserver(fit);
     sizes.observe(frame);
+    const rows = new MutationObserver(fit);
+    rows.observe(el, { childList: true, subtree: true, characterData: true });
     addEventListener('resize', fit);
     // Esc from the intercom (or nowhere in particular), not from the pre-flight or a meeting over it
     const esc = (e: KeyboardEvent) => {
@@ -55,41 +57,31 @@ export function useSidePanel<T extends HTMLElement>(open: boolean, close: () => 
       e.preventDefault(); e.stopPropagation(); closing.current();
     };
     addEventListener('keydown', esc, true);
-    return () => { sizes.disconnect(); removeEventListener('resize', fit); removeEventListener('keydown', esc, true); };
+    return () => { sizes.disconnect(); rows.disconnect(); removeEventListener('resize', fit); removeEventListener('keydown', esc, true); };
   }, [open]);
   return ref;
 }
 
-/** A comfortable width, in the panel's own em, and the least it is worth opening outside with */
-const WIDE = 44, NARROW = 24, GAP = 8;
-function placeBeside(el: HTMLElement, frame: HTMLElement) {
+const GAP = 6;
+function placeAtButton(el: HTMLElement, frame: HTMLElement) {
   // fixed, measured from where its containing block starts (the plain client's stage holds its own) and in CSS px of a
   // scaled ancestor
-  Object.assign(el.style, { position: 'fixed', left: '0px', top: '0px', right: 'auto', bottom: 'auto', maxHeight: 'none', maxWidth: 'none', minWidth: '0' });
+  Object.assign(el.style, { position: 'fixed', left: '0px', top: '0px', right: 'auto', bottom: 'auto', width: 'max-content', height: 'auto', minWidth: '0' });
   const origin = el.getBoundingClientRect();
   const k = el.offsetWidth ? origin.width / el.offsetWidth : 1;
-  const em = parseFloat(getComputedStyle(el).fontSize) * k;
-  const wide = WIDE * em, narrow = NARROW * em;
-  const put = (left: number, top: number, width: number, height: number) => Object.assign(el.style, {
-    left: `${(left - origin.left) / k}px`, top: `${(top - origin.top) / k}px`, width: `${width / k}px`, height: `${height / k}px`,
-  });
   const box = frame.getBoundingClientRect();
-  const inside = frame.matches('[data-intercom-frame], .maximized');
-  if (!inside) {
-    const left = box.left - 2 * GAP, right = innerWidth - box.right - 2 * GAP;
-    const room = Math.max(left, right);
-    if (room >= narrow) {
-      const w = Math.min(wide, room);
-      put(right >= left ? box.right + GAP : box.left - GAP - w, box.top, w, box.height);
-      return;
-    }
-  }
-  // inside: over the conversation (beside the side column: the portrait and actions, or the plain rail), as tall as the
-  // body, at the end away from its own button, which stays in sight
-  const zone = (frame.querySelector('.console-body') ?? frame).getBoundingClientRect();
-  const side = frame.querySelector('.console-side, .plain-rail')?.getBoundingClientRect();
-  const free = !side ? { left: zone.left, right: zone.right } : side.left - zone.left > zone.right - side.right ? { left: zone.left, right: side.left } : { left: side.right, right: zone.right };
-  const w = Math.min(wide, free.right - free.left - 2 * GAP);
-  const button = el.parentElement!.getBoundingClientRect(), mid = button.left + button.width / 2;
-  put(mid > (free.left + free.right) / 2 ? free.left + GAP : free.right - GAP - w, zone.top + GAP, w, zone.height - 2 * GAP);
+  const zone = { left: box.left + GAP, top: box.top + GAP, right: box.right - GAP, bottom: box.bottom - GAP };
+  Object.assign(el.style, { maxWidth: `${(zone.right - zone.left) / k}px`, maxHeight: `${(zone.bottom - zone.top) / k}px` });
+  // as big as its rows (texts shorten past the intercom's width)
+  const { width: w, height: h } = el.getBoundingClientRect();
+  const button = el.parentElement!.getBoundingClientRect();
+  // under its button, or over it, or else on the side with more room, scrolling, so the button stays in sight; from its
+  // left edge, or its right one in the intercom's right half
+  const below = zone.bottom - button.bottom - 2, above = button.top - 2 - zone.top;
+  const down = h <= below || (h > above && below >= above);
+  if (h > (down ? below : above)) el.style.maxHeight = `${(down ? below : above) / k}px`;
+  const top = down ? button.bottom + 2 : button.top - 2 - Math.min(h, above);
+  const right = button.left + button.width / 2 > (box.left + box.right) / 2;
+  const left = Math.max(zone.left, Math.min(right ? button.right - w : button.left, zone.right - w));
+  Object.assign(el.style, { left: `${(left - origin.left) / k}px`, top: `${(top - origin.top) / k}px` });
 }

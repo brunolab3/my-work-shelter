@@ -15,7 +15,7 @@ import { REVIEW_ROOM } from '../Review';
 import { knowTasks, useColorsTasks } from '../tasks';
 import { withText, lastUsed, type WindowCom } from '../intercomSync';
 import { intercoms, urgency, tabState, restoreIntercom, useFlags, goTab, ago } from './state';
-import { usePopup, useSidePanel, OWN_KEYS } from './popups';
+import { usePopup, usePopupPanel, OWN_KEYS } from './popups';
 
 /** A talker's place among those with something for you: waiting first, then marked as pending, then by urgency */
 const reviewRank = (q: Talker) => q.state === 'waiting' ? 0 : q.flagged ? 1 : 2 + (q.first ? urgency(q.first) : 5);
@@ -101,7 +101,7 @@ export function WhoSelector({ h }: { h: DwellerSummary }) {
   const [selId, setSelId] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // (it steps aside while a close is being confirmed, and comes back in its place)
-  const listRef = useSidePanel<HTMLDivElement>(open && !list.some(w => w.confirm), () => setOpen(false)), byKey = useRef(false);
+  const listRef = usePopupPanel<HTMLDivElement>(open && !list.some(w => w.confirm), () => setOpen(false)), byKey = useRef(false);
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
