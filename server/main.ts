@@ -81,6 +81,9 @@ import { sanitizeLook, TYPES_STOCK } from '../shared/appearance.ts';
 import { t } from '../shared/language.ts';
 import { planLimits } from './planLimits.ts';
 import { runningThings, stopDwellerProcess } from './runningThings.ts';
+import { Reaper } from './processReaper.ts';
+import { stopInFolder } from './sessionProcesses.ts';
+import { formatMb, memoryThresholdOf } from '../shared/runningThings.ts';
 import { usageSpend } from './usageSpend.ts';
 
 // reinicio desde el juego: antes de apagar el servidor viejo se carga el nuevo con esta variable para ver que arranca
@@ -920,6 +923,7 @@ const worktreeCleanup = new WorktreeCleanup(DATA, {
   },
   scheduledIn: (roomId, w) => scheduledIn(scheduled.list(), { id: roomId, name: '', path: '', worktrees: repos[roomId]?.worktrees ?? [] }, { path: w, branch: '', main: false, changes: 0, advanced: 0 }).length,
   trash: async paths => (await import('./files.ts')).toTrash(paths),
+  stopIn: dir => stopInFolder(dir),
   notice: (text, level = 'info') => broadcast({ t: 'notice', level, group: 'cleanup', text }),
   fallback: async (p, reason, merged) => { await cleanupThread(ctxRooms, p.roomId, p, p.note, reason, merged); },
   changed: () => { refreshRepos().catch(() => {}); },
@@ -957,6 +961,7 @@ const tasksCleanup = new TasksCleanup(DATA, {
   },
   git: (cwd, args) => new Promise((ok, fail) => execFile('git', ['-C', cwd, ...args], { timeout: 60_000, env: gitEnvironment() }, (err, o, e) => err ? fail(new Error(String(e || err.message).trim())) : ok(String(o)))),
   trash: async paths => (await import('./files.ts')).toTrash(paths),
+  stopIn: dir => stopInFolder(dir),
   archive: async (roomId, w) => {
     const key = taskKey(worktreeTask(w)), folder = store.state.rooms.find(s => s.id === roomId)?.plansFolder;
     if (key) await archiveTaskPages(w.path, folder ? path.join(folder, 'archivo', key) : path.join(TASK_ARCHIVE, key), folder ? path.join(folder, key) : undefined);
@@ -1267,6 +1272,29 @@ async function organizeRooms(roomId: string | undefined, apply: boolean) {
 // ---------------------------------------------------------------- acciones (peticiones con respuesta)
 // a dweller's `claude` by the Claude session it resumes (server/runningThings.ts: those started before the mark)
 const sessionOfClaude = (claudeId: string) => sessions.list().find(s => s.claudeId === claudeId)?.id;
+
+// what dwellers left behind is stopped and, over the memory threshold, a notice names the biggest (processReaper.ts):
+// the snapshot once a minute, a first one shortly after starting (what the last run of the game left) and one after
+// an interrupted turn
+const whoOf = (sessionId?: string) => { const s = sessions.list().find(x => x.id === sessionId); return s ? placeOf(s) : t('server.running.unknownConversation'); };
+const reaper = new Reaper({
+  read: () => runningThings(sessionOfClaude),
+  threshold: () => memoryThresholdOf((store.state.settings as any).memoryThreshold),
+  stopped: l => broadcast({ t: 'notice', level: 'info', text: t('server.reaper.stopped', {
+    n: l.reduce((s, x) => s + 1 + x.children.length, 0), mb: formatMb(l.reduce((s, x) => s + x.mb + x.children.reduce((t, c) => t + c.mb, 0), 0)),
+    list: l.slice(0, 4).map(x => `${x.command.slice(0, 80)} (${whoOf(x.sessionId)})`).join('; '),
+  }) }),
+  over: (total, limit, big) => {
+    const text = t('server.reaper.over', { total: formatMb(total), threshold: formatMb(limit), list: big.map(b => `${b.command.slice(0, 70)} · ${formatMb(b.mb)} · ${b.sessionId != null ? whoOf(b.sessionId) : t('server.reaper.theGame')}`).join('; ') });
+    const stoppable = big.filter(b => b.stoppable);
+    if (!stoppable.length) { broadcast({ t: 'notice', level: 'warning', text: `${text} ${t('server.reaper.nothingToStop')}` }); return; }
+    ask(`${text} ${t('server.reaper.offer', { n: stoppable.length, mb: formatMb(stoppable.reduce((s, b) => s + b.mb, 0)) })}`, { si: t('server.reaper.stopThem'), no: t('server.reaper.leaveThem') }, async si => {
+      if (si) for (const b of stoppable) await stopDwellerProcess(b.pid, sessionOfClaude).catch(() => {});
+    });
+  },
+});
+setTimeout(() => reaper.sweep().catch(() => {}), 20_000).unref();
+setInterval(() => reaper.sweep().catch(() => {}), 60_000).unref();
 async function action(name: string, d: Record<string, any> = {}): Promise<unknown> {
   const e = store.state;
   switch (name) {
@@ -1713,6 +1741,8 @@ function applySettings(x: typeof store.state, p: Record<string, any>) {
   if (typeof p.name === 'string') x.name = p.name.trim().slice(0, 32) || GAME_NAME;
   if (typeof p.reposRoot === 'string' && p.reposRoot.trim()) x.reposRoot = p.reposRoot.trim().slice(0, 300);
   if (Number.isFinite(p.sessionLimit)) x.sessionLimit = Math.max(1, Math.min(20, Math.round(p.sessionLimit)));
+  // the memory threshold: the chip's red and the memory notice (processReaper.ts)
+  if (Number.isFinite(p.memoryThreshold)) (x.settings as any).memoryThreshold = memoryThresholdOf(p.memoryThreshold);
   if (typeof p.doneWelcome === 'boolean') x.doneWelcome = p.doneWelcome;
   // the window dwellers auto-compact at, in tokens (0: Claude Code's own); it applies to conversations launched afterwards
   if (Number.isFinite(p.autoCompactWindow)) (x.settings as any).autoCompactWindow = p.autoCompactWindow === 0 ? 0 : autoCompactWindow(p.autoCompactWindow);
@@ -1909,7 +1939,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'voiceEnd': dictations.finish(String(m.id)); break;
     case 'voiceCancel': dictations.cancel(String(m.id)); break;
     case 'answer': sessions.respond(m.sessionId, m.requestId, m.decision, m.message, m.responses, m.annotations); break;
-    case 'interrupt': await sessions.interrupt(m.sessionId); break;
+    case 'interrupt': await sessions.interrupt(m.sessionId); reaper.soon(); break;
     case 'closeSession': await sessions.closeAndStop(m.sessionId); break;
     case 'read': sessions.markRead(m.sessionId); break;
     case 'withdraw': send(ws, { t: 'response', request: m.request, data: await sessions.withdraw(m.sessionId, m.messageId).catch(() => 'failed') }); break;

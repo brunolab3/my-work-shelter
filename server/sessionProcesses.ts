@@ -1,8 +1,10 @@
 // What a dweller's conversation started (dev servers, watchers, test runs) are descendants of its `claude` process while
 // it lives; once it exits they are reparented to PID 1 and can no longer be told apart. So closing a conversation takes
 // the snapshot first, while `claude` is still alive, and stops them: SIGTERM, then SIGKILL after 3 s to whatever is still
-// the same process (`ng serve` ignores SIGTERM).
+// the same process (`ng serve` ignores SIGTERM). What already outlived its parent (a test run's workers after its Bash
+// call was cut) is found by the mark it still carries in its environment (`orphans`).
 import { execFile } from 'node:child_process';
+import path from 'node:path';
 
 // set on each dweller's `claude` process (its env), so the game finds it among its own children
 export const CONVERSATION_MARK = 'WORK_SHELTER_CONVERSATION';
@@ -45,15 +47,68 @@ export function markedChildren(envs: string): Map<number, string> {
   return r;
 }
 
+const CLAUDE = /^(\S*\/)?claude(\s|$)/;
+
+/** What dwellers started and outlived its parent: reparented to PID 1 and still carrying a conversation's mark in its
+ *  environment (`marks`, from `ps -E`), never a `claude` nor the game's own processes (when the game itself runs with a
+ *  mark, as a dweller's QA run); each with what it started under it */
+export function orphans<T extends PsRow>(rows: T[], marks: Map<number, string>, own = process.pid, ownMark = process.env[CONVERSATION_MARK]): { root: T; sessionId: string; tree: T[] }[] {
+  const byPid = new Map(rows.map(p => [p.pid, p]));
+  return rows.filter(p => p.ppid === 1 && p.pid !== own && !!marks.get(p.pid) && marks.get(p.pid) !== ownMark && !CLAUDE.test(p.command))
+    .map(root => ({ root, sessionId: marks.get(root.pid)!, tree: descendants(rows, root.pid, own).map(c => byPid.get(c.pid)!) }));
+}
+
+/** The marks of every process reparented to PID 1 (`ps -E` on them only) */
+export async function orphanMarks(rows: PsRow[]): Promise<Map<number, string>> {
+  const loose = rows.filter(p => p.ppid === 1).map(p => p.pid);
+  return loose.length ? markedChildren(await ps(['-wwEo', 'pid=,command=', '-p', loose.join(',')])) : new Map();
+}
+
 export const ps = (args: string[]) => new Promise<string>(ok => execFile('ps', args, { maxBuffer: 32 * 1024 * 1024, timeout: 5000 }, (_e, out) => ok(String(out ?? ''))));
 
-/** The processes the conversation's `claude` started (its descendants), now. Empty if it can't be found. */
+/** The processes the conversation's `claude` started (its descendants, if it lives) and those of them that already
+ *  outlived their parent (`orphans`), now */
 export async function processesOf(sessionId: string, own = process.pid): Promise<PsRow[]> {
   const rows = parsePs(await ps(['-axwwo', 'pid=,ppid=,command=']));
+  const left = orphans(rows, await orphanMarks(rows), own).filter(o => o.sessionId === sessionId).flatMap(o => [o.root, ...o.tree]);
   const mine = rows.filter(p => p.ppid === own).map(p => p.pid);
-  if (!mine.length) return [];
-  const claude = markedChild(await ps(['-wwEo', 'pid=,command=', '-p', mine.join(',')]), sessionId);
-  return claude ? descendants(rows, claude, own) : [];
+  const claude = mine.length ? markedChild(await ps(['-wwEo', 'pid=,command=', '-p', mine.join(',')]), sessionId) : undefined;
+  return [...(claude ? descendants(rows, claude, own) : []), ...left];
+}
+
+/** `lsof -a -d cwd -Fn -p …` → pid → its working folder */
+export function parseCwds(out: string): Map<number, string> {
+  const r = new Map<number, string>();
+  let pid = 0;
+  for (const l of out.split('\n')) {
+    if (l.startsWith('p')) pid = Number(l.slice(1));
+    else if (l.startsWith('n') && pid) r.set(pid, l.slice(1));
+  }
+  return r;
+}
+
+/** Of the processes carrying a conversation's mark (`marks`, any parent), those working inside `dir` and what they
+ *  started; never a `claude` nor the game */
+export function inFolder(rows: PsRow[], marks: Map<number, string>, cwds: Map<number, string>, dir: string, own = process.pid, ownMark = process.env[CONVERSATION_MARK]): PsRow[] {
+  const inside = (d: string | undefined) => !!d && (d === dir || d.startsWith(dir.replace(/\/$/, '') + '/'));
+  const picked = new Map<number, PsRow>();
+  for (const p of rows) {
+    if (p.pid === own || p.pid <= 1 || CLAUDE.test(p.command) || !marks.get(p.pid) || marks.get(p.pid) === ownMark || !inside(cwds.get(p.pid))) continue;
+    for (const x of [p, ...descendants(rows, p.pid, own)]) picked.set(x.pid, x);
+  }
+  return [...picked.values()];
+}
+
+/** Stops what dwellers left working inside `dir` (a worktree about to be removed): test runs, builds, dev servers */
+export async function stopInFolder(dir: string, own = process.pid): Promise<number> {
+  const rows = parsePs(await ps(['-axwwo', 'pid=,ppid=,command=']));
+  const marks = markedChildren(await ps(['-axwwEo', 'pid=,command=']));
+  const pids = [...marks.keys()].filter(p => p !== own);
+  if (!pids.length) return 0;
+  const cwds = parseCwds(await new Promise<string>(ok => execFile('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fn', '-w', '-p', pids.join(',')], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (_e, out) => ok(String(out ?? '')))));
+  const procs = inFolder(rows, marks, cwds, path.resolve(dir), own);
+  stopProcesses(procs);
+  return procs.length;
 }
 
 /** SIGTERM to each; after `graceMs`, SIGKILL to those still running the same command (a reused PID is left alone). */

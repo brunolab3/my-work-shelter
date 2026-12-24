@@ -5,6 +5,7 @@ import type { Sessions } from './sessions.ts';
 import type { InfoRepo } from '../shared/protocol.ts';
 import type { Store } from './state.ts';
 import { gitEnvironment } from './gitEnv.ts';
+import { stopInFolder } from './sessionProcesses.ts';
 import { t } from '../shared/language.ts';
 import { RemoveError, removeWorktree } from './worktreeRemove.ts';
 
@@ -39,6 +40,8 @@ export async function actionWorktree(name: string, d: Record<string, any>, ctx: 
       if (ctx.terminals?.openSessions().some(t => t.cwd === wt.path || t.cwd.startsWith(wt.path + '/'))) throw new Error(t('server.thereIsATerminalOpen'));
       // Claude Code leaves the worktrees it creates locked: unlocked first; out of place in one step (worktreeRemove.ts)
       await git(room.path, ['worktree', 'unlock', wt.path]).catch(() => '');
+      // what dwellers left working there (dev servers, test runs) goes with it
+      await stopInFolder(wt.path).catch(() => 0);
       try { await removeWorktree((c, a) => git(c, a, 60000), room.path, wt.path, { force: !!d.force }); }
       catch (e) {
         const code = e instanceof RemoveError ? e.code : 'failed';

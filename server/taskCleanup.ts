@@ -143,6 +143,7 @@ export interface CtxCleanup {
   noPlan(roomId: string, task: FinishedTask, w: InfoWorktree, key: string, plan: VerificationPlan | undefined, session: SessionSummary | undefined, skip: () => void): void;
   git(cwd: string, args: string[]): Promise<string>;              // lanza si el comando falla
   trash(paths: string[]): Promise<void>;                       // a la papelera de macOS
+  stopIn?(dir: string): Promise<unknown>;                      // stops what dwellers left working there
   archive?(roomId: string, w: InfoWorktree): Promise<unknown>;   // its task's plans and reports, kept (server/taskPages.ts)
   removed(roomId: string, task: FinishedTask, w: InfoWorktree, loose: number, missing: number): void;   // aviso al Supervisor (`missing`: it was half-deleted)
   /** pregunta al Supervisor (una vez) si lo quita igualmente; `quitar` lo hace, si dice que sí ('esperando': hay una
@@ -235,6 +236,7 @@ export class TasksCleanup {
     await this.ctx.archive?.(room.id, w).catch(() => {});
     const loose = await untracked(this.ctx.git, w.path);
     if (loose.length) await this.ctx.trash(loose);
+    await this.ctx.stopIn?.(w.path).catch(() => {});
     await removeWorktree(this.ctx.git, room.path, w.path, { force });
     if (w.branch) await this.ctx.git(room.path, ['branch', '-D', w.branch]).catch(() => '');
     this.ctx.removed(room.id, task, w, loose.length, missing);

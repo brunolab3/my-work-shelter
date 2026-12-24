@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONVERSATION_MARK, descendants, markedChild, parsePs } from './sessionProcesses.ts';
+import { CONVERSATION_MARK, descendants, inFolder, markedChild, orphans, parseCwds, parsePs } from './sessionProcesses.ts';
 
 const PS = `
     1     0 /sbin/launchd
@@ -31,5 +31,17 @@ describe('processes a conversation started', () => {
     expect(markedChild(envs, 's1')).toBe(600);
     expect(markedChild(envs, 's10')).toBe(601);
     expect(markedChild(envs, 's2')).toBeUndefined();
+  });
+
+  it('what a conversation left behind: reparented to PID 1 with its mark, never a claude nor the game itself', () => {
+    const rows = parsePs(PS + `  801     1 node (vitest 2)\n  802   801 /x/esbuild\n  803     1 /opt/homebrew/bin/claude -p hi\n  804     1 node qa-game/server/main.ts\n`);
+    const marks = new Map([[801, 's1'], [803, 's1'], [804, 'mine'], [600, 's1']]);
+    expect(orphans(rows, marks, 500, 'mine').map(o => [o.root.pid, o.sessionId, o.tree.map(c => c.pid)])).toEqual([[801, 's1', [802]]]);
+  });
+  it('what dwellers work in a folder about to go: marked, its cwd inside, with what it started; not a claude', () => {
+    const rows = parsePs(PS);
+    const cwds = parseCwds('p700\nfcwd\nn/r/.claude/worktrees/a\np710\nfcwd\nn/r/.claude/worktrees/ab\np600\nfcwd\nn/r/.claude/worktrees/a/sub\n');
+    const marks = new Map([[700, 's1'], [710, 's2'], [600, 's1']]);
+    expect(inFolder(rows, marks, cwds, '/r/.claude/worktrees/a', 500, undefined).map(p => p.pid)).toEqual([700, 701, 702, 703]);
   });
 });

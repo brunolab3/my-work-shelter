@@ -1,6 +1,6 @@
 // The running-things chip's logic (component: RunningThings.tsx): the snapshot asked while its popover is open, the
-// chip's threshold kept in this browser, and how a process is named.
-import { DEFAULT_MEMORY_THRESHOLD, MEMORY_THRESHOLDS } from '@shared/runningThings';
+// memory threshold (kept in the game's settings, for the server's memory notice too), and how a process is named.
+import { memoryThresholdOf } from '@shared/runningThings';
 
 /** Asks `read` at once on open and again `everyMs` after each answer while open; closed, nothing runs */
 export function pollWhileOpen(read: () => Promise<unknown>, everyMs: number) {
@@ -14,13 +14,8 @@ export function pollWhileOpen(read: () => Promise<unknown>, everyMs: number) {
   };
 }
 
-const KEY = 'shelter.memoryThreshold';
-let threshold = (() => {
-  try { const v = Number(localStorage.getItem(KEY)); if (MEMORY_THRESHOLDS.includes(v)) return v; } catch {}
-  return DEFAULT_MEMORY_THRESHOLD;
-})();
-export const memoryThreshold = () => threshold;
-export function setMemoryThreshold(mb: number) { threshold = mb; try { localStorage.setItem(KEY, String(mb)); } catch {} }
+/** The threshold in the game's settings (`settings.memoryThreshold`), or the default */
+export const memoryThreshold = (settings: Record<string, unknown> | undefined) => memoryThresholdOf(settings?.memoryThreshold);
 
 /** A process's name: the app's executable (`Electron Helper (Renderer)`) or the command without its path */
 export function shortCommand(command: string): string {

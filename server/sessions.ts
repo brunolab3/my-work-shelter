@@ -1057,10 +1057,11 @@ export class Sessions extends EventEmitter {
     else { x.r.state = 'closed'; this.play(x); setTimeout(() => { this.s.delete(id); this.emit('removed', id); }, 1000).unref(); }
   }
   // the Overseer closing a conversation also stops what it started (dev servers, watchers, test runs), found while its
-  // `claude` still lives; not when the game closes one (idle, a removed worktree), goes to the surface or restarts
+  // `claude` still lives, and what it already left behind (orphans with its mark); not when the game closes one (idle,
+  // a removed worktree), goes to the surface or restarts: then the reaper (processReaper.ts) stops what is left
   async closeAndStop(id: string) {
     const x = this.s.get(id); if (!x) return;
-    const procs = x.alive && !x.closing ? await processesOf(id).catch(() => []) : [];
+    const procs = !x.closing ? await processesOf(id).catch(() => []) : [];
     stopProcesses(procs);
     if (procs.length) this.add(x, this.input('system', t('server.stoppedItsProcesses', { n: procs.length })));
     this.close(id);

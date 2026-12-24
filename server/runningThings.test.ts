@@ -87,4 +87,21 @@ describe('what is running', () => {
 `);
     expect([...dwellersOf(rows, 500, new Map([[600, 's1']]), id => id === 'c2' ? 's2' : undefined)]).toEqual([[600, 's1'], [601, 's2'], [602, '']]);
   });
+
+  it('what dwellers left behind: reparented and still marked, with what it started; in the total and stoppable', () => {
+    const rows = parseProcs(PS + `
+  820     1 2048000       20:00 node (vitest 3)
+  821     1 3072000       15:00 node /x/vite/bin/vite.js --port 5180
+  822   821  409600       15:00 /x/esbuild --service=0.25.0
+  823     1  102400       15:00 /opt/homebrew/bin/claude --output-format stream-json
+`);
+    const orphanMarks = new Map([[820, 's9'], [821, 's1'], [823, 's1'], [800, 'game'], [801, '']]);
+    const s = groupRunning(rows, new Map(), { ...ctx, orphanMarks }, 1);
+    expect(s.leftovers.map(l => [l.pid, l.sessionId, l.children.map(c => c.pid)])).toEqual([[821, 's1', [822]], [820, 's9', []]]);
+    expect(s.totalMb - snap().totalMb).toBeCloseTo((2048000 + 3072000 + 409600) / 1024);
+    expect(stopTarget(rows, ctx.dwellers, 822, 500, orphanMarks)).toMatchObject({ sessionId: 's1', procs: [{ pid: 822 }] });
+    expect(stopTarget(rows, ctx.dwellers, 821, 500, orphanMarks)?.procs.map(p => p.pid)).toEqual([821, 822]);
+    // never a reparented `claude`, nor what carries no mark
+    for (const pid of [823, 801, 900]) expect(stopTarget(rows, ctx.dwellers, pid, 500, orphanMarks)).toBeUndefined();
+  });
 });

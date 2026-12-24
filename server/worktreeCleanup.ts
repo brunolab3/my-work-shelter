@@ -26,6 +26,8 @@ export interface CtxWorktreeCleanup {
   close(id: string): Promise<void>;                              // closes it and waits for its process to end
   scheduledIn(roomId: string, worktree: string): number;         // scheduled messages still pending for the worktree
   trash(paths: string[]): Promise<void>;
+  /** stops what dwellers left working inside the folder (processReaper.ts), before it goes */
+  stopIn?(dir: string): Promise<unknown>;
   notice(text: string, level?: 'info' | 'error'): void;
   /** today's path: the cleanup thread's conversation, told why the game couldn't (`merged`: already merged into local) */
   fallback(p: PendingCleanup, reason: string, merged: boolean): Promise<void>;
@@ -151,6 +153,7 @@ export class WorktreeCleanup {
     const loose = await untracked(git, p.path);
     try {
       if (loose.length) await this.ctx.trash(loose);
+      await this.ctx.stopIn?.(p.path).catch(() => {});
       await removeWorktree(git, p.main, p.path, { force: missing > 0 });
     } catch (e) { return this.fallback(p, t(p.local ? 'server.wtCleanup.removeFailedMerged' : 'server.wtCleanup.removeFailed', { error: firstLine(e) }), p.local); }
     const kept = await git(p.main, ['branch', '-d', p.branch]).then(() => false, () => true);

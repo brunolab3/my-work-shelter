@@ -1396,6 +1396,8 @@ export const PANELS: Record<string, LocalizedText> = {
   'panels.running.claude': { es: 'Claude (cada conversación)', en: 'Claude (each conversation)' },
   'panels.running.jobs': { es: 'Trabajos en segundo plano', en: 'Background jobs' },
   'panels.running.noJobs': { es: 'Ningún habitante tiene nada en marcha.', en: 'No dweller has anything running.' },
+  'panels.running.leftovers': { es: 'Dejado atrás (sin quien lo espere)', en: 'Left behind (nothing waits for it)' },
+  'panels.running.closedConversation': { es: 'una conversación ya cerrada', en: 'a conversation already closed' },
   'panels.running.devServers': { es: 'Servidores locales', en: 'Dev servers' },
   'panels.running.noDwellers': { es: 'Ninguna conversación abierta.', en: 'No open conversations.' },
   'panels.running.noDevServers': { es: 'Nada escucha en un puerto local.', en: 'Nothing listening on a local port.' },

@@ -4,7 +4,7 @@
 // También las teclas globales del refugio abierto.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { juego, type Panel, type DwellerSummary } from './gameState';
-import { live, client, logPageSize, setLogPageSize } from '../net/client';
+import { live, client, addNotice, logPageSize, setLogPageSize } from '../net/client';
 import { LOG_PAGE_SIZES } from '@shared/logPages';
 import { keyboard } from '../ui-core/keyboard';
 import { provideGlobalKeys, runGlobalKey } from './globalKeys';
@@ -22,7 +22,7 @@ import { DICTATION_LANGUAGES, dictationLanguage, setLanguageDictation } from './
 import { FRAME_RATES, frameRate, setFrameRate } from '../ui-core/frameRate';
 import { MEMORY_LIMITS, hasMemoryWatch, memoryLimit, setMemoryLimit } from './memoryWatchdog';
 import { MEMORY_THRESHOLDS } from '@shared/runningThings';
-import { memoryThreshold, setMemoryThreshold } from './runningList';
+import { memoryThreshold } from './runningList';
 import { takeASurface, allToPhone } from './surface';
 import { reloadView } from '../ui-core/view';
 import { Usage } from './usage';
@@ -422,6 +422,7 @@ function Help({ plain }: { plain: boolean }) {
 type Row = { lbl: string; values: string[]; current: number; set: (k: number) => void };
 export function GameOptions({ plain }: { plain: boolean }) {
   const [, refresh] = useState(0);
+  const threshold = memoryThreshold(live.use(e => e.state?.settings));
   const au = sound.settings;
   const pct = ['0 %', '10 %', '20 %', '30 %', '40 %', '50 %', '60 %', '70 %', '80 %', '90 %', '100 %'];
   const vol = (k: string) => ({ lbl: t(({ master: 'menu.masterVolume', ambiente: 'menu.ambience', musica: 'menu.roomMusic', sfx: 'menu.effects', ui: 'menu.interface', voces: 'menu.dwellerChatter', teclado: 'menu.typingYourKeyboard' } as any)[k]), values: pct, current: Math.round((au as any)[k] * 10), set: (n: number) => { sound.save({ [k]: n / 10 }); refresh(x => x + 1); SFX.tick(); } });
@@ -436,8 +437,9 @@ export function GameOptions({ plain }: { plain: boolean }) {
     { lbl: t('menu.logPageSize'), values: LOG_PAGE_SIZES.map(String), current: Math.max(0, LOG_PAGE_SIZES.indexOf(logPageSize())), set: k => { setLogPageSize(LOG_PAGE_SIZES[k]); refresh(x => x + 1); SFX.tick(); } },
     { lbl: t('menu.dictationLanguage'), values: DICTATION_LANGUAGES.map(x => x.text), current: Math.max(0, DICTATION_LANGUAGES.findIndex(x => x.value === dictationLanguage())), set: k => { setLanguageDictation(DICTATION_LANGUAGES[k].value); refresh(x => x + 1); SFX.tick(); } },
     // over it, the indicator's memory row offers «Reload now» (memoryWatchdog.ts); only in the game's own window
-    // the top bar's memory chip (RunningThings.tsx): amber from 75 % of it, red above
-    { lbl: t('menu.memoryThreshold'), values: MEMORY_THRESHOLDS.map(mb => `${mb / 1024} GB`), current: Math.max(0, MEMORY_THRESHOLDS.indexOf(memoryThreshold())), set: k => { setMemoryThreshold(MEMORY_THRESHOLDS[k]); refresh(x => x + 1); SFX.tick(); } },
+    // the top bar's memory chip (RunningThings.tsx): amber from 75 % of it, red above; over it, the memory notice
+    // (server/processReaper.ts). Kept in the game's settings
+    { lbl: t('menu.memoryThreshold'), values: MEMORY_THRESHOLDS.map(mb => `${mb / 1024} GB`), current: Math.max(0, MEMORY_THRESHOLDS.indexOf(threshold)), set: k => { client.action('save', { patch: { memoryThreshold: MEMORY_THRESHOLDS[k] } }).catch(e => addNotice('error', (e as Error).message)); SFX.tick(); } },
     ...(hasMemoryWatch() ? [{ lbl: t('menu.memoryLimit'), values: MEMORY_LIMITS.map(mb => mb ? `${mb / 1024} GB` : t('menu.memoryLimitNever')), current: Math.max(0, MEMORY_LIMITS.indexOf(memoryLimit())), set: (k: number) => { setMemoryLimit(MEMORY_LIMITS[k]); refresh(x => x + 1); SFX.tick(); } }] : []),
   ];
   const [i, setI] = useMenu(rows.length, k => { const f = rows[k]; f.set((f.current + 1) % f.values.length); }, e => {

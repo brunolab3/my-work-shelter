@@ -1,10 +1,11 @@
 // What is running, for the top bar's memory chip (shared/runningThings.ts): one `ps` of every process with its memory
 // and age, the environments of the server's children to tell each dweller's `claude` by its mark (sessionProcesses.ts),
-// and one `lsof` of the local ports listening. Only when the client asks (the popover open), never on a timer; all
-// asynchronous, so the game's loop never waits. A stop is only for what a dweller's `claude` started.
+// and of the processes reparented to PID 1 to tell what dwellers left behind (`orphans`), and one `lsof` of the local
+// ports listening. When the client asks (the popover open) and once a minute for the reaper and the memory notice
+// (processReaper.ts); all asynchronous, so the game's loop never waits. A stop is only for what a dweller started.
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { descendants, markedChildren, ps, stopProcesses, type PsRow } from './sessionProcesses.ts';
+import { descendants, markedChildren, orphans, ps, stopProcesses, type PsRow } from './sessionProcesses.ts';
 import { parseEtime, type DevServer, type DwellerProcess, type GamePart, type GameProcess, type ProcessInfo, type RunningSnapshot } from '../shared/runningThings.ts';
 
 export interface ProcRow extends PsRow { mb: number; ageS: number }
@@ -42,6 +43,8 @@ export interface GroupContext {
   terminalHost?: string;
   /** each dweller's `claude` pid → its conversation id */
   dwellers: Map<number, string>;
+  /** the marks of the processes reparented to PID 1 (pid → conversation id), for what dwellers left behind */
+  orphanMarks?: Map<number, string>;
 }
 
 // the macOS services that listen on local ports (AirPlay, sharing...) are not anyone's dev server
@@ -76,7 +79,6 @@ export function groupRunning(rows: ProcRow[], listeners: Map<number, number[]>, 
     [pid, ...sub.map(c => c.pid)].forEach(x => { taken.add(x); owner.set(x, sessionId); });
     dwellers.push({ ...info(p), sessionId, children });
   }
-
   // the game: the server and its launchers up to the app, the app's own processes, the terminal host, the server's
   // other children (git, the terminal host before a restart)
   addGame(byPid.get(ctx.server), 'server');
@@ -92,6 +94,17 @@ export function groupRunning(rows: ProcRow[], listeners: Map<number, number[]>, 
   if (host) for (const p of rows) if (p.command.includes(host)) addGame(p, 'terminals');
   for (const p of descendants(rows, ctx.server, -1)) if (!taken.has(p.pid) && p.ppid === ctx.server && !/^(\S*\/)?(ps|lsof) /.test(p.command)) addGame(byPid.get(p.pid), 'helper');
 
+  // what dwellers left behind (never the game's own): each root with what it started, as a dweller's tree
+  const leftovers: DwellerProcess[] = [];
+  for (const o of orphans(rows, ctx.orphanMarks ?? new Map(), ctx.server)) {
+    if (taken.has(o.root.pid)) continue;
+    const depth = new Map([[o.root.pid, 0]]);
+    for (const c of o.tree) depth.set(c.pid, (depth.get(c.ppid) ?? 0) + 1);
+    [o.root, ...o.tree].forEach(x => { taken.add(x.pid); owner.set(x.pid, o.sessionId); });
+    leftovers.push({ ...info(o.root), sessionId: o.sessionId, children: o.tree.map(c => info(c, depth.get(c.pid))) });
+  }
+
+
   const devServers: DevServer[] = [];
   for (const [pid] of listeners) {
     const p = byPid.get(pid);
@@ -104,9 +117,9 @@ export function groupRunning(rows: ProcRow[], listeners: Map<number, number[]>, 
   const helperRows = game.filter(p => p.part === 'helper');
   const helpers = { count: helperRows.length, mb: helperRows.reduce((s, p) => s + p.mb, 0) };
   const gameMb = game.reduce((s, p) => s + p.mb, 0);
-  const totalMb = gameMb + dwellers.reduce((s, d) => s + d.mb + d.children.reduce((t, c) => t + c.mb, 0), 0);
   const weight = (d: DwellerProcess) => d.mb + d.children.reduce((t, c) => t + c.mb, 0);
-  return { at: now, game: bySize(game.filter(p => p.part !== 'helper')), helpers, gameMb, dwellers: dwellers.sort((a, b) => weight(b) - weight(a)), devServers: bySize(devServers), totalMb };
+  const totalMb = gameMb + [...dwellers, ...leftovers].reduce((s, d) => s + weight(d), 0);
+  return { at: now, game: bySize(game.filter(p => p.part !== 'helper')), helpers, gameMb, dwellers: dwellers.sort((a, b) => weight(b) - weight(a)), leftovers: leftovers.sort((a, b) => weight(b) - weight(a)), devServers: bySize(devServers), totalMb };
 }
 
 const lsof = () => new Promise<string>(ok => execFile('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn', '-w'], { maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (_e, out) => ok(String(out ?? ''))));
@@ -127,9 +140,10 @@ export function dwellersOf(rows: PsRow[], own: number, marks: Map<number, string
 
 async function read(own: number, byClaudeId?: (claudeId: string) => string | undefined) {
   const [rows, listeners] = await Promise.all([ps(PS_ARGS).then(parseProcs), lsof().then(parseListeners)]);
-  const mine = rows.filter(p => p.ppid === own).map(p => p.pid);
-  const marks = mine.length ? markedChildren(await ps(['-wwEo', 'pid=,command=', '-p', mine.join(',')])) : new Map<number, string>();
-  return { rows, listeners, dwellers: dwellersOf(rows, own, marks, byClaudeId) };
+  const mine = rows.filter(p => p.ppid === own).map(p => p.pid), loose = rows.filter(p => p.ppid === 1).map(p => p.pid);
+  const marks = mine.length + loose.length ? markedChildren(await ps(['-wwEo', 'pid=,command=', '-p', [...mine, ...loose].join(',')])) : new Map<number, string>();
+  const orphanMarks = new Map([...marks].filter(([pid]) => loose.includes(pid)));
+  return { rows, listeners, dwellers: dwellersOf(rows, own, marks, byClaudeId), orphanMarks };
 }
 
 /** The app's main process: when launched by it (SHELTER_DESDE_APP), the server's topmost ancestor under launchd */
@@ -145,22 +159,26 @@ const TERMINAL_HOST = path.join(import.meta.dirname, 'terminalHost.ts');
 let pending: Promise<RunningSnapshot> | null = null;
 /** One snapshot now; asked again while one is being read, it gets that one */
 export function runningThings(byClaudeId?: (claudeId: string) => string | undefined, own = process.pid): Promise<RunningSnapshot> {
-  return pending ??= read(own, byClaudeId).then(({ rows, listeners, dwellers }) => groupRunning(rows, listeners, { server: own, app: appPid(rows, own), terminalHost: TERMINAL_HOST, dwellers })).finally(() => { pending = null; });
+  return pending ??= read(own, byClaudeId).then(({ rows, listeners, dwellers, orphanMarks }) => groupRunning(rows, listeners, { server: own, app: appPid(rows, own), terminalHost: TERMINAL_HOST, dwellers, orphanMarks })).finally(() => { pending = null; });
 }
 
-/** What stopping `pid` stops: it and its descendants, only if a dweller's `claude` started it (never the `claude` itself,
- *  the game nor anything else); undefined otherwise */
-export function stopTarget(rows: PsRow[], dwellers: Map<number, string>, pid: number, own: number): { sessionId: string; procs: PsRow[] } | undefined {
+/** What stopping `pid` stops: it and its descendants, only if a dweller's `claude` started it or it is what one left
+ *  behind (never the `claude` itself, the game nor anything else); undefined otherwise */
+export function stopTarget(rows: PsRow[], dwellers: Map<number, string>, pid: number, own: number, orphanMarks = new Map<number, string>()): { sessionId: string; procs: PsRow[] } | undefined {
   for (const [claude, sessionId] of dwellers) {
     const p = descendants(rows, claude, own).find(c => c.pid === pid);
     if (p) return { sessionId, procs: [p, ...descendants(rows, pid, own)] };
+  }
+  for (const o of orphans(rows, orphanMarks, own)) {
+    const p = [o.root, ...o.tree].find(c => c.pid === pid);
+    if (p) return { sessionId: o.sessionId, procs: [p, ...descendants(rows, pid, own)] };
   }
 }
 
 /** Stops a dweller's process (stopTarget) the same way as closing its conversation (SIGTERM, SIGKILL after 3 s) */
 export async function stopDwellerProcess(pid: number, byClaudeId?: (claudeId: string) => string | undefined, own = process.pid): Promise<{ sessionId: string; command: string; n: number } | { error: 'notADwellers' }> {
-  const { rows, dwellers } = await read(own, byClaudeId);
-  const target = stopTarget(rows, dwellers, pid, own);
+  const { rows, dwellers, orphanMarks } = await read(own, byClaudeId);
+  const target = stopTarget(rows, dwellers, pid, own, orphanMarks);
   if (!target) return { error: 'notADwellers' };
   stopProcesses(target.procs);
   return { sessionId: target.sessionId, command: target.procs[0].command, n: target.procs.length };

@@ -25,7 +25,7 @@ const PART: Record<GamePart, string> = {
 function placeName(sessionId: string) {
   if (!sessionId) return t('panels.running.unknownConversation');
   const s = live.get().sessions[sessionId], h = s && interlocutor(sessionPlace(s));
-  return (h && talkerPlace(h)) ?? s?.title ?? sessionId;
+  return (h && talkerPlace(h)) ?? s?.title ?? t('panels.running.closedConversation');
 }
 // the place and its conversation: «work-shelter · ABC-1 · Running things indicator»
 function who(sessionId: string) {
@@ -41,7 +41,8 @@ export function RunningThings() {
   // once when the game loads, so the chip has a figure; afterwards only while open
   useEffect(() => { client.action<RunningSnapshot>('processes').then(setSnap).catch(() => {}); return () => poll.close(); }, [poll]);
   useEffect(() => { if (open) poll.open(); else poll.close(); }, [open, poll]);
-  const light = memoryLight(snap?.totalMb, memoryThreshold());
+  const threshold = memoryThreshold(live.use(e => e.state?.settings));
+  const light = memoryLight(snap?.totalMb, threshold);
   const r = open ? box.current?.getBoundingClientRect() : undefined;
   return (
     <div ref={box} className="seg phosphor processes" tabIndex={0} aria-label={t('panels.running.title')} {...chip}>
@@ -51,13 +52,13 @@ export function RunningThings() {
       {r && createPortal(
         <div className="processes-pop" role="dialog" aria-label={t('panels.running.title')} style={{ top: r.bottom + 6, right: Math.max(8, innerWidth - r.right) }}>
           <div className="processes-pop-title">{t('panels.running.title')}</div>
-          {!snap ? <div className="dim">{t('panels.running.reading')}</div> : <Lists snap={snap} />}
+          {!snap ? <div className="dim">{t('panels.running.reading')}</div> : <Lists snap={snap} threshold={threshold} />}
         </div>, document.body)}
     </div>
   );
 }
 
-function Lists({ snap }: { snap: RunningSnapshot }) {
+function Lists({ snap, threshold }: { snap: RunningSnapshot; threshold: number }) {
   // the same program as one row (Grouped); the helpers as one line, where their memory puts it among the game's processes
   const game = groupRows(snap.game, p => PART[p.part] || groupKey(p.command));
   const helpersAt = game.findIndex(g => g.mb < snap.helpers.mb);
@@ -67,7 +68,7 @@ function Lists({ snap }: { snap: RunningSnapshot }) {
     <span className="process-mb">{formatMb(snap.helpers.mb)}</span><span /><span />
   </div>);
   return <>
-    <div className="dim">{t('panels.running.total', { total: formatMb(snap.totalMb), threshold: formatMb(memoryThreshold()) })}</div>
+    <div className="dim">{t('panels.running.total', { total: formatMb(snap.totalMb), threshold: formatMb(threshold) })}</div>
     <section>
       <h4>{t('panels.running.game')} <span className="dim">{formatMb(snap.gameMb)}</span></h4>
       <WindowReload />
@@ -86,6 +87,15 @@ function Lists({ snap }: { snap: RunningSnapshot }) {
         <Tree entries={groupTree(d.children)} stoppable />
       </React.Fragment>)}
     </section>
+    {/* what dwellers left behind (reparented, still carrying their conversation's mark): the reaper stops it, see
+        server/processReaper.ts; meanwhile each with its Stop */}
+    {snap.leftovers?.length ? <section>
+      <h4>{t('panels.running.leftovers')} <span className="dim">{formatMb(snap.leftovers.reduce((s, d) => s + d.mb + d.children.reduce((t, c) => t + c.mb, 0), 0))}</span></h4>
+      {snap.leftovers.map(d => <React.Fragment key={d.pid}>
+        <div className="process-of">{who(d.sessionId)}</div>
+        <Tree entries={groupTree([{ ...d, depth: 0 }, ...d.children])} stoppable />
+      </React.Fragment>)}
+    </section> : null}
     <section>
       <h4>{t('panels.running.devServers')}</h4>
       {!snap.devServers.length && <div className="dim">{t('panels.running.noDevServers')}</div>}

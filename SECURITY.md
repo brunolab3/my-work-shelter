@@ -57,6 +57,13 @@ It is designed as a local application for a single person on their Mac:
   (only image files, resolved), and its remote images are never fetched (no `https` in `img-src`, so no tracking pixel
   learns a page was opened): they show as a link that opens in the browser. «Export HTML» (and the dwellers'
   `export_page_html`) only writes `<name>.html` next to the `.md`, its local images inside.
+- **Stopping processes** (`server/processReaper.ts`, `server/sessionProcesses.ts`): besides a conversation closed by
+  the Overseer and the chip's Stop, the game stops on its own only processes that carry a dweller conversation's mark
+  in their environment (`WORK_SHELTER_CONVERSATION`, set on each dweller's `claude` and inherited by what it runs) and
+  are either reparented to PID 1 (test runs and builds after a minute, anything else after its conversation has had no
+  `claude` for an hour) or working inside a worktree being removed. Never a `claude`, the game, or anything without
+  the mark (the Overseer's terminals and apps); it says in a notice what it stopped. Over the memory threshold it only
+  asks.
 - **Commands**: launched with `execFile`/`spawn`, with separate arguments. The git the game runs on its own (each
   room's status, every 20 s) ignores `core.fsmonitor` from the repo's local config, and diffs run without `textconv`
   or an external diff.
