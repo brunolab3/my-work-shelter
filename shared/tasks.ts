@@ -41,10 +41,15 @@ export function taskCaption(key: string, title?: string, max = 28): string {
   return t ? `${key} · ${t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t}` : key;
 }
 
-/** La tarea de un worktree: por su nombre (estable aunque se cambie de rama dentro) y, si no, por su rama */
+/** The task in a worktree's folder name (stable even if another branch is checked out in it), or undefined */
+const folderTask = (path: string) => {
+  const name = path.replace(/\/+$/, '').split('/').pop() ?? '';
+  return slugKeyOf(name) ?? textKey(name.replace(/^shelter-/, ''));
+};
+
+/** A worktree's task: its folder name's and, only for a folder without a key, its branch's */
 export function worktreeTask(w: { path: string; branch?: string }): string | undefined {
-  const name = w.path.replace(/\/+$/, '').split('/').pop() ?? '';
-  return slugKeyOf(name) ?? textKey(name.replace(/^shelter-/, '')) ?? (w.branch ? branchTask(w.branch) : undefined);
+  return folderTask(w.path) ?? (w.branch ? branchTask(w.branch) : undefined);
 }
 
 const sessionWorktree = (s: { worktree?: string; cwd: string }) => s.worktree ?? (/\/\.claude\/worktrees\/[^/]+\/?$/.test(s.cwd) ? s.cwd : undefined);
@@ -70,10 +75,37 @@ export function placeLabel(room: string, s?: { worktree?: string; cwd: string })
   return w ? `${room} · ${worktreeTask({ path: w }) ?? w.replace(/\/+$/, '').split('/').pop()}` : room;
 }
 
-/** Whether a worktree works a task: by its name or by its branch (exact keys, never a substring: ABC-1 isn't ABC-12) */
+/** Whether a worktree's folder name carries a task: its key, or the Jira key a slug starts with (shelter-abc-12-x--a1b2
+ *  is also ABC-12's) */
+function folderHasTask(path: string, k: string): boolean {
+  const own = folderTask(path);
+  return own === k || (!!own && !isJiraKey(own) && textKey(own) === k && own.startsWith(k.toLowerCase() + '-'));
+}
+
+/** Whether a worktree works a task (exact keys, never a substring: ABC-1 isn't ABC-12). A folder with a key belongs
+ *  only to that key (and a slug's leading Jira key), whatever branch is checked out in it: a branch counts only for a
+ *  folder without a key */
 export function worktreeHasTask(w: { path: string; branch?: string }, key: string): boolean {
   const k = taskKey(key);
-  return !!k && (worktreeTask(w) === k || (!!w.branch && branchTask(w.branch) === k));
+  return !!k && (folderHasTask(w.path, k) || (!folderTask(w.path) && !!w.branch && branchTask(w.branch) === k));
+}
+
+/** A task's worktrees among a room's: those whose folder carries its key and, without any, the keyless folder whose
+ *  branch is the task's when it is the only one (with several, none: the task gets its own worktree) */
+export function taskWorktreesOf<W extends { path: string; branch?: string; main?: boolean }>(worktrees: W[], key: string): W[] {
+  const k = taskKey(key);
+  if (!k) return [];
+  const ws = worktrees.filter(w => !w.main);
+  const byFolder = ws.filter(w => folderHasTask(w.path, k));
+  if (byFolder.length) return byFolder;
+  const byBranch = ws.filter(w => worktreeHasTask(w, k));
+  return byBranch.length === 1 ? byBranch : [];
+}
+
+/** A task's worktree among a room's, when only one is (taskWorktreesOf): never one picked by recency */
+export function taskWorktreeOf<W extends { path: string; branch?: string; main?: boolean }>(worktrees: W[], key: string): W | undefined {
+  const ws = taskWorktreesOf(worktrees, key);
+  return ws.length === 1 ? ws[0] : undefined;
 }
 
 /** Los PR de la tarea de un worktree en el repo de su sala, el más reciente primero: los de su rama y los de su misma

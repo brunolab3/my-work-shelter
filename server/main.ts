@@ -64,7 +64,7 @@ import { raisedSessionLimit } from './sessionLimit.ts';
 import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { tonesForRepeated } from '../shared/recruits.ts';
 import { startPlace } from './startPlace.ts';
-import { placeLabel, pRTask, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
+import { placeLabel, pRTask, sessionPlace, taskKey, taskWorktreesOf, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
 import { productionHost, productionHostsOf, stagingHost, stagingHostsOf } from '../shared/chrome.ts';
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms } from './state.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
@@ -205,10 +205,16 @@ const ctxPlan: Pick<CtxAssignment, 'plans' | 'notify' | 'messenger' | 'sessionOf
       sessions.deliver(id, text, origin); return true;
     } catch { return false; }
   },
-  // in a room with no git (no worktrees), a conversation whose title starts with the key, as the Jira board's Plan starts one
-  sessionOfTask: (roomId, key) =>
-    sessions.list().filter(s => s.roomId === roomId && s.state !== 'closed' && (worktreeHasTask({ path: s.worktree ?? s.cwd }, key) || repos[roomId]?.isGit === false && s.title.startsWith(key + ' ')))
-      .sort((a, b) => b.updated - a.updated)[0]?.id,
+  // the open conversation in the task's worktree, only when one worktree carries the key (shared/tasks.ts: taskWorktreesOf):
+  // with several, none, never the most recent of them; in a room with no git (no worktrees), a conversation whose title
+  // starts with the key, as the Jira board's Plan starts one
+  sessionOfTask: (roomId, key) => {
+    if (repos[roomId]?.isGit === false)
+      return sessions.list().filter(s => s.roomId === roomId && s.state !== 'closed' && s.title.startsWith(key + ' ')).sort((a, b) => b.updated - a.updated)[0]?.id;
+    if (taskWorktreesOf(repos[roomId]?.worktrees ?? [], key).length > 1) return undefined;
+    const ofTask = sessions.list().flatMap(s => { const p = sessionPlace(s); return s.roomId === roomId && s.state !== 'closed' && p.kind === 'task' && worktreeHasTask({ path: p.worktree }, key) ? [{ s, w: p.worktree }] : []; });
+    return new Set(ofTask.map(x => x.w)).size === 1 ? ofTask.sort((a, b) => b.s.updated - a.s.updated)[0].s.id : undefined;
+  },
   messenger: (since, a, reason) => broadcast({ t: 'messenger', since, a, reason }),
 };
 // a PR's CI failure or new reviews (ciFailures.ts, prReviews.ts): packed with the others of that PR for that conversation

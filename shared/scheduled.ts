@@ -3,7 +3,7 @@
 // la fecha que pide, aplazar los fines de semana a la mañana del siguiente día laborable y describirla en palabras
 // (para que una fecha mal puesta salte a la vista). Todo en la hora local del Mac.
 import { language, t } from './language.ts';
-import { worktreeHasTask } from './tasks.ts';
+import { taskWorktreeOf } from './tasks.ts';
 import type { MessageOrigin } from './protocol.ts';
 
 /** A dónde va: a la propia conversación que lo programó (se retoma por su `claudeId`) o, como send_to_room, a una sala */
@@ -141,7 +141,7 @@ export const ofConversationView = (list: ScheduledMessage[], s: { id?: string; c
 export function placeOf(x: ScheduledMessage, worktrees: { path: string; branch?: string; main?: boolean }[]): { roomId: string; worktree?: string; task?: string } {
   const ws = worktrees.filter(w => !w.main), d = x.target;
   if (d.type === 'room') {
-    const worktree = d.key ? ws.find(w => worktreeHasTask(w, d.key!))?.path : undefined;
+    const worktree = d.key ? taskWorktreeOf(ws, d.key)?.path : undefined;
     return { roomId: d.room, ...(worktree ? { worktree } : d.key ? { task: d.key } : {}) };
   }
   const cwd = d.cwd.replace(/\/+$/, '');

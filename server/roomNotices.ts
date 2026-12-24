@@ -28,7 +28,7 @@ import { t as tr } from '../shared/language.ts';
 import { typedRepo } from '../shared/openRoom.ts';
 import type { InfoWorktree, MessageOrigin } from '../shared/protocol.ts';
 import { worktreeName, worktreeSuffix } from './sessions.ts';
-import { isJiraKey, slugWorktreeName, taskKey, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
+import { isJiraKey, slugWorktreeName, taskKey, taskWorktreesOf, worktreeTask } from '../shared/tasks.ts';
 import { describeWhen, MAX_PER_CONVERSATION, MAX_DAYS, type ScheduledMessage } from '../shared/scheduled.ts';
 import { MCP } from './mcpServers.ts';
 import { REPORT_EVENTS, SIGNAL_KINDS, type PlanConversation } from '../shared/verification.ts';
@@ -40,9 +40,9 @@ export interface CtxRooms {
   rooms(): RoomInfo[];
   // la conversación abierta en el worktree de la tarea, en esa sala
   sessionOfTask(roomId: string, taskKeyOf: string): string | undefined;
-  // el worktree de la tarea en esa sala (la clave en su rama o en su carpeta), leído de git al momento: uno recién creado
-  // aún no está en el último repaso de los repos
-  worktreeOfTask(roomId: string, taskKeyOf: string): Promise<string | undefined>;
+  // the task's worktree in that room (server/roomNotices.ts: taskWorktree; several when more than one folder carries the
+  // key), read from git at the moment: one just created isn't in the last scan of the repos yet
+  worktreeOfTask(roomId: string, taskKeyOf: string): Promise<string | string[] | undefined>;
   // to a busy conversation it waits for its turn to end (the scheduled list, server/scheduled.ts: hold); `fromSession`:
   // the conversation that wrote it, whose ⏰ list shows it while it waits; `now`: into its queue at once, never held
   notify(sessionId: string, text: string, origin?: MessageOrigin, fromSession?: string, now?: boolean): boolean;
@@ -143,9 +143,11 @@ function inLane<T>(roomId: string, f: () => Promise<T>): Promise<T> {
 }
 const threadOf = (h: string) => { const x = h.trim().toLowerCase(); return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x) && x.length <= 40 ? x : undefined; };
 
-// the worktree of a task among a room's: its key in its folder name or its branch (shared/tasks.ts: worktreeHasTask)
-export function taskWorktree(worktrees: InfoWorktree[], taskKeyOf: string): string | undefined {
-  return worktrees.find(w => !w.main && worktreeHasTask(w, taskKeyOf))?.path;
+// the worktree of a task among a room's: its key in its folder name, else its branch (shared/tasks.ts: taskWorktreesOf);
+// when several folders carry the key, all of them, so none is picked
+export function taskWorktree(worktrees: InfoWorktree[], taskKeyOf: string): string | string[] | undefined {
+  const ws = taskWorktreesOf(worktrees, taskKeyOf).map(w => w.path);
+  return ws.length > 1 ? ws : ws[0];
 }
 
 // old room ids (`puente` …) still reach their room: transcripts, notes and habits name them
@@ -199,6 +201,9 @@ async function route(ctx: CtxRooms, since: string, origin: RoomInfo | undefined,
   // as the receiver's intercom shows who sent it while it waits and in its log (also when it was scheduled)
   const from: MessageOrigin = { kind: 'room', roomId: since, room: origin?.name ?? since };
   let how: string | undefined, receiver: string | undefined, cwd: string | undefined, inherited: string | undefined;
+  // several worktrees' folders carry the key: none is picked, it goes to the main copy saying which (shared/tasks.ts: taskWorktreesOf)
+  let several: string[] | undefined;
+  const worktreeOf = async (key: string) => { const w = await ctx.worktreeOfTask(target.id, key); if (Array.isArray(w)) several = w; else return w; };
   // without key or thread: the conversation that got this one's previous message, or the one that wrote to it; with the
   // key the question came with, a reply too (any other key or room is a message to others, routed by its key)
   const route = !thread && fromSession ? routeOf(ctx, followUps, fromSession, `>${target.id}`) : undefined;
@@ -222,7 +227,7 @@ async function route(ctx: CtxRooms, since: string, origin: RoomInfo | undefined,
   else if (!k && !thread && fromSession) {
     const wt = await ctx.worktreeOfSession?.(since, fromSession), t = wt && worktreeTask(wt);
     const open = t && ctx.sessionOfTask(target.id, t);
-    if (t && (same ? open && open !== fromSession : open || (cwd = await ctx.worktreeOfTask(target.id, t)))) k = inherited = t;
+    if (t && (same ? open && open !== fromSession : open || (cwd = await worktreeOf(t)) || several)) k = inherited = t;
   }
   const text = frame(k);
   const open = k ? ctx.sessionOfTask(target.id, k) ?? keyed.get(`${target.id}#${k}`) : undefined;
@@ -239,7 +244,7 @@ async function route(ctx: CtxRooms, since: string, origin: RoomInfo | undefined,
   if (how && held) how += tr('tool.rooms.heldForTurn');
   if (how && reopened) how += tr('tool.rooms.reopened');
   if (!how) {
-    cwd = k ? cwd ?? await ctx.worktreeOfTask(target.id, k) : undefined;
+    cwd = k && !several ? cwd ?? await worktreeOf(k) : undefined;
     // none open: the last conversation in the task's worktree, with its history
     if (cwd && ctx.resume) {
       try { receiver = await ctx.resume(target.id, cwd, text); }
@@ -250,16 +255,17 @@ async function route(ctx: CtxRooms, since: string, origin: RoomInfo | undefined,
   if (!how) {
     // sin worktree de la tarea, uno nuevo: la clave y el asunto en su nombre (la primera línea, sin repetir la clave); a
     // slug is descriptive already, so it goes alone and verbatim, recoverable from the name (shared/tasks.ts: slugKeyOf)
-    const worktree = !k || cwd ? undefined : isJiraKey(k)
+    const worktree = !k || cwd || several ? undefined : isJiraKey(k)
       ? worktreeName(`${k} ${message.trim().split('\n')[0].replace(new RegExp(k, 'ig'), '')}`, now)
       : slugWorktreeName(k, worktreeSuffix(now));
     let inWorktree: boolean;
-    try { ({ id: receiver, inWorktree } = await ctx.start(target.id, text, cwd ? { cwd } : worktree ? { worktree } : undefined)); }
+    try { ({ id: receiver, inWorktree } = await ctx.start(target.id, several ? `${text}\n\n${tr('prompt.room.severalWorktrees', { key: k!, worktrees: several.join(', ') })}` : text, cwd ? { cwd } : worktree ? { worktree } : undefined)); }
     catch (e) { return { ok: false, text: tr('tool.rooms.couldNotStart', { room: target.name, error: (e as Error).message }) }; }
     if (thread) threads.set(`${target.id}/${thread}`, receiver);
     if (k && !cwd && !inWorktree) keyed.set(`${target.id}#${k}`, receiver);
     // dónde ha caído de verdad: si no se pudo hacer el worktree, se dice (nunca a la copia principal en silencio)
-    how = cwd ? tr('tool.rooms.inTaskWorktree', { key: k! }) : thread ? tr('tool.rooms.inNewThread', { thread: thread }) : !worktree ? tr('tool.rooms.inMainCopy')
+    how = cwd ? tr('tool.rooms.inTaskWorktree', { key: k! }) : thread ? tr('tool.rooms.inNewThread', { thread: thread })
+      : several ? tr('tool.rooms.inMainCopySeveral', { key: k!, worktrees: several.join(', ') }) : !worktree ? tr('tool.rooms.inMainCopy')
       : inWorktree ? tr('tool.rooms.inNewWorktree', { key: k!, worktree }) : tr('tool.rooms.inMainCopyNoGit', { key: k! });
   }
   sent.set(pair, [...recent, now]);

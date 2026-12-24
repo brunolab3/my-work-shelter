@@ -621,6 +621,38 @@ describe('mensajes entre salas', () => {
     expect(r.text).toContain('worktree de WS-1');
   }, 30_000);
 
+  it('a key never resumes a worktree whose folder carries another task, even on a branch named after it', async () => {
+    const W = '/repos/feverzoneclient/.claude/worktrees/';
+    const wts = [
+      { path: '/repos/feverzoneclient', branch: 'main', main: true },
+      { path: W + 'shelter-b2bi-16925-task-schedule-0o34', branch: 'feature/B2BI-16867-7-order-pass-days', main: false },
+      { path: W + 'shelter-multi-day-pass-e2e--3eqe', branch: 'e2e/B2BI-16867-multi-day-pass-full', main: false },
+      { path: W + 'shelter-pack-available-tickets--ul13', branch: 'feature/B2BI-16867-pack-available-tickets', main: false },
+    ] as any[];
+    const previous = Object.fromEntries(wts.map((w, i) => [w.path, `previa-${i}`]));
+    const run = (list: any[]) => { const x = ctx({ previous, worktreeOfTask: async (_room, key) => taskWorktree(list, key) }); return x; };
+    // no folder carries it: its own new worktree, nothing resumed
+    let x = run(wts);
+    await sendToRoom(x.c, 'bridge', { room: 'pagos', key: 'B2BI-16867', message: 'Recreate the worktree' });
+    expect(x.resumed).toEqual([]);
+    expect(x.fresh[0].worktree).toMatch(/^shelter-b2bi-16867-/);
+    // a slug folder that starts with the key: resumed there
+    const ktxo = { path: W + 'shelter-b2bi-16867-order-pass-days--ktxo', branch: 'feature/B2BI-16867-7-order-pass-days', main: false };
+    x = ctx({ previous: { ...previous, [ktxo.path]: 'ktxo' }, worktreeOfTask: async (_room, key) => taskWorktree([...wts, ktxo], key) });
+    const r = await sendToRoom(x.c, 'bridge', { room: 'pagos', key: 'B2BI-16867', message: 'B2BI-16863 answer' });
+    expect(x.resumed.map(z => z.cwd)).toEqual([ktxo.path]);
+    expect(r.text).toContain('B2BI-16867');
+    // two folders carry it: none is resumed or picked; a new conversation in the main copy that says which
+    const yo6p = { path: W + 'shelter-b2bi-16867-implement-jira-multi-yo6p', branch: 'feature/B2BI-16867-x', main: false };
+    x = ctx({ previous: { ...previous, [ktxo.path]: 'ktxo', [yo6p.path]: 'yo6p' }, worktreeOfTask: async (_room, key) => taskWorktree([...wts, ktxo, yo6p], key) });
+    const r2 = await sendToRoom(x.c, 'bridge', { room: 'pagos', key: 'B2BI-16867', message: 'c' });
+    expect(x.resumed).toEqual([]);
+    expect(x.fresh[0]).toMatchObject({ roomId: 'pagos', cwd: undefined, worktree: undefined });
+    expect(x.fresh[0].prompt).toContain(ktxo.path);
+    expect(x.fresh[0].prompt).toContain(yo6p.path);
+    expect(r2.text).toContain(yo6p.path);
+  });
+
   it('encuentra el worktree de la tarea en los de un repo de verdad (por su rama), nunca la copia principal', async () => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'avisos-')));
     const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.example', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.example' };

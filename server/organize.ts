@@ -10,7 +10,7 @@ import { jiraKeys, prText } from '../shared/board.ts';
 import type { InfoWorktree, SessionSummary } from '../shared/protocol.ts';
 import { branchKey, prsOfName } from './prReviews.ts';
 import { t } from '../shared/language.ts';
-import { worktreeHasTask } from '../shared/tasks.ts';
+import { taskWorktreeOf } from '../shared/tasks.ts';
 
 export interface TaskGroup { id: string; key?: string; name: string; prs: PRBoard[] }
 
@@ -53,7 +53,7 @@ export function taskWorktree(g: TaskGroup, worktrees: InfoWorktree[]): InfoWorkt
   const branches = new Set(g.prs.map(p => p.branch));
   const others = worktrees.filter(w => !w.main);
   return others.find(w => branches.has(w.branch))
-    ?? (g.key ? others.find(w => worktreeHasTask(w, g.key!)) : undefined)
+    ?? (g.key ? taskWorktreeOf(others, g.key) : undefined)
     ?? others.find(w => prsOfName(path.basename(w.path)).some(n => g.prs.some(p => p.number === n)));
 }
 

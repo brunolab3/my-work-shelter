@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, assignedEpics, familyShade, colorDistance, sessionTask, placeLabel, sessionPlace } from './tasks';
+import { TASKS_PALETTE, NO_TASK_COLOR, hasTaskColor, assignedColors, assignColors, textKey, taskColor, pRTask, worktreeTask, taskCaption, worktreePRs, newWorktreeOf, ghCreateOf, githubRepoOf, ORIGINAL_REPO, taskKey, isJiraKey, slugKeyOf, worktreeHasTask, taskWorktreeOf, taskWorktreesOf, assignedEpics, familyShade, colorDistance, sessionTask, placeLabel, sessionPlace } from './tasks';
 
 describe('tareas y su color', () => {
   it('la tarea sale de la rama, del título o del nombre del worktree (que manda aunque se cambie de rama dentro)', () => {
@@ -40,6 +40,38 @@ describe('tareas y su color', () => {
     expect(worktreeHasTask(j, 'abc-12')).toBe(true);
     expect(worktreeHasTask(j, 'ABC-1')).toBe(false);
     expect(worktreeHasTask({ path: '/r/x', branch: 'feature/DEF-4-y' }, 'DEF-4')).toBe(true);
+  });
+  it('a folder with a key belongs only to it: a branch named after another task never captures that key', () => {
+    const W = '/repos/feverzoneclient/.claude/worktrees/';
+    const schedule = { path: W + 'shelter-b2bi-16925-task-schedule-0o34', branch: 'feature/B2BI-16867-7-order-pass-days' };
+    const e2e = { path: W + 'shelter-multi-day-pass-e2e--3eqe', branch: 'e2e/B2BI-16867-multi-day-pass-full' };
+    const pack = { path: W + 'shelter-pack-available-tickets--ul13', branch: 'feature/B2BI-16867-pack-available-tickets' };
+    const main = { path: '/repos/feverzoneclient', branch: 'main', main: true };
+    const all = [main, schedule, e2e, pack];
+    expect(worktreeTask(schedule)).toBe('B2BI-16925');
+    expect(worktreeHasTask(schedule, 'B2BI-16867')).toBe(false);
+    expect(worktreeHasTask(e2e, 'B2BI-16867')).toBe(false);
+    expect(worktreeHasTask(pack, 'B2BI-16867')).toBe(false);
+    expect(taskWorktreeOf(all, 'B2BI-16867')).toBeUndefined();   // its own worktree is made
+    expect(taskWorktreeOf(all, 'b2bi-16925')).toBe(schedule);
+    expect(taskWorktreeOf(all, 'multi-day-pass-e2e')).toBe(e2e);
+    // a keyless folder goes by its branch, only when it is the only one; the folder with the key wins over it
+    const loose = { path: W + 'scratch', branch: 'feature/B2BI-16867-x' }, loose2 = { path: W + 'tmp', branch: 'fix/B2BI-16867-y' };
+    expect(taskWorktreeOf([...all, loose], 'B2BI-16867')).toBe(loose);
+    expect(taskWorktreeOf([...all, loose, loose2], 'B2BI-16867')).toBeUndefined();
+    const own = { path: W + 'shelter-b2bi-16867-order-pass-days-a1b2', branch: 'feature/other' };
+    expect(taskWorktreeOf([loose, ...all, loose2, own], 'B2BI-16867')).toBe(own);
+    // a slug folder that starts with a Jira key carries that key too, ahead of a branch; never a slug's inner fix-2
+    const ktxo = { path: W + 'shelter-b2bi-16867-order-pass-days--ktxo', branch: 'feature/B2BI-16867-7-order-pass-days' };
+    expect(worktreeTask(ktxo)).toBe('b2bi-16867-order-pass-days');
+    expect(worktreeHasTask(ktxo, 'B2BI-16867')).toBe(true);
+    expect(worktreeHasTask(ktxo, 'B2BI-1686')).toBe(false);
+    expect(taskWorktreeOf([...all, loose, ktxo], 'B2BI-16867')).toBe(ktxo);
+    expect(taskWorktreeOf([...all, ktxo], 'b2bi-16867-order-pass-days')).toBe(ktxo);
+    expect(worktreeHasTask({ path: W + 'shelter-fix-2fa-login--a1b2' }, 'FIX-2')).toBe(false);
+    // several folders carry it: all of them, and no single one is picked
+    expect(taskWorktreesOf([...all, ktxo, own], 'B2BI-16867')).toEqual([ktxo, own]);
+    expect(taskWorktreeOf([...all, ktxo, own], 'B2BI-16867')).toBeUndefined();
   });
   it('sin asignar, un color de la paleta por la clave (sin importar mayúsculas)', () => {
     expect(taskColor('abc-1')).toBe(taskColor('ABC-1'));
