@@ -48,6 +48,21 @@ describe('cwdMove', () => {
     expect(cwdMove(wt, false, { cwd: wt, worktree: wt }, main)).toBeUndefined();
     expect(cwdMove(main, true, { cwd: wt, worktree: wt }, main)).toBeUndefined();
   });
+  it("a cd into another worktree (to read it) never takes one already in a worktree, or started in one, away from its own", () => {
+    const other = '/r/app/.claude/worktrees/other';
+    expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${other}/server`)).toBeUndefined();
+    expect(cwdMove(main, true, { cwd: wt, worktree: wt }, other)).toBeUndefined();
+    expect(cwdMove(wt, false, { cwd: wt }, other)).toBeUndefined();
+    expect(cwdMove(wt, false, { cwd: wt }, wt)).toEqual({ cwd: wt, worktree: wt });
+    let at: { cwd: string; worktree?: string } = { cwd: wt, worktree: wt };
+    for (const cwd of [other, `${wt}/server`, other]) { at = cwdMove(wt, false, at, cwd) ?? at; expect(at).toEqual({ cwd: wt, worktree: wt }); }
+    // from the main copy, entering a worktree still moves it; back home, it can enter another
+    at = { cwd: main };
+    for (const [cwd, expected] of [[wt, { cwd: wt, worktree: wt }], [other, { cwd: wt, worktree: wt }], [main, { cwd: main }], [other, { cwd: other, worktree: other }]] as const) {
+      at = cwdMove(main, false, at, cwd) ?? at;
+      expect(at).toEqual(expected);
+    }
+  });
   it('.claude and .claude/worktrees without a worktree name are not home', () => {
     expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude/worktrees`)).toBeUndefined();
     expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude`)).toBeUndefined();

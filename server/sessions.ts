@@ -232,13 +232,19 @@ export function worktreeRoot(dir?: string): string | undefined {
   return dir ? /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(dir)?.[1] : undefined;
 }
 
-/** Where a `cd` (CwdChanged) puts a conversation: into the worktree it entered, or back to `home`, the main copy it was
- *  started in, once the shell returns there (or below it, outside .claude and .claude/worktrees). One started in a worktree
- *  (`home` in one, or Claude Code's --worktree) lives there and never goes back. Paths compare resolved (symlinks, a
- *  trailing slash). Undefined: it stays where it is */
+/** Where a `cd` (CwdChanged) puts a conversation: from the main copy, into the worktree it entered, or back to `home`, the
+ *  main copy it was started in, once the shell returns there (or below it, outside .claude and .claude/worktrees). One
+ *  already in a worktree, or started in one (`home` in one), keeps it: a `cd` into another worktree (to read its diff) never
+ *  moves it, so its place and its cleanup request stay its own. One started in a worktree (`home` in one, or Claude Code's
+ *  --worktree) lives there and never goes back. Paths compare resolved (symlinks, a trailing slash). Undefined: it stays
+ *  where it is */
 export function cwdMove(home: string, ownWorktree: boolean, at: { cwd: string; worktree?: string }, newCwd: string): { cwd: string; worktree?: string } | undefined {
   const w = worktreeRoot(newCwd);
-  if (w) return !at.worktree || real(w) !== real(at.worktree) || real(w) !== real(at.cwd) ? { cwd: w, worktree: w } : undefined;
+  if (w) {
+    const own = at.worktree ?? worktreeRoot(home);
+    if (own && real(w) !== real(own)) return undefined;
+    return !at.worktree || real(w) !== real(at.cwd) ? { cwd: w, worktree: w } : undefined;
+  }
   if (ownWorktree || worktreeRoot(home) || !at.worktree) return undefined;
   const h = real(home), to = real(newCwd);
   if ([h + '/.claude', h + '/.claude/worktrees'].includes(to)) return undefined;
