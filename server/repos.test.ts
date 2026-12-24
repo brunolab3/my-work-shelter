@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, utimesSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -7,7 +8,7 @@ import path from 'node:path';
 const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'reubicada-')));
 const before = process.env.CLAUDE_CONFIG_DIR;
 process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude');
-const { cwdBeforeRelocation, projectFolder, suggestions, visitedOfReflog } = await import('./repos.ts');
+const { cwdBeforeRelocation, projectFolder, suggestions, visitedOfReflog, worktreeList, worktrees } = await import('./repos.ts');
 const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
 
 const ID = '0f8a2c1e-4b6d-4e2f-9a1b-3c5d7e9f1a2b';
@@ -78,6 +79,31 @@ describe('Main Gate suggestions', () => {
     const s = suggestions(fever, [dir('dice'), dir('dice', 'crm')]);
     expect(s.map(x => (x.group ? x.group + '/' : '') + x.name)).toEqual(['dice/bowie', 'api', 'dice/tool', 'notes']);
   });
+});
+
+describe('a failed git call keeps the known worktrees', () => {
+  const main = path.join(root, 'flicker'), wt = path.join(root, 'flicker-task');
+  const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' });
+  const head = path.join(main, '.git', 'HEAD');
+  beforeAll(() => {
+    mkdirSync(main, { recursive: true });
+    sh(main, 'init', '-q', '-b', 'main'); sh(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'first');
+    sh(main, 'worktree', 'add', '-q', '-b', 'task', wt);
+    writeFileSync(path.join(wt, 'new.txt'), 'x');
+  }, 60_000);
+  it('a broken repo (git fails) answers with the last list and its details, not an empty one', async () => {
+    expect((await worktrees(main)).map(w => [w.path, w.changes])).toEqual([[main, 0], [wt, 1]]);
+    const good = readFileSync(head, 'utf8');
+    writeFileSync(head, 'garbage\n');
+    try {
+      expect((await worktreeList(main)).map(w => w.path)).toEqual([main, wt]);
+      expect((await worktrees(main)).map(w => [w.path, w.branch, w.changes])).toEqual([[main, 'main', 0], [wt, 'task', 1]]);
+    } finally { writeFileSync(head, good); }
+  }, 60_000);
+  it('a worktree really removed leaves the list', async () => {
+    sh(main, 'worktree', 'remove', '--force', wt);
+    expect((await worktreeList(main)).map(w => w.path)).toEqual([main]);
+  }, 60_000);
 });
 
 describe('branches a worktree had (HEAD reflog)', () => {

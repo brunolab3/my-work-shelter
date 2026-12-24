@@ -9,9 +9,12 @@ import { originOf } from './githubClone.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { t } from '../shared/language.ts';
 
-function git(cwd: string, args: string[], timeout = 6000): Promise<string> {
-  return new Promise(res => execFile('git', ['-C', cwd, ...args], { timeout, maxBuffer: 4 * 1024 * 1024, env: gitEnvironment() }, (err, out) => res(err ? '' : String(out))));
+// git's output, or null when the call failed (an error, a lock, its timeout on a loaded machine): told apart from an
+// empty answer where a failure must not wipe what was known
+function gitOrNull(cwd: string, args: string[], timeout = 6000): Promise<string | null> {
+  return new Promise(res => execFile('git', ['-C', cwd, ...args], { timeout, maxBuffer: 4 * 1024 * 1024, env: gitEnvironment() }, (err, out) => res(err ? null : String(out))));
 }
+const git = async (cwd: string, args: string[], timeout = 6000) => (await gitOrNull(cwd, args, timeout)) ?? '';
 
 export const expand = (p: string) => path.resolve(p.replace(/^~(?=$|\/)/, os.homedir()));
 
@@ -55,9 +58,22 @@ let hiddenUnder: string[] = [];
 export const hideWorktreesUnder = (dirs: string[]) => { hiddenUnder = dirs.map(d => path.resolve(d) + path.sep); };
 const hidden = (p: string) => hiddenUnder.some(d => (path.resolve(p) + path.sep).startsWith(d));
 
+// The last list git gave for each repo, and the last details of each worktree: a failed or timed-out call (a loaded
+// machine) keeps them instead of an empty list, which turned off every hologram without a conversation until the next pass
+const knownLists = new Map<string, InfoWorktree[]>();
+const knownDetails = new Map<string, InfoWorktree>();
+
 // solo la lista (ruta, rama, principal), sin `git status`: al momento aunque el repo sea enorme (los visitantes)
 export async function worktreeList(filePath: string): Promise<InfoWorktree[]> {
-  const out = await git(filePath, ['worktree', 'list', '--porcelain']);
+  const args = ['worktree', 'list', '--porcelain'];
+  // once more with longer before falling back: the next pass would only come 20 s later
+  const out = await gitOrNull(filePath, args) ?? await gitOrNull(filePath, args, 20_000);
+  if (out === null) return (knownLists.get(filePath) ?? []).filter(w => w.main || !hidden(w.path)).map(w => ({ ...w }));
+  const list = parseWorktreeList(out);
+  knownLists.set(filePath, list.map(w => ({ ...w })));
+  return list.filter(w => w.main || !hidden(w.path));
+}
+function parseWorktreeList(out: string): InfoWorktree[] {
   const list: InfoWorktree[] = [];
   let current: Partial<InfoWorktree> | null = null;
   for (const l of out.split('\n')) {
@@ -66,7 +82,7 @@ export async function worktreeList(filePath: string): Promise<InfoWorktree[]> {
     else if (l === 'detached' && current) current.branch = t('server.noBranch');
   }
   if (current?.path) list.push(current as InfoWorktree);
-  return list.filter(w => w.main || !hidden(w.path));
+  return list;
 }
 
 /** The branches a worktree has had checked out (its HEAD's reflog), each with the last time it was there (unix seconds):
@@ -88,11 +104,17 @@ export async function worktrees(filePath: string): Promise<InfoWorktree[]> {
   const list = await worktreeList(filePath);
   const main = list[0]?.branch;
   await Promise.all(list.map(async w => {
-    w.changes = (await git(w.path, ['status', '--porcelain'])).split('\n').filter(Boolean).length;
-    const moved = /@\{(\d+)\}/.exec(await git(w.path, ['reflog', '-1', '--date=unix', '--format=%gd']))?.[1];
-    if (moved) w.moved = Number(moved) * 1000;
-    if (!w.main && main) w.advanced = parseInt((await git(filePath, ['rev-list', '--count', `${main}..${w.branch}`])).trim() || '0', 10) || 0;
+    // a failed call keeps what the last one read (same branch), not a clean worktree with nothing ahead
+    const before = knownDetails.get(w.path)?.branch === w.branch ? knownDetails.get(w.path) : undefined;
+    const status = await gitOrNull(w.path, ['status', '--porcelain']);
+    const reflog = await gitOrNull(w.path, ['reflog', '-1', '--date=unix', '--format=%gd']);
+    const ahead = !w.main && main ? await gitOrNull(filePath, ['rev-list', '--count', `${main}..${w.branch}`]) : '';
+    w.changes = status === null ? before?.changes ?? 0 : status.split('\n').filter(Boolean).length;
+    const moved = reflog === null ? before?.moved : Number(/@\{(\d+)\}/.exec(reflog)?.[1]) * 1000 || undefined;
+    if (moved) w.moved = moved;
+    if (!w.main && main) w.advanced = ahead === null ? before?.advanced ?? 0 : parseInt(ahead.trim() || '0', 10) || 0;
     w.external = !w.main && !w.path.includes(path.join(filePath, '.claude', 'worktrees')) && !w.path.startsWith(filePath);
+    knownDetails.set(w.path, { ...w });
   }));
   return list;
 }
