@@ -3,15 +3,18 @@
 // it, no merge or rebase halfway); what is left goes back to the caller as the tool's error. Otherwise it waits until
 // every conversation in the worktree is idle and read (and, to merge, none busy in the main copy), closes them, checks
 // again and then, one cleanup at a time per repo: merges the head into `local` when the repo has one (in the main copy,
-// where `local` is checked out; only if it is clean and on `local`), moves untracked files to the Trash, `git worktree
-// remove` and `git branch -d`. Never --force, -D, checkout, stash or reset: a failed check, a conflict (aborted with
-// `git merge --abort`) or a failed removal falls back to the room's cleanup thread with the reason. Pending cleanups
-// survive a restart in DATOS/worktree-cleanup.json. Plan: plans/2026-12-04-cleanup-without-session.md
+// where `local` is checked out; only if it is clean and on `local`), moves untracked files to the Trash, removes the
+// worktree (out of place in one step, never half-deleted: worktreeRemove.ts) and `git branch -d`. Never --force, -D,
+// checkout, stash or reset, except for a checkout left half-deleted by an earlier removal cut short (`halfDeleted`: tracked
+// files missing and nothing else, its branch merged or without commits), which goes with a notice: a failed check, a
+// conflict (aborted with `git merge --abort`) or a failed removal falls back to the room's cleanup thread with the reason
+// (and to the log). Pending cleanups survive a restart in DATOS/worktree-cleanup.json. Plan: plans/2026-12-04-cleanup-without-session.md
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { SessionSummary } from '../shared/protocol.ts';
 import { t } from '../shared/language.ts';
 import { leftovers, untracked, quiet, type Leftover } from './taskCleanup.ts';
+import { halfDeleted, removeWorktree } from './worktreeRemove.ts';
 
 export interface PendingCleanup { roomId: string; room: string; main: string; path: string; branch: string; head: string; local: boolean; note?: string }
 type Git = (cwd: string, args: string[]) => Promise<string>;
@@ -42,13 +45,15 @@ export async function operationInProgress(git: Git, cwd: string): Promise<boolea
   return false;
 }
 
-/** What would keep the worktree from going (empty: it can go), in words */
-async function leftIn(git: Git, wt: string, branch: string, scheduled: number): Promise<string[]> {
-  const what: Leftover[] = await leftovers(git, { path: wt, branch, main: false, changes: 0, advanced: 0 }, [], []);
+/** What would keep the worktree from going (empty: it can go), in words; `missing`: it was half-deleted and can go */
+async function leftIn(git: Git, wt: string, branch: string, scheduled: number): Promise<{ left: string[]; missing: number }> {
+  let what: Leftover[] = await leftovers(git, { path: wt, branch, main: false, changes: 0, advanced: 0 }, [], []);
+  const missing = what.some(x => x.type === 'changes') ? await halfDeleted(git, wt) : 0;
+  if (missing) what = what.filter(x => x.type !== 'changes');
   if (scheduled) what.push({ type: 'scheduled', n: scheduled });
   const out = what.map(x => 'n' in x ? t(x.type === 'changes' ? 'server.cleanupLeftChanges' : x.type === 'stash' ? 'server.cleanupLeftStash' : x.type === 'scheduled' ? 'server.cleanupLeftScheduled' : 'server.cleanupLeftCommits', { n: x.n }) : '').filter(Boolean);
   if (await operationInProgress(git, wt)) out.push(t('server.cleanupLeftOperation'));
-  return out;
+  return { left: out, missing };
 }
 
 /** What a merge of these files into the game's own repo needs: «Restart the game» (server, electron; shared too, the
@@ -77,7 +82,7 @@ export class WorktreeCleanup {
   async request(p: Omit<PendingCleanup, 'head'>): Promise<{ ok: boolean; text: string }> {
     const key = path.resolve(p.path);
     if (this.pending.has(key)) return { ok: true, text: t('tool.cleanup.alreadyPending') };
-    const left = await leftIn(this.ctx.git, p.path, p.branch, this.ctx.scheduledIn(p.roomId, p.path));
+    const { left } = await leftIn(this.ctx.git, p.path, p.branch, this.ctx.scheduledIn(p.roomId, p.path));
     if (left.length) return { ok: false, text: t('tool.cleanup.left', { what: left.join(', ') }) };
     const head = (await this.ctx.git(p.path, ['rev-parse', 'HEAD'])).trim();
     this.pending.set(key, { ...p, head });
@@ -109,6 +114,7 @@ export class WorktreeCleanup {
   private done(p: PendingCleanup) { this.pending.delete(path.resolve(p.path)); this.save(); this.ctx.changed(); }
   private async fallback(p: PendingCleanup, reason: string, merged = false) {
     this.done(p);
+    console.error(`Worktree cleanup of ${p.path}:`, reason);
     this.ctx.notice(t('server.wtCleanup.fellBack', { room: p.room, name: path.basename(p.path), reason }));
     await this.ctx.fallback(p, reason, merged);
   }
@@ -118,7 +124,7 @@ export class WorktreeCleanup {
     if (!existsSync(p.path)) { this.done(p); return; }
     for (const s of this.ctx.sessions()) if (s.state !== 'closed' && inside(p.path, dirOf(s))) await this.ctx.close(s.id);
     // again: some time may have passed since the call
-    const left = await leftIn(git, p.path, p.branch, this.ctx.scheduledIn(p.roomId, p.path)).catch(e => [firstLine(e)]);
+    const { left, missing } = await leftIn(git, p.path, p.branch, this.ctx.scheduledIn(p.roomId, p.path)).catch(e => ({ left: [firstLine(e)], missing: 0 }));
     if (left.length) return this.fallback(p, t('server.wtCleanup.left', { what: left.join(', ') }));
     const head = (await git(p.path, ['rev-parse', 'HEAD'])).trim(), short = head.slice(0, 7);
     let before = '', after = '';
@@ -145,12 +151,12 @@ export class WorktreeCleanup {
     const loose = await untracked(git, p.path);
     try {
       if (loose.length) await this.ctx.trash(loose);
-      await git(p.main, ['worktree', 'remove', p.path]);
+      await removeWorktree(git, p.main, p.path, { force: missing > 0 });
     } catch (e) { return this.fallback(p, t(p.local ? 'server.wtCleanup.removeFailedMerged' : 'server.wtCleanup.removeFailed', { error: firstLine(e) }), p.local); }
-    await git(p.main, ['worktree', 'prune']).catch(() => '');
     const kept = await git(p.main, ['branch', '-d', p.branch]).then(() => false, () => true);
     const text = [t(p.local ? 'server.wtCleanup.doneLocal' : 'server.wtCleanup.done', { room: p.room, name: path.basename(p.path), branch: p.branch })];
     if (kept) text.push(t('server.wtCleanup.branchKept', { branch: p.branch }));
+    if (missing) text.push(t('server.cleanupHalfDeleted', { n: missing }));
     if (loose.length) text.push(t('server.cleanupTrashed', { n: loose.length }));
     if (p.local && this.ctx.gameRoot && path.resolve(p.main) === path.resolve(this.ctx.gameRoot) && before !== after) {
       const a = appliesFrom((await git(p.main, ['diff', '--name-only', before, after]).catch(() => '')).split('\n').filter(Boolean));

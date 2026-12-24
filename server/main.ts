@@ -955,10 +955,12 @@ const tasksCleanup = new TasksCleanup(DATA, {
     const key = taskKey(worktreeTask(w)), folder = store.state.rooms.find(s => s.id === roomId)?.plansFolder;
     if (key) await archiveTaskPages(w.path, folder ? path.join(folder, 'archivo', key) : path.join(TASK_ARCHIVE, key), folder ? path.join(folder, key) : undefined);
   },
-  removed: (roomId, task, w, loose) => {
+  removed: (roomId, task, w, loose, missing) => {
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId;
-    const text = t('server.cleanupRemoved', { task: task.task, room: room, name: path.basename(w.path), branch: w.branch || '—' });
-    broadcast({ t: 'notice', level: 'info', group: 'cleanup', text: loose ? `${text} ${t('server.cleanupTrashed', { n: loose })}` : text });
+    const text = [t('server.cleanupRemoved', { task: task.task, room: room, name: path.basename(w.path), branch: w.branch || '—' })];
+    if (missing) text.push(t('server.cleanupHalfDeleted', { n: missing }));
+    if (loose) text.push(t('server.cleanupTrashed', { n: loose }));
+    broadcast({ t: 'notice', level: 'info', group: 'cleanup', text: text.join(' ') });
   },
   ask: (roomId, task, w, what, remove) => {
     const room = store.state.rooms.find(s => s.id === roomId)?.name ?? roomId;

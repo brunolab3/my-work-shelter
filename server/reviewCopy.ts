@@ -7,6 +7,7 @@
 import { existsSync, lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { moveAway, removeWorktree } from './worktreeRemove.ts';
 
 type Git = (cwd: string, args: string[]) => Promise<string>;
 
@@ -26,13 +27,14 @@ export async function makeCopy(git: Git, room: string, folder: string) {
   if (origin) await git(folder, ['remote', 'add', 'origin', origin]);
 }
 
-/** Removes a copy inside `root`: a copy's folder goes; one from before also leaves its room's worktree list (only its
- *  own entry). Loose files are the caller's (to the Trash first) */
+/** Removes a copy inside `root`: a copy's folder leaves its place in one step and is deleted in the background
+ *  (worktreeRemove.ts); one from before also leaves its room's worktree list (only its own entry). Loose files are the
+ *  caller's (to the Trash first) */
 export async function removeCopy(git: Git, root: string, dir: string) {
   if (!existsSync(dir) || !inside(root, dir)) return;
   if (legacyCopy(dir)) {
     const common = (await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '')).trim();
-    if (common) await git(path.dirname(common), ['worktree', 'remove', '--force', dir]).catch(() => '');
+    if (common) await removeWorktree(git, path.dirname(common), dir, { force: true }).catch(() => '');
   }
-  await fs.rm(dir, { recursive: true, force: true });
+  if (existsSync(dir)) moveAway(dir, path.join(root, '.shelter-removing'));
 }

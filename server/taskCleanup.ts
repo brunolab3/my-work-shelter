@@ -3,7 +3,7 @@
 // antes comprueba con git que no queda otro trabajo (cambios sin commit en archivos de git; stash de su rama; commits que
 // no estén en el remoto ni en la rama del PR en GitHub) y que no hay una conversación abierta en él. Los archivos sueltos
 // que git no sigue (notas de un plan, borradores) no cuentan: van a la papelera de macOS (se recuperan desde el Finder).
-// Quita el worktree (`git worktree remove`, sin forzar) y su rama local; la del remoto se queda (un PR cerrado se puede
+// Quita el worktree (out of place in one step, never half-deleted: worktreeRemove.ts; sin forzar) y su rama local; la del remoto se queda (un PR cerrado se puede
 // reabrir). Scheduled messages still pending for it (to its conversations, or to its room with its key: `placeOf`) count as
 // work left, so they aren't lost with it. Con una conversación abierta, espera a que se cierre. Si queda trabajo, pregunta una vez al Supervisor si lo
 // quita igualmente (y entonces sí, forzando; si para entonces hay una conversación abierta en él, queda aprobado y se
@@ -13,6 +13,8 @@
 // the final one failed, its worktree and conversations stay, so the rechecks reach the conversation that knows the work.
 // Without an approved plan, its conversation is asked once to propose one and the Overseer told once (they can clean it up
 // without verifying). Tasks whose PRs were all closed without merging don't wait: nothing reached production.
+// One left half-deleted by an earlier removal cut short (tracked files missing and nothing else, its branch merged or
+// without commits: `halfDeleted`) goes like a clean one, with a notice.
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { PRBoard } from '../shared/board.ts';
@@ -23,6 +25,7 @@ import { t } from '../shared/language.ts';
 import { placeOf, type ScheduledMessage } from '../shared/scheduled.ts';
 import { pRTask, taskKey, worktreeTask } from '../shared/tasks.ts';
 import { finalCheckpoint, isApproved, prRef, type VerificationPlan } from '../shared/verification.ts';
+import { halfDeleted, removeWorktree } from './worktreeRemove.ts';
 
 export interface RoomCleanup { id: string; name: string; path: string; repo?: string; worktrees: InfoWorktree[] }
 export interface FinishedTask { task: string; prs: PRBoard[]; worktrees: InfoWorktree[] }
@@ -141,7 +144,7 @@ export interface CtxCleanup {
   git(cwd: string, args: string[]): Promise<string>;              // lanza si el comando falla
   trash(paths: string[]): Promise<void>;                       // a la papelera de macOS
   archive?(roomId: string, w: InfoWorktree): Promise<unknown>;   // its task's plans and reports, kept (server/taskPages.ts)
-  removed(roomId: string, task: FinishedTask, w: InfoWorktree, loose: number): void;   // aviso al Supervisor
+  removed(roomId: string, task: FinishedTask, w: InfoWorktree, loose: number, missing: number): void;   // aviso al Supervisor (`missing`: it was half-deleted)
   /** pregunta al Supervisor (una vez) si lo quita igualmente; `quitar` lo hace, si dice que sí ('esperando': hay una
    *  conversación abierta en él, se quitará al cerrarla) */
   ask(roomId: string, task: FinishedTask, w: InfoWorktree, what: Leftover[], remove: () => Promise<'removed' | 'waiting' | undefined>): void;
@@ -185,13 +188,15 @@ export class TasksCleanup {
           }
           continue;
         }
-        const what = await leftovers(this.ctx.git, w, task.prs, this.ctx.sessions());
+        let what = await leftovers(this.ctx.git, w, task.prs, this.ctx.sessions());
+        const missing = what.some(x => x.type === 'changes') ? await halfDeleted(this.ctx.git, w.path, task.prs) : 0;
+        if (missing) what = what.filter(x => x.type !== 'changes');
         const pending = scheduledIn(this.ctx.scheduled(), room, w).length;
         if (pending) what.push({ type: 'scheduled', n: pending });
         if (what.some(x => x.type === 'conversation')) continue;   // se espera a que se cierre
         const force = this.approved.includes(approved);
         if (!what.length || force) {
-          await this.remove(room, task, w, force);
+          await this.remove(room, task, w, force || !!missing, missing);
           if (force) { this.approved = this.approved.filter(x => x !== approved); notices = true; }
           removed = true;
           continue;
@@ -224,13 +229,14 @@ export class TasksCleanup {
     if (removed) this.ctx.changed();
   }
 
-  /** Quita el worktree (forzando solo si el Supervisor lo ha dicho) y su rama local; lo que git no sigue, antes a la papelera */
-  private async remove(room: RoomCleanup, task: FinishedTask, w: InfoWorktree, force: boolean) {
+  /** Quita el worktree (forzando solo si el Supervisor lo ha dicho o estaba medio borrado) y su rama local; lo que git no
+   *  sigue, antes a la papelera */
+  private async remove(room: RoomCleanup, task: FinishedTask, w: InfoWorktree, force: boolean, missing = 0) {
     await this.ctx.archive?.(room.id, w).catch(() => {});
     const loose = await untracked(this.ctx.git, w.path);
     if (loose.length) await this.ctx.trash(loose);
-    await this.ctx.git(room.path, ['worktree', 'remove', ...(force ? ['--force'] : []), w.path]);
+    await removeWorktree(this.ctx.git, room.path, w.path, { force });
     if (w.branch) await this.ctx.git(room.path, ['branch', '-D', w.branch]).catch(() => '');
-    this.ctx.removed(room.id, task, w, loose.length);
+    this.ctx.removed(room.id, task, w, loose.length, missing);
   }
 }

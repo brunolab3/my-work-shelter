@@ -6,6 +6,7 @@ import type { InfoRepo } from '../shared/protocol.ts';
 import type { Store } from './state.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { t } from '../shared/language.ts';
+import { RemoveError, removeWorktree } from './worktreeRemove.ts';
 
 function git(cwd: string, args: string[], timeout = 15000): Promise<string> {
   return new Promise((res, rej) => execFile('git', ['-C', cwd, ...args], { timeout, maxBuffer: 8 * 1024 * 1024, env: gitEnvironment() }, (err, out, errOut) => err ? rej(new Error(String(errOut || err.message).trim())) : res(String(out))));
@@ -36,16 +37,15 @@ export async function actionWorktree(name: string, d: Record<string, any>, ctx: 
     case 'discard': {
       if (busy(wt.path, ctx)) throw new Error(t('server.someoneIsWorkingInThere'));
       if (ctx.terminals?.openSessions().some(t => t.cwd === wt.path || t.cwd.startsWith(wt.path + '/'))) throw new Error(t('server.thereIsATerminalOpen'));
-      // Claude Code deja bloqueados los worktrees que crea: se desbloquea y se fuerza dos veces (git lo exige con candado)
+      // Claude Code leaves the worktrees it creates locked: unlocked first; out of place in one step (worktreeRemove.ts)
       await git(room.path, ['worktree', 'unlock', wt.path]).catch(() => '');
-      try { await git(room.path, ['worktree', 'remove', ...(d.force ? ['--force', '--force'] : []), wt.path], 30000); }
+      try { await removeWorktree((c, a) => git(c, a, 60000), room.path, wt.path, { force: !!d.force }); }
       catch (e) {
-        const m = (e as Error).message;
-        if (/contains modified or untracked|is dirty/i.test(m)) throw new Error(t('server.theCopyHasUnsavedChanges'));
-        if (/locked/i.test(m)) throw new Error(t('server.theCopyIsLockedBy'));
-        throw new Error(t('server.couldNotDiscardCopy', { error: m.split('\n')[0] }));
+        const code = e instanceof RemoveError ? e.code : 'failed';
+        if (code === 'dirty') throw new Error(t('server.theCopyHasUnsavedChanges'));
+        if (code === 'locked') throw new Error(t('server.theCopyIsLockedBy'));
+        throw new Error(t('server.couldNotDiscardCopy', { error: (e as Error).message.split('\n')[0] }));
       }
-      await git(room.path, ['worktree', 'prune']).catch(() => '');
       if (wt.branch) await git(room.path, ['branch', d.force ? '-D' : '-d', wt.branch]).catch(() => '');
       return true;
     }

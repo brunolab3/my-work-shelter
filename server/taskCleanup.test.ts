@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -189,7 +189,7 @@ describe('TasksCleanup (git de verdad)', () => {
     git,
     // la papelera de verdad, no: se mueven a una carpeta temporal
     trash: async paths => { const d = mkdtempSync(path.join(os.tmpdir(), 'papelera-')); for (const x of paths) renameSync(x, path.join(d, path.basename(x))); ev.push(`papelera ${paths.map(x => path.relative(r.wt, x)).join(',')}`); },
-    removed: (_s, x, w, loose) => ev.push(`quitado ${x.task} ${path.basename(w.path)}${loose ? ` +${loose}` : ''}`),
+    removed: (_s, x, w, loose, missing) => ev.push(`quitado ${x.task} ${path.basename(w.path)}${loose ? ` +${loose}` : ''}${missing ? ` -${missing}` : ''}`),
     ask: (_s, x, _w, what: Leftover[], remove) => { ev.push(`pregunta ${x.task} ${what.map(q => q.type).join(',')}`); removeIt = async () => { ev.push(`respuesta ${await remove()}`); }; },
     changed: () => ev.push('changed'),
   });
@@ -233,6 +233,21 @@ describe('TasksCleanup (git de verdad)', () => {
     await new TasksCleanup(mkdtempSync(path.join(os.tmpdir(), 'limpieza-')), ctx(r, [pr(42, 'ref-212-barra', 'merged')], ev)).poll();
     expect(ev).toEqual(['papelera plans', 'quitado REF-212 shelter-ref-212 +1', 'changed']);
     expect(existsSync(r.wt)).toBe(false);
+  });
+  it('half-deleted by a removal cut short (tracked files missing, nothing else) and merged: removes it without asking, with a notice', async () => {
+    const r = repo(), ev: string[] = [];
+    rmSync(path.join(r.wt, 'b.txt'));
+    await new TasksCleanup(mkdtempSync(path.join(os.tmpdir(), 'limpieza-')), ctx(r, [pr(42, 'ref-212-barra', 'merged')], ev)).poll();
+    expect(ev).toEqual(['quitado REF-212 shelter-ref-212 -1', 'changed']);
+    expect(existsSync(r.wt)).toBe(false);
+    expect(sh(r.room, 'worktree', 'list', '--porcelain')).not.toContain(r.wt);
+  });
+  it('half-deleted but with a change of its own too: asks, as with any change', async () => {
+    const r = repo(), ev: string[] = [];
+    rmSync(path.join(r.wt, 'b.txt')); writeFileSync(path.join(r.wt, 'a.txt'), 'cambiado\n');
+    await new TasksCleanup(mkdtempSync(path.join(os.tmpdir(), 'limpieza-')), ctx(r, [pr(42, 'ref-212-barra', 'merged')], ev)).poll();
+    expect(ev).toEqual(['pregunta REF-212 changes']);
+    expect(existsSync(r.wt)).toBe(true);
   });
   it('si dice que sí con una conversación abierta en él, lo quita en cuanto se cierra (también tras reiniciar)', async () => {
     const r = repo(), ev: string[] = [], dir = mkdtempSync(path.join(os.tmpdir(), 'limpieza-'));

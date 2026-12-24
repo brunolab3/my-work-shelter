@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { SessionSummary } from '../shared/protocol.ts';
@@ -114,6 +114,19 @@ describe('WorktreeCleanup (real git)', () => {
     expect(x.trashed).toEqual([path.join(p.path, 'notes.md')]);
     expect(existsSync(p.path)).toBe(false);
     expect(x.notices[0]).toContain(t('server.cleanupTrashed', { n: 1 }));
+  });
+
+  it('half-deleted by a removal cut short, its head on origin\'s main: accepted and removed, with a notice; not with a change of its own', async () => {
+    const r = repo(false), p = r.worktree('half'), x = cleanup(r.base);
+    rmSync(path.join(p.path, 'half.txt'));
+    expect((await x.c.request(p)).ok).toBe(true);
+    await x.run();
+    expect(existsSync(p.path)).toBe(false);
+    expect(sh(r.main, 'worktree', 'list', '--porcelain')).not.toContain(p.path);
+    expect(x.notices[0]).toContain(t('server.cleanupHalfDeleted', { n: 1 }));
+    const q = r.worktree('changed');
+    rmSync(path.join(q.path, 'changed.txt')); writeFileSync(path.join(q.path, 'a.txt'), 'changed\n');
+    expect((await x.c.request(q)).ok).toBe(false);
   });
 
   it('main copy not on local, or dirty: falls back with the reason and touches nothing', async () => {
