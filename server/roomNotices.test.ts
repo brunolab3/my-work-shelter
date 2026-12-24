@@ -272,6 +272,91 @@ describe('mensajes entre salas', () => {
     expect(await sendToRoom(x.c, 'express', { room: 'express', message: 'again', key: 'ABC-7' }, 'holo-abc7')).toMatchObject({ ok: false, permanent: true });
   });
 
+  it('a compare reviewer is never the way back: a reply to its room goes by key, or to that room\'s main copy', async () => {
+    // tareas plays the Review room: three resumed reviewers send their reviews to the app-web task conversation
+    const timer = { t: 1_000_000 };
+    const x = ctx({ timer, openSessions: { 'express/MUSIC-1070': 'spots-1070' } });
+    x.c.replyable = id => !id.startsWith('reviewer-');
+    for (const r of ['reviewer-3', 'reviewer-4', 'reviewer-5']) await sendToRoom(x.c, 'tareas', { room: 'app-web', message: `review ${r}`, key: 'MUSIC-1070', purpose: 'result' }, r);
+    // the receiver is told its reply reaches the room, not the reviewer
+    expect(x.notified.at(-1)?.text).toContain('revisor de solo lectura');
+    const r = await sendToRoom(x.c, 'express', { room: 'Logística', message: 'thanks, no changes', key: 'MUSIC-1070' }, 'spots-1070');
+    expect(r.ok).toBe(true);
+    expect(x.notified.map(n => n.sessionId)).not.toContain(expect.stringMatching(/^reviewer-/));
+    expect(x.fresh.at(-1)).toMatchObject({ roomId: 'tareas' });
+    // a reply to a real conversation of that room still comes back to it, and a later reviewer doesn't take its place
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'tareas', { room: 'app-web', message: 'review in its copy', key: 'MUSIC-1070' }, 'review-pr');
+    await sendToRoom(x.c, 'express', { room: 'Logística', message: 'answer', key: 'MUSIC-1070' }, 'spots-1070');
+    expect(x.notified.at(-1)?.sessionId).toBe('review-pr');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'tareas', { room: 'app-web', message: 'review 6', key: 'MUSIC-1070' }, 'reviewer-6');
+    const n = x.fresh.length;
+    await sendToRoom(x.c, 'express', { room: 'Logística', message: 'answer 6', key: 'MUSIC-1070' }, 'spots-1070');
+    expect(x.notified.at(-1)?.sessionId).not.toBe('reviewer-6');
+    expect(x.fresh).toHaveLength(n + 1);
+  });
+
+  it('the way back to a conversation closed since resumes it, never a new conversation in its main copy', async () => {
+    const closed = new Set<string>(), reopened: { id: string; text: string }[] = [];
+    const x = ctx({ closed, openSessions: { 'pagos/B2BI-16924': 'pagos-16924' } });
+    x.c.reopen = (id, text) => { if (id === 'unknown') return false; reopened.push({ id, text }); return true; };
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'job', key: 'B2BI-16924', purpose: 'job' }, 'web-main');
+    closed.add('web-main');
+    const r = await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'result', purpose: 'result' }, 'pagos-16924');
+    expect(reopened).toEqual([expect.objectContaining({ id: 'web-main' })]);
+    expect(reopened[0].text).toContain('result');
+    expect(r.text).toContain('retomada con su historia');
+    expect(x.fresh).toEqual([]);
+    // one the game never saw an id for: as before, by the other rules
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'job 2', key: 'B2BI-16924', purpose: 'job' }, 'unknown');
+    closed.add('unknown');
+    await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'result 2', purpose: 'result' }, 'pagos-16924');
+    expect(x.fresh).toHaveLength(1);
+  });
+
+  it('a conversation closed and resumed (a new id in the game, the same Claude Code id) keeps its routes', async () => {
+    const claude: Record<string, string> = { 'k8s-new': 'c-k8s', 'spots-new': 'c-spots' };
+    const x = ctx();
+    x.c.claudeIdOf = id => claude[id];
+    x.c.reopen = () => false;
+    // app-web's task asks pagos: a new conversation there («nueva»), which later closes and is resumed as k8s-new
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'question', purpose: 'question' }, 'spots-new');
+    claude.nueva = 'c-k8s';
+    const r = await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'answer', purpose: 'answer' }, 'k8s-new');
+    expect(x.notified.at(-1)?.sessionId).toBe('spots-new');
+    expect(r.text).toContain('te escribió');
+    expect(x.fresh).toHaveLength(1);
+  });
+
+  it('a relayed job keeps who it is for: its result without key goes back to the conversation that started the chain', async () => {
+    const timer = { t: 1_000_000 };
+    const x = ctx({ timer, openSessions: { 'pagos/multiday-e2e': 'pagos-e2e', 'pagos/B2BI-16863': 'pagos-16863' } });
+    // app-web's task asks pagos' task; that one relays a job to its own room's other task
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'question', key: 'multiday-e2e', purpose: 'question' }, 'web-e2e');
+    await sendToRoom(x.c, 'pagos', { room: 'pagos', message: 'job', key: 'B2BI-16863', purpose: 'job' }, 'pagos-e2e');
+    // the relayed job's results to app-web without key: both to the conversation that started it, never its main copy
+    const r1 = await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'result 1', purpose: 'result' }, 'pagos-16863');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'result 2', purpose: 'result' }, 'pagos-16863');
+    expect(x.notified.slice(-2).map(n => n.sessionId)).toEqual(['web-e2e', 'web-e2e']);
+    expect(r1.text).toContain('para la que es el trabajo');
+    expect(x.fresh).toEqual([]);
+    // to the room that relayed it, the conversation that wrote to it as before
+    await sendToRoom(x.c, 'pagos', { room: 'pagos', message: 'done', purpose: 'result' }, 'pagos-16863');
+    expect(x.notified.at(-1)?.sessionId).toBe('pagos-e2e');
+    // a result reaching a conversation doesn't change who it works for; a new job from elsewhere does
+    await sendToRoom(x.c, 'express', { room: 'pagos', message: 'thanks', key: 'B2BI-16863', purpose: 'answer' }, 'web-other');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'pagos', { room: 'app-web', message: 'result 3', purpose: 'result' }, 'pagos-16863');
+    expect(x.notified.at(-1)?.sessionId).toBe('web-other');
+    forgetThreads();
+    await sendToRoom(x.c, 'tareas', { room: 'pagos', message: 'job', key: 'B2BI-16863', purpose: 'job' }, 'tareas-main');
+    timer.t += 61_000;
+    await sendToRoom(x.c, 'pagos', { room: 'Logística', message: 'result', purpose: 'result' }, 'pagos-16863');
+    expect(x.notified.at(-1)?.sessionId).toBe('tareas-main');
+  });
+
   it('without key, from a task worktree to its own room: the task\'s open conversation when it is another one', async () => {
     const x = ctx({ openSessions: { 'express/ABC-7': 'holo-abc7' } });
     x.c.worktreeOfSession = async (_room, sess) => ['holo-abc7', 'holo-otra'].includes(sess) ? { path: '/repos/app-web/.claude/worktrees/shelter-abc-7-bundle-9z9z', branch: 'worktree-shelter-abc-7-bundle-9z9z', local: false, main: '/repos/app-web' } : undefined;

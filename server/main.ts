@@ -44,7 +44,7 @@ import { blockersBetween, pRKey } from '../shared/deploy.ts';
 import { TasksCleanup, orphanedConversations, scheduledIn } from './taskCleanup.ts';
 import { WorktreeCleanup } from './worktreeCleanup.ts';
 import { ReviewRoom, REVIEW_ROOM, reviewLook } from './reviewRoom.ts';
-import { CompareReviewer, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
+import { CompareReviewer, inReviewerFolder, REVIEWER_MODEL, REVIEWER_EFFORT } from './compareReview.ts';
 import { PRAiReviews, PR_REVIEWER_MODEL, PR_REVIEWER_EFFORT } from './prAiReview.ts';
 import { pageConversation } from './pageConversation.ts';
 import { WorkLog, type WorkLogSources } from './workLog.ts';
@@ -246,6 +246,16 @@ const ctxRooms: CtxRooms = {
     try { sessions.deliver(id, text, origin); return true; } catch { return false; }
   },
   busy: id => busyState(sessions.list().find(s => s.id === id)?.state),
+  reopen: (id, text, origin, fromSession) => {
+    const c = seenConversations.get(id);
+    if (!c || sessions.list().some(s => s.id === id && s.state !== 'closed')) return false;
+    const sender = fromSession ? sessions.list().find(x => x.id === fromSession) : undefined;
+    scheduled.hold(c, text, origin, origin.kind === 'room' ? { roomId: origin.roomId, sessionId: sender?.id, claudeId: sender?.claudeId } : { roomId: c.roomId });
+    scheduled.sweep().catch(() => {});
+    return true;
+  },
+  claudeIdOf: id => sessions.get(id)?.r.claudeId ?? seenConversations.get(id)?.claudeId,
+  replyable: id => { const s = sessions.get(id); return !s || (!s.options.reviewer && !inReviewerFolder(reviewsRoot(), s.r.worktree ?? s.r.cwd)); },
   resume: (roomId, cwd, prompt) => resumeInFolder(roomId, cwd, prompt, 'auto'),
   start: async (roomId, prompt, where) => {
     const m: Extract<ClientMessage, { t: 'start' }> = { t: 'start', roomId, prompt, options: { cwd: where?.cwd, worktree: where?.worktree, permissions: 'auto' } };
@@ -375,6 +385,14 @@ let timerRepos: NodeJS.Timeout | null = null;
 function refreshReposSoon() { if (timerRepos) return; timerRepos = setTimeout(() => { timerRepos = null; refreshRepos().catch(() => {}); }, 400); }
 sessions.on('session', () => aimOpen());
 // a turn ended: what waited for it in the scheduled list goes out (scheduled.ts: hold)
+// each conversation's Claude Code id and folder, by its id: a room message's way back to one closed since resumes it
+// (ctxRooms.reopen); in memory, as the routes that use it (roomNotices.ts)
+const seenConversations = new Map<string, { roomId: string; claudeId: string; cwd: string; title?: string }>();
+sessions.on('session', (s: SessionSummary) => {
+  if (!s.claudeId) return;
+  seenConversations.delete(s.id); seenConversations.set(s.id, { roomId: s.roomId, claudeId: s.claudeId, cwd: path.resolve(s.worktree ?? s.cwd), title: s.title });
+  if (seenConversations.size > 1000) seenConversations.delete(seenConversations.keys().next().value!);
+});
 sessions.on('session', (s: SessionSummary) => { scheduled.learnClaudeId(s.id, s.claudeId); if (!busyState(s.state)) scheduled.turnEnded({ sessionId: s.id, claudeId: s.claudeId }); });
 // lo que pide aprobación, también al móvil (y su mensaje se recoge en cuanto se responde, aquí o allí)
 sessions.on('session', s => { slackRemote.request(s).catch(() => {}); });

@@ -54,6 +54,10 @@ export interface CtxCompareReview {
 }
 
 const inside = (dir: string, p: string) => (path.resolve(p) + path.sep).startsWith(path.resolve(dir) + path.sep);
+const reviewerFolder = (root: string, roomId: string) => path.join(root, 'reviewer-' + roomId.replace(/[^\w.-]+/g, '-'));
+/** A folder inside a compare reviewer's copy (`reviewer-<room>` in the Review room's folder), even once it has retired:
+ *  a conversation there is a reviewer's, also when the Overseer resumes it */
+export const inReviewerFolder = (root: string, dir: string) => { const r = path.relative(path.resolve(root), path.resolve(dir)).split(path.sep)[0]; return !!r && r.startsWith('reviewer-') && inside(root, dir); };
 const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0].slice(0, 300);
 
 export class CompareReviewer {
@@ -134,7 +138,7 @@ export class CompareReviewer {
     if (!s || !part || room?.id !== roomId || s.review?.state !== 'queued') return false;
     const { worktree, branch, base, head } = part;   // the page's head now: it may have been made again while queued
     const repo = path.basename((await this.ctx.git(worktree, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => worktree)).trim().replace(/\/\.git$/, ''));
-    const folder = this.reviewers[roomId]?.folder ?? path.join(this.ctx.root(), 'reviewer-' + roomId.replace(/[^\w.-]+/g, '-'));
+    const folder = this.reviewers[roomId]?.folder ?? reviewerFolder(this.ctx.root(), roomId);
     if (!inside(this.ctx.root(), folder)) throw new Error(t('reviewer.notReviewable'));
     // a reviewer from before (a worktree of the room) is made again as a copy: it only ever holds the head under review
     if (legacyCopy(folder) || (existsSync(folder) && !existsSync(path.join(folder, '.git')))) await removeCopy(this.ctx.git, this.ctx.root(), folder);

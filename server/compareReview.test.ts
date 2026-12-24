@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCompare, readSidecar, recordCompare } from './compare.ts';
-import { CompareReviewer, type CtxCompareReview, type Requester } from './compareReview.ts';
+import { CompareReviewer, inReviewerFolder, type CtxCompareReview, type Requester } from './compareReview.ts';
 import { reviewerBash } from './sessions.ts';
 
 const env = { ...process.env, GIT_AUTHOR_NAME: 'Ana', GIT_AUTHOR_EMAIL: 'ana@example.com', GIT_COMMITTER_NAME: 'Ana', GIT_COMMITTER_EMAIL: 'ana@example.com' };
@@ -37,6 +37,16 @@ function setup(rooms = ['r1'], limit?: number) {
   const made = (file: string, claudeId: string, worktree: string) => recordCompare({ claudeId, ts: Date.now(), file, branch: 'PROJ-1-thing', head: 'x', worktree }, path.join(pages, 'history.jsonl'));
   return { reviewer: new CompareReviewer(data, ctx, pages, path.join(pages, 'history.jsonl'), limit), pages, root, started, done, closed, told, made };
 }
+
+describe('a compare reviewer\'s folder', () => {
+  it('is its copy in the Review room\'s folder, also inside it or once it is gone; never a PR review\'s copy or another folder', () => {
+    expect(inReviewerFolder('/r/review', '/r/review/reviewer-b2b-spots')).toBe(true);
+    expect(inReviewerFolder('/r/review', '/r/review/reviewer-b2b-spots/src')).toBe(true);
+    expect(inReviewerFolder('/r/review', '/r/review/transactional-api-3825')).toBe(false);
+    expect(inReviewerFolder('/r/review', '/r/review')).toBe(false);
+    expect(inReviewerFolder('/r/review', '/elsewhere/reviewer-b2b-spots')).toBe(false);
+  });
+});
 
 describe('compare reviewers', { timeout: 90_000 }, () => {
   it('reviews a page in its room reviewer copy, saves the findings, and only the new commits the next time', async () => {
