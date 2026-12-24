@@ -10,27 +10,35 @@ import { copyQueuedMark, flaggedMark, queuedMark, scheduledMarks, placeKey } fro
 import { boardRows, type PRRollup } from '@shared/roomBoard';
 import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
 import { taskColor, worktreeTask } from '@shared/tasks';
+import { t } from '@shared/language';
 import type { PanelId } from './slots';
 
 /** The plain client's top tabs. Board, Planning (the Planning room's Jira board) and Deploy (the Logistics room's
  *  deployment plan) are pages; the rest list their rooms in the sidebar. The Logistics room (coordination) talks in
- *  Rooms. The game-only rooms (hydroponics, gallery, disco, bodyshop) have none */
-export const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vault', 'settings'] as const;
+ *  Rooms; Settings has the game's options (OPTIONS, not a room), the Vault, the Gate and the Bridge. The game-only rooms
+ *  (hydroponics, gallery, disco, bodyshop) have none */
+export const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'settings'] as const;
 export type Section = typeof SECTIONS[number];
-const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'planning', coordination: 'rooms', review: 'review', git: 'work', comms: 'work', calendar: 'work', vault: 'vault', bridge: 'settings', gate: 'settings' };
+const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'planning', coordination: 'rooms', review: 'review', git: 'work', comms: 'work', calendar: 'work', vault: 'settings', bridge: 'settings', gate: 'settings', options: 'settings' };
+/** Settings' first row: the game's options (Esc → Options: language, sound, dictation, memory), a sidebar entry of its
+ *  own (no room has this id) */
+export const OPTIONS = ':options';
 export const sectionOf = (roomType: string): Section | undefined => SECTION_OF[roomType];
 export const hasSidebar = (s: Section) => s !== 'board' && s !== 'planning' && s !== 'deploy';
 
 /** A room's tabs, by its type, the first one where it opens: where one talks to a dweller (repo rooms, Logistics, the
- *  Bridge) the conversation and the room panel, or on a task the conversation and its PRs; the Review room its board,
+ *  Bridge) the conversation and the room panel (shown by its ⋯, hasDots, not as a tab), or on a task the conversation and its PRs; the Review room its board,
  *  its conversation and Git, or on a review's copy (its tasks: a PR's review, a compare reviewer) its conversation and
  *  the board, so the board's ways to a review's conversation (`shelter:go` with `talk`, world.ts) land there; Version
  *  Control its Git client; the rest (Comms, Calendar, Vault, Gate) only their board. Planning is a page */
 export function roomTabs(roomType: string, onTask: boolean): (PanelId | 'room')[] {
-  if (roomType === 'repo' || roomType === 'coordination' || roomType === 'bridge') return onTask ? ['conversation', 'taskprs'] : ['conversation', 'room'];
+  if (hasDots(roomType)) return onTask ? ['conversation', 'taskprs'] : ['conversation', 'room'];
   if (roomType === 'review') return onTask ? ['conversation', 'review'] : ['review', 'conversation', 'git'];
   return roomType === 'git' ? ['git'] : ['room'];
 }
+
+/** The rooms whose panel opens from their ⋯ (in the header and their sidebar row) rather than a tab of its own */
+export const hasDots = (roomType: string) => roomType === 'repo' || roomType === 'coordination' || roomType === 'bridge';
 
 /** The conversation rail's own actions: its changes and terminal and, on a task, merging and cleaning up or discarding
  *  its worktree (the copy's panel's, ui/worktreeActions.ts); not a review's copy, which the Review board retires (X) */
@@ -83,7 +91,13 @@ export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: R
     return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, conversations: mine.length, urgency: mostUrgent(mine), ...marks(r.id, onMain),
       visitors: (x.visitors ?? []).filter(v => v.roomId === r.id).length, main, tasks };
   });
-  return SECTIONS.flatMap(x => byRoomOrder(rooms.filter(r => r.section === x), r => r.id, roomOrderOf(state?.settings)));
+  // Settings: the options, then the Vault, then the rest in the saved order
+  const options: PlainRoom = { id: OPTIONS, name: t('plain.options'), type: 'options', section: 'settings', conversations: 0, urgency: 'idle', visitors: 0, main: { conversations: 0, urgency: 'idle' }, tasks: [] };
+  const first = (r: PlainRoom) => (r.type === 'vault' ? 0 : 1);
+  return SECTIONS.flatMap(x => {
+    const l = byRoomOrder(rooms.filter(r => r.section === x), r => r.id, roomOrderOf(state?.settings));
+    return x === 'settings' ? [options, ...l.sort((a, b) => first(a) - first(b))] : l;
+  });
 }
 
 /** Every place one key jumps to, in sidebar order: each room's main copy (task undefined), then its tasks */
@@ -131,9 +145,9 @@ export function goTarget(roomId: string | undefined, place: string | undefined, 
 export const isJumpKey = (e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9jkt]$/.test(e.key);
 
 /** The Board's room cards: the rooms in use (a conversation, a worktree, a visitor or a mark), in the sidebar's order,
- *  and the rest, which fold into one «Others» line */
+ *  and the rest, which fold into one «Others» line (the options are no room) */
 const inUse = (r: PlainRoom) => r.conversations > 0 || r.tasks.length > 0 || r.visitors > 0 || !!(r.scheduled || r.queued || r.flagged);
-export const boardCards = (rooms: PlainRoom[]) => ({ cards: rooms.filter(inUse), others: rooms.filter(r => !inUse(r)) });
+export const boardCards = (rooms: PlainRoom[]) => ({ cards: rooms.filter(inUse), others: rooms.filter(r => !inUse(r) && r.id !== OPTIONS) });
 
 /** The Board's running conversations, newest first, each named by its room and task (no dweller names: those are the
  *  game view's) */

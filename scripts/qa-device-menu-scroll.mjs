@@ -74,7 +74,7 @@ try {
   await pp.waitForSelector('[data-testid="plain-tab-rooms"]', { timeout: 30000 });
   await pp.click('[data-testid="plain-tab-rooms"]'); await sleep(300);
   await pp.click(`[data-testid="plain-room-${id}"]`, { timeout: 15000 }); await sleep(300);
-  await pp.click('[data-testid="plain-paneltab-room"]');
+  await pp.click(`[data-testid="plain-dots-${id}"]`);
   await pp.click('[data-testid="plain-panel-room"] .device .console-label').catch(() => {});   // (the stage's keys need its focus off the composer)
   await walk(pp, '[data-testid="plain-panel-room"]', 'plain');
   await pp.screenshot({ path: `${dir}/plain-3-page.png` });

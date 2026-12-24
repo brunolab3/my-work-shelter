@@ -1,11 +1,12 @@
 // The special rooms' boards in the plain client: the game's own device on a stage (panels.tsx), the room's tab (its
 // name, plain-panel-room) of a room whose type has one: the room panel of repo and coordination rooms and of the Bridge
-// (beside their conversation, in their main copy only), Comms, Calendar, Vault and Gate (their only tab; model.ts:
-// roomTabs). The Git and Review rooms' boards are their Git and Review tabs; Planning is a page with only its Jira board
+// (beside their conversation, in their main copy only, opened by their ⋯), Comms, Calendar, Vault and Gate (their only
+// tab; model.ts: roomTabs), and Settings' Options (the game's Esc → Options). The Git and Review rooms' boards are their Git and Review tabs; Planning is a page with only its Jira board
 // (Shell.tsx). Left out (game only): Hydroponics, Gallery, Disco, Body Shop and the Bridge's generator.
 import { useEffect, type ComponentType } from 'react';
 import { juego } from '../ui/gameState';
 import { RoomPanels } from '../ui/RoomPanels';
+import { GameOptions } from '../ui/Panels';
 import type { Panel } from '../ui/gameState';
 import type { PanelProps } from './slots';
 import { Stage } from './panels';
@@ -26,8 +27,9 @@ function device(panel: Panel): ComponentType<BoardProps> {
 }
 
 const ROOM = device('room');
+const Options = () => <Stage><GameOptions plain /></Stage>;
 const BOARDS: Record<string, ComponentType<BoardProps>> = {
-  repo: ROOM, coordination: ROOM, bridge: ROOM, comms: device('comms'), calendar: device('calendar'), vault: device('vault'), gate: device('gate'),
+  repo: ROOM, coordination: ROOM, bridge: ROOM, comms: device('comms'), calendar: device('calendar'), vault: device('vault'), gate: device('gate'), options: Options,
 };
 /** The board a room's type has, if any */
 export const boardOf = (roomType: string): ComponentType<BoardProps> | undefined => BOARDS[roomType];

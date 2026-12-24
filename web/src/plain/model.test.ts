@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar } from './model';
+import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar, hasDots, OPTIONS } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -19,7 +19,11 @@ const sessions: any = {
 describe('plain sidebar', () => {
   const rooms = sidebar(state, repos, sessions), alpha = rooms[1];
   it('groups rooms by section, in the saved order within each, without the game-only rooms', () => {
-    expect(rooms.map(r => `${r.section}:${r.id}`)).toEqual(['rooms:b', 'rooms:a', 'work:g', 'vault:v']);
+    expect(rooms.map(r => `${r.section}:${r.id}`)).toEqual(['rooms:b', 'rooms:a', 'work:g', `settings:${OPTIONS}`, 'settings:v']);
+  });
+  it('Settings: the game\'s options, then the Vault, then the Gate and the Bridge in the saved order', () => {
+    const st = { rooms: [{ id: 'bridge', name: 'Bridge', type: 'bridge' }, { id: 'gate', name: 'Gate', type: 'gate' }, { id: 'v', name: 'Vault', type: 'vault' }], settings: { comRoomOrder: ['bridge', 'gate'] } };
+    expect(sidebar(st, {}, {}).map(r => r.id)).toEqual([OPTIONS, 'v', 'bridge', 'gate']);
   });
   it('lists each room\'s tasks by key, without the main copy', () => {
     expect(alpha.tasks.map(t => t.key)).toEqual(['ABC-12', 'zeta']);
@@ -133,6 +137,10 @@ describe('which tabs a room gets', () => {
       expect(roomTabs(type, true)).toEqual(['conversation', 'taskprs']);
     }
   });
+  it('the room panel of a talking room opens from its ⋯, not a tab', () => {
+    expect(['repo', 'bridge', 'coordination'].every(hasDots)).toBe(true);
+    expect(['review', 'git', 'vault', 'gate', 'options'].some(hasDots)).toBe(false);
+  });
   it('Review its board, conversation and Git, Version Control its Git client, the rest only their board', () => {
     expect(roomTabs('review', false)).toEqual(['review', 'conversation', 'git']);
     expect(roomTabs('git', false)).toEqual(['git']);
@@ -141,11 +149,14 @@ describe('which tabs a room gets', () => {
 });
 
 describe('which section a room goes in', () => {
+  it('the Vault is in Settings, with the options', () => {
+    expect([sectionOf('vault'), sectionOf('options'), sectionOf('gate'), sectionOf('bridge')]).toEqual(['settings', 'settings', 'settings', 'settings']);
+  });
   it('Planning is only the Planning room\'s Jira board, a page with no sidebar; the Logistics room talks in Rooms', () => {
     expect(sectionOf('logistics')).toBe('planning');
     expect(sectionOf('coordination')).toBe('rooms');
     expect((['board', 'planning', 'deploy'] as const).some(hasSidebar)).toBe(false);
-    expect((['rooms', 'review', 'work', 'vault', 'settings'] as const).every(hasSidebar)).toBe(true);
+    expect((['rooms', 'review', 'work', 'settings'] as const).every(hasSidebar)).toBe(true);
   });
 });
 

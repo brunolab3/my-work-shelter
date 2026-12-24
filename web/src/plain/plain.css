@@ -107,3 +107,14 @@ button:focus:not(:focus-visible) { outline: none; }
 .plain-pr.review { color: var(--amber); }
 .plain-pr.approved { color: var(--phosphor); }
 .plain-pr.merged { color: #c9a0ff; }
+/* a talking room's ⋯: its room panel (Shell.tsx: Dots), in the header and, on hover or in front, its sidebar row */
+.plain-room-line { display: flex; align-items: stretch; }
+.plain-room-line:hover { background: #2b2722; }
+.plain-room-line .plain-room:not(.selected):hover { background: none; }
+.plain-room-line:has(.plain-room.selected) { background: var(--phosphor-bg); }
+.plain-dots, .plain-dots-row { font: 700 14px/1 var(--t-mono); color: var(--cream-dim); border-radius: 3px; }
+.plain-dots { align-self: center; padding: 1px 8px; border: 1px solid var(--edge); }
+.plain-dots-row { flex: none; padding: 0 10px; visibility: hidden; }
+.plain-room-line:hover .plain-dots-row, .plain-room.here + .plain-dots-row, .plain-dots-row.selected { visibility: visible; }
+.plain-dots:hover, .plain-dots-row:hover { color: var(--cream); }
+.plain-dots.selected, .plain-dots-row.selected { color: #062010; background: var(--phosphor); box-shadow: 0 0 8px rgba(157,255,184,.35); }

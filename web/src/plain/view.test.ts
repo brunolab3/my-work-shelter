@@ -24,7 +24,7 @@ describe('plain view', () => {
   });
 
   it('going to a room stores no panel, so a board room still opens on its board', () => {
-    go('v', 'vault', 'v:/w');
+    go('v', 'settings', 'v:/w');
     expect(view.get().rooms.v.panel).toBeUndefined();
     expect(roomView(view.get(), 'v', 'room').panel).toBe('room');
   });

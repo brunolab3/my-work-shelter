@@ -14,7 +14,7 @@ import { PanelReview } from '../ui/Review';
 import { openTerminal, openTerminalIn } from '../ui/Terminals';
 import { registerPanel, type PanelProps } from './slots';
 import { view, go, showPanel, currentRoom } from './view';
-import { hasSidebar, roomTabs, sectionOf } from './model';
+import { hasSidebar, roomTabs, sectionOf, OPTIONS } from './model';
 import { Conversation, TaskPRs } from './Conversation';
 import '../ui/styles.css';
 import './panels.css';
@@ -48,7 +48,8 @@ registerPanel('review', Review);
 
 // What opens elsewhere shows its tab: the git window (G, «Changes», a room's menu) in the room in front if it has a Git
 // tab (Review, Version Control) or else in Version Control's, as the game's G; «Review» the Review room's board. The
-// «Pull requests» side page and Files are floating windows (plain-windows), so they need no tab
+// «Pull requests» side page and Files are floating windows (plain-windows), so they need no tab; the game's Options (the
+// Esc menu's, the Vault's) are Settings' first row
 const toRoom = (type: string, panel: 'git' | 'review') => {
   const v = view.get(), here = roomOf(currentRoom(v));
   if (!(hasSidebar(v.section) && here && roomTabs(here.type, false).includes(panel))) {
@@ -64,6 +65,7 @@ const follow = () => {
   const g = windowGit.get(), now = g.open && !g.minimized ? g.z : 0;
   if (now && now !== was) toRoom('git', 'git');
   else if (juego.get().panel === 'review') { juego.set({ panel: null, panelData: null }); toRoom('review', 'review'); }
+  else if (juego.get().panel === 'options') { juego.set({ panel: null, panelData: null }); go(OPTIONS, 'settings'); }
   was = now;
 };
 for (const s of [windowGit, juego] as { subscribe: (f: () => void) => unknown }[]) s.subscribe(follow);

@@ -1,13 +1,13 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
-// Planning, Deploy, Review, Work, Vault, Settings), the pages (Board, Planning's Jira board, Deploy), the sidebar with the section's rooms and their tasks (holograms in
+// Planning, Deploy, Review, Work, Settings), the pages (Board, Planning's Jira board, Deploy), the sidebar with the section's rooms and their tasks (holograms in
 // their task's color), the room in front with its type's tabs (model.ts: roomTabs; its board, sections.tsx, and the
-// panels, panels.tsx), the ⌘K switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the
+// panels, panels.tsx; a talking room's panel opens from its ⋯, in the header and its sidebar row), the ⌘K switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the
 // next or previous one, t the terminal in front's room or task, as the game's T), also over the conversation's menus.
 // The game's own keys (Esc menu, F1, M, Tab, Q, N, C, L, G, R) come with its panels (windows.tsx).
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
-import { sidebar, matches, stepTask, taskPlaces, hasSidebar, roomTabs, isJumpKey, SECTIONS, type PlainRoom, type PlainTask, type Match } from './model';
+import { sidebar, matches, stepTask, taskPlaces, hasSidebar, hasDots, roomTabs, isJumpKey, SECTIONS, type PlainRoom, type PlainTask, type Match } from './model';
 import { Light, MarkTags, PRTag } from './rows';
 import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
 import { PANELS, slots, hud, type PanelProps } from './slots';
@@ -40,6 +40,13 @@ const useRooms = (): PlainRoom[] => {
 // ⌘K is the switcher's, also from inside a terminal or the conversation (the game's finder catches it first and hands it over)
 takeCmdK(() => openSwitcher(!view.get().switcher));
 
+/** A talking room's ⋯ (hasDots): its room panel in its main copy, or back to its conversation from there */
+function Dots({ room, className }: { room: PlainRoom; className: string }) {
+  const on = view.use(v => currentRoom(v) === room.id && !roomView(v, room.id).task && roomView(v, room.id).panel === 'room');
+  const open = () => { if (on) { showPanel('conversation'); return; } go(room.id, room.section, null); showPanel('room'); };
+  return <button className={className + (on ? ' selected' : '')} data-testid={`plain-dots-${room.id}`} aria-pressed={on} title={t('plain.roomPanel')} aria-label={t('plain.roomPanel')} onClick={open}>⋯</button>;
+}
+
 function TaskRow({ task, n, room, selected }: { task: PlainTask; n: number; room: PlainRoom; selected: boolean }) {
   const tip = [task.title, task.branch, task.conversations && t('plain.conversations', { n: task.conversations })].filter(Boolean).join(' · ');
   return (
@@ -69,12 +76,15 @@ function Sidebar({ rooms, all }: { rooms: PlainRoom[]; all: PlainRoom[] }) {
         const here = current === r.id, saved = roomView(v, r.id).task, task = r.tasks.some(x => x.id === saved) ? saved : undefined;
         return (
           <div key={r.id} className="plain-room-group">
+            <div className="plain-room-line">
             <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (here && !task ? ' selected' : '') + (here ? ' here' : '')} onClick={() => go(r.id, r.section, null)} title={r.name}>
               <Light urgency={r.urgency} /><span className="plain-name">{r.name}</span>
               <MarkTags m={r} />
               {r.visitors > 0 && <span className="plain-mark" data-testid="plain-room-visitors" title={t('world.visitorOutside')}>↙ {r.visitors}</span>}
               {r.conversations > 0 && <span className="plain-dim plain-count" title={t('plain.conversations', { n: r.conversations })}>{r.conversations}</span>}
             </button>
+            {hasDots(r.type) && <Dots room={r} className="plain-dots-row" />}
+            </div>
             {r.tasks.map(x => <TaskRow key={x.id} task={x} n={numbers.get(x.id) ?? 99} room={r} selected={here && task === x.id} />)}
           </div>
         );
@@ -96,14 +106,17 @@ function Main({ rooms }: { rooms: PlainRoom[] }) {
   // its type's tabs (model.ts); a tab it has not (an older saved view, a task's PRs in the main copy) opens the first
   const tabs = roomTabs(room.type, !!task), shown = tabs.includes(rv.panel) ? rv.panel : tabs[0];
   const props: PanelProps = { roomId: room.id, task: task && { key: task.key, branch: task.branch, path: task.path } };
+  // the room panel's tab stays hidden where its ⋯ opens it: the bar shows to go back to the conversation from it
+  const dots = hasDots(room.type), bar = dots ? tabs.filter(p => p !== 'room') : tabs;
   return (
     <main className="plain-main">
       <header className="plain-header">
         <b>{room.name}</b>
         <span className="plain-dim">{task ? `${task.key} · ${task.branch}` : t('plain.mainCopy')}</span>
+        {dots && <Dots room={room} className="plain-dots" />}
       </header>
-      {tabs.length > 1 && <div className="plain-tabs" role="tablist">
-        {tabs.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? room.name : t(`plain.panel.${p}`)}</button>)}
+      {(bar.length > 1 || shown === 'room' && dots) && <div className="plain-tabs" role="tablist">
+        {bar.map(p => <button key={p} role="tab" data-testid={`plain-paneltab-${p}`} aria-selected={shown === p} className={shown === p ? 'selected' : ''} onClick={() => showPanel(p)}>{p === 'room' ? room.name : t(`plain.panel.${p}`)}</button>)}
       </div>}
       {tabs.map(p => <Slot key={p} name={p} Panel={p === 'room' ? Board : panels[p]} shown={shown === p} props={props} />)}
     </main>

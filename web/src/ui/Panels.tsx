@@ -418,8 +418,9 @@ function Help({ plain }: { plain: boolean }) {
 }
 
 // ---------------------------------------------------------------- opciones (por navegador)
+// (also the plain client's Settings → Options, on its stage: plain/sections.tsx)
 type Row = { lbl: string; values: string[]; current: number; set: (k: number) => void };
-function GameOptions({ plain }: { plain: boolean }) {
+export function GameOptions({ plain }: { plain: boolean }) {
   const [, refresh] = useState(0);
   const au = sound.settings;
   const pct = ['0 %', '10 %', '20 %', '30 %', '40 %', '50 %', '60 %', '70 %', '80 %', '90 %', '100 %'];

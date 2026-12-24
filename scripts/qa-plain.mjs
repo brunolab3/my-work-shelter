@@ -1,13 +1,14 @@
 // QA of the plain client (web/plain.html, web/src/plain/): the game stays the default start, the Esc menu's «Plain View»
 // opens the plain client and sticks until «Game View»; there it opens on the board (room cards with their worktrees, a
 // worktree row opening its task, «Others» unfolding), Rooms shows the sidebar, a repo room
-// has only its conversation and room panel (no generic tabs) and Version Control its Git client, a room's conversation is
+// has only its conversation and its room panel behind its ⋯ (in the header and its sidebar row; no tabs) and Version
+// Control its Git client, Settings has the game's Options docked first, then the Vault, the Gate and the Bridge, a room's conversation is
 // its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
 // Terminal, the task's PRs tab, the task's Merge and clean and Discard, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
 // Planning is only the Jira board (trophies from ⌘K), the Logistics room is in Rooms, a review's copy (a compare reviewer) opens docked in the Review room's conversation tab, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-board-task-<id>, plain-board-others, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
-// plain-panel-<name>, plain-switcher.
+// plain-panel-<name>, plain-dots-<room>, plain-switcher.
 // The top bar's two doors whole at 1280 px and squeezed. Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
 // notice and the Dock badge, and the window over its memory limit offers «Reload now»; the running list groups three processes of the same program in one row.
@@ -23,7 +24,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const [dir = '_capturas'] = process.argv.slice(2); mkdirSync(dir, { recursive: true });
 const PORT = Number(process.env.SHELTER_PUERTO_QA || 3797);
 const DATA = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-')); process.env.SHELTER_DATOS = DATA;
-const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'vault', 'settings'];
+const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'settings'];
 // two git repos as the shelter's repos root: they become the «Rooms» section's rooms (the default rooms are special ones)
 const REPOS = mkdtempSync(path.join(os.tmpdir(), 'ws-plain-repos-'));
 for (const n of ['qa-alpha', 'qa-beta']) { mkdirSync(path.join(REPOS, n)); execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(REPOS, n) }); }
@@ -157,13 +158,39 @@ try {
   // (a repo room: the Logistics room, also in Rooms, comes first)
   if (rooms.includes('qa-alpha')) {
     await pg.click(id('plain-room-qa-alpha')); await sleep(300);
-    // a repo room opens on its conversation, with its room panel (the game's RoomMenu) as its other tab, and nothing else
-    check(await pg.$eval(id('plain-paneltab-conversation'), x => x.getAttribute('aria-selected')).catch(() => null) === 'true', 'a repo room opens on its conversation');
+    // a repo room opens on its conversation, with no tabs: its room panel (the game's RoomMenu) is behind its ⋯
+    check(await pg.isVisible(id('plain-panel-conversation')) && !(await pg.$('.plain-tabs')), 'a repo room opens on its conversation, with no tabs');
+    await pg.click(`.plain-header ${id('plain-dots-qa-alpha')}`).catch(() => {});
+    check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'its header\'s ⋯ shows its room panel (the game\'s device)');
+    const menu = await pg.$eval(`${id('plain-panel-room')} .device`, x => x.textContent).catch(() => '');
+    check(['Open in Finder', 'Holographic copy', 'Plans folder', 'Staging hosts', 'Production hosts', 'Link the room', 'Hide the room', 'Remove the room'].every(x => menu.includes(x)), 'with every row of the game\'s room panel');
     const tabs = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
-    check(tabs.join() === 'conversation,room', `its tabs are only Conversation and its room panel: ${tabs.join(', ')}`);
-    await pg.click(id('plain-paneltab-room')).catch(() => {});
-    check(await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(() => true, () => false), 'its room panel (Room tab) shows the game\'s device');
+    check(tabs.join() === 'conversation' && await pg.getAttribute(`.plain-header ${id('plain-dots-qa-alpha')}`, 'aria-pressed') === 'true', `its ⋯ is pressed and a Conversation tab leads back: ${tabs.join(', ')}`);
     await pg.screenshot({ path: `${dir}/plain-room.png` });
+    await pg.click(`.plain-header ${id('plain-dots-qa-alpha')}`); await sleep(200);
+    check(await pg.isVisible(id('plain-panel-conversation')), 'its ⋯ again goes back to the conversation');
+    // the sidebar row's ⋯: another room's panel straight away, not the one shown before
+    if (rooms.includes('qa-beta')) {
+      await pg.hover(id('plain-room-qa-beta')); await pg.click(`${id('plain-sidebar')} ${id('plain-dots-qa-beta')}`); await sleep(300);
+      check(await pg.locator(`${id('plain-panel-room')} .console-label`, { hasText: 'qa-beta' }).waitFor({ timeout: 10000 }).then(() => true, () => false)
+        && await pg.getAttribute(id('plain-room-qa-beta'), 'aria-current') === 'page', 'a sidebar row\'s ⋯ opens that room\'s panel');
+      await pg.click(id('plain-paneltab-conversation'));
+    }
+    await pg.click(id('plain-room-qa-alpha')); await sleep(200);
+  }
+  // Settings: the game's Options docked first, then the Vault (no tab of its own), the Gate and the Bridge
+  await pg.click(id('plain-tab-settings')); await sleep(300);
+  const settings = await pg.$$eval(`${id('plain-sidebar')} [data-testid^="plain-room-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
+  check(settings.slice(0, 2).join() === ':options,vault' && ['gate', 'bridge'].every(x => settings.includes(x)), `Settings lists Options, the Vault, the Gate and the Bridge: ${settings.join(', ')}`);
+  await pg.click(id('plain-room-:options')); await sleep(300);
+  const opts = await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(x => x.textContent(), () => '');
+  check(['OPTIONS', 'Language', 'Master volume', 'Dictation'].every(x => opts.includes(x)) && !opts.includes('Frame rate'), 'Settings → Options is the game\'s options, docked');
+  await pg.screenshot({ path: `${dir}/plain-settings-options.png` });
+  await pg.click(id('plain-room-vault')); await sleep(300);
+  const vault = await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(x => x.textContent(), () => '');
+  check(vault.includes('repos root') && vault.includes('Shelter rooms'), 'and the Vault, with the shelter\'s settings and credentials');
+  await pg.click(id('plain-tab-rooms')); await sleep(300);
+  if (rooms.includes('qa-alpha')) {
   }
   // Version Control: only its Git client, whose «Pull requests» opens its side page in the windows layer, on the left of
   // the view, not in the stage
@@ -209,7 +236,7 @@ try {
   await pg.click(id('plain-tab-rooms')); await sleep(300);
   // the repo room's menu (open in, plans folder, link, hide, remove…); on a task, no room tab
   if (await pg.$(id('plain-room-qa-alpha'))) {
-    await pg.click(id('plain-room-qa-alpha')); await pg.click(id('plain-paneltab-room')); await sleep(300);
+    await pg.click(id('plain-room-qa-alpha')); await pg.click(`.plain-header ${id('plain-dots-qa-alpha')}`); await sleep(300);
     const menu = await pg.waitForSelector(`${id('plain-panel-room')} .device`, { timeout: 10000 }).then(x => x.textContent(), () => '');
     check(['Open in Finder', 'Hide the room'].every(x => menu.includes(x)), 'the repo room\'s tab is its room menu (Open in Finder, Hide the room)');
     check(!!(await pg.$(`${id('plain-sidebar')} .plain-task`)), 'the worktree of qa-alpha is a task in the sidebar');
@@ -457,9 +484,11 @@ try {
   check(menuText.includes('Close the menu') && !/back to the shelter|sound and language/i.test(menuText), 'the menu has the plain view\'s wording');
   await device.locator('li', { hasText: 'Options' }).first().evaluate(el => el.click());   // the panel walk's terminal window may cover it
   await sleep(300);
-  const options = await deviceText();
-  check(options.includes('Master volume') && options.includes('Language') && !options.includes('Frame rate'), 'Options keeps sound and language, without the frame rate');
-  await pg.keyboard.press('Escape'); await sleep(200);
+  const options = await pg.$eval(`${id('plain-panel-room')} .device`, x => x.textContent).catch(() => '');
+  check(await device.count() === 0 && await pg.getAttribute(id('plain-tab-settings'), 'aria-selected') === 'true' && options.includes('Master volume') && !options.includes('Frame rate'),
+    'the menu\'s Options go to Settings → Options, sound and language without the frame rate');
+  await pg.click(id('plain-tab-board')); await sleep(200);
+  await pg.keyboard.press('Escape'); await sleep(300);
   await device.locator('li', { hasText: 'Leave the shelter' }).first().evaluate(el => el.click()); await sleep(300);
   check((await deviceText()).includes('MAIN HATCH') && (await deviceText()).includes('Stay'), '«Leave the shelter» opens the hatch');
   await pg.keyboard.press('Escape'); await sleep(200);

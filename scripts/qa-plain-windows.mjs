@@ -137,7 +137,7 @@ await pg.keyboard.press('Escape'); await wait(200);
 // a room's board: its device's Esc brings it back on its first screen, not an empty tab
 await pg.click('[data-testid=plain-tab-settings]'); await wait(300);
 if (await pg.locator('[data-testid=plain-room-bridge]').count()) {
-  await pg.click('[data-testid=plain-room-bridge]'); await pg.click('[data-testid=plain-paneltab-room]'); await wait(500);
+  await pg.click('[data-testid=plain-dots-bridge]'); await wait(500);
   const board = pg.locator('[data-testid=plain-panel-room] .device');
   check(await board.count() === 1, 'the Bridge opens its room panel');
   await board.click({ position: { x: 20, y: 60 } }).catch(() => {}); await pg.keyboard.press('Escape'); await wait(500);
