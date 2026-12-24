@@ -1,11 +1,12 @@
 // The 3D world's part in the plain client: it publishes the talkers (ui/talkers.ts) and the room in front into the game's
 // state, as world/shelter.ts does, and «go to» a room or a place (`shelter:go`) shows that room or task and, to talk,
-// its conversation (Conversation.tsx): every way the game opens an intercom (COM chips, ⌘K, notices) lands there.
+// its conversation (Conversation.tsx): every way the game opens an intercom (COM chips, ⌘K, notices) lands there; a
+// review's, docked beside the Review board (ReviewPage.tsx).
 import { live } from '../net/client';
 import { juego } from '../ui/gameState';
 import { talkers } from '../ui/talkers';
-import { interlocutor, asPlace } from '../ui/copies';
-import { view, go, showPanel, currentRoom } from './view';
+import { interlocutor, asPlace, worktreePlace } from '../ui/copies';
+import { view, go, showPanel, currentRoom, dockReview } from './view';
 import { goTarget, placeOfView } from './model';
 
 let signature = '';
@@ -24,7 +25,9 @@ addEventListener('shelter:go', (ev: Event) => {
   const { roomId, place, talk } = (ev as CustomEvent).detail ?? {};
   const h = interlocutor(place);
   const type = live.get().state?.rooms?.find((r: any) => r.id === (h?.room ?? roomId))?.type;
-  const to = goTarget(roomId, place, h, type, currentRoom(view.get()), talk);
+  const review = live.get().reviews.reviews.some(r => r.folder && place === worktreePlace(r.folder));
+  const to = goTarget(roomId, place, h, type, currentRoom(view.get()), talk, review);
+  if (to.dock) { dockReview(to.dock); juego.set({ talkingWith: place }); return; }
   if (to.go) go(to.roomId!, to.section, to.task);
   if (to.panel) { showPanel(to.panel); juego.set({ talkingWith: place }); }
 });

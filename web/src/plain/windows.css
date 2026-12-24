@@ -10,3 +10,8 @@
 #ui .console:not(.maximized) { top: var(--plain-windows-top, 120px); max-height: calc(100vh - var(--plain-windows-top, 120px) - var(--u) * 1.8); }
 #ui .window-browser.beside:not(.maximized) { top: var(--plain-windows-top, 120px); }
 #ui .window-browser:not(.beside, .maximized) { top: max(var(--plain-windows-top, 120px), calc((100vh - (var(--width) - 4px) * 9 / 16 - 34px) / 2)); }
+/* the notices (teletypes, Notices in ui/Bridge.tsx) stack at the bottom right, newest at the bottom: above the COM
+   strip (--plain-com-h) and clear of a conversation's rail and composer (--plain-notices-right/-bottom, windows.tsx) */
+#ui .teletypes { left: auto; top: auto; right: var(--plain-notices-right, 14px); bottom: var(--plain-notices-bottom, calc(var(--plain-com-h, 0px) + 10px)); align-items: flex-end; }
+#ui .teletypes-group, #ui .teletypes-group .list { align-items: flex-end; }
+#ui .teletypes-group .list { padding: 0 .8em 0 0; }

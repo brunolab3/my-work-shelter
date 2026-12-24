@@ -51,7 +51,8 @@ export function openReviewPage(path: string) {
   client.action<any>('link.local', { path }).then(r => { if (r?.page) { closePanel(); openPage(r.page.url, r.page.title, undefined, r.page.path, r.page.review); } else SFX.notAllowed(); }).catch(() => SFX.notAllowed());
 }
 
-export function PanelReview() {
+/** `keys` false leaves the keys to what is beside it (the plain client's docked conversation, plain/ReviewPage.tsx) */
+export function PanelReview({ keys = true }: { keys?: boolean }) {
   const board = live.use(e => e.reviews);
   useColorsTasks();
   const columns = REVIEW_COLUMNS.map(id => ({ id, list: board.reviews.filter(r => r.column === id) }));
@@ -79,6 +80,7 @@ export function PanelReview() {
   const roomFor = (p?: ReviewPRCard) => { if (p) openRoom(p.repo, { type: 'aiReview', url: p.url }); };
   const done = (r?: Review) => { if (!r?.started) return; SFX.click(); client.action('review.finish', { key: r.key }).then(() => setNotice('')).catch(e => { setNotice(e.message); SFX.notAllowed(); }); };
   useKeys(e => {
+    if (!keys) return false;
     if (e.code === 'Escape') closePanel();
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') { setCol(c => Math.min(columns.length - 1, c + 1)); setI(0); SFX.tick(); }
     else if (e.code === 'ArrowLeft' || e.code === 'KeyA') { setCol(c => Math.max(0, c - 1)); setI(0); SFX.tick(); }

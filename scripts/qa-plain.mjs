@@ -5,10 +5,10 @@
 // Control its Git client, Settings has the game's Options docked first, then the Vault, the Gate and the Bridge, a room's conversation is
 // its main area (start, resume, send, ⌘T/⌘W, a question inline that leaves 1–9 to the shell, the rail's Changes and
 // Terminal, the task's PRs tab, the task's Merge and clean and Discard, «go to» a dweller), the sidebar shows a ⏰ mark, ⌘K switches rooms, runs the game's finder and resumes a recent conversation, ⌘F finds in a page,
-// Planning is only the Jira board (trophies from ⌘K), the Logistics room is in Rooms, a review's copy (a compare reviewer) opens docked in the Review room's conversation tab, R opens the logbook, and no request or module loads Three.js (the
+// Planning is only the Jira board (trophies from ⌘K), the Logistics room is in Rooms, Review is the Review board with the open reviews beside it (a click, Enter or «go to» docks one's conversation next to the board, Esc leaves it alone, «Git» opens Version Control's), the notices stack at the bottom right, R opens the logbook, and no request or module loads Three.js (the
 // detector is checked against the game page first, which must load it). Test ids (the shell's contract): plain-board,
 // plain-board-task-<id>, plain-board-others, plain-tab-<section>, plain-sidebar, plain-room-<id> (aria-current="page" on the room in front), plain-paneltab-<name>,
-// plain-panel-<name>, plain-dots-<room>, plain-switcher.
+// plain-panel-<name>, plain-dots-<room>, plain-switcher, plain-review, plain-review-board, plain-review-list, plain-review-row (data-place), plain-review-dock, plain-review-close, plain-review-git.
 // The top bar's two doors whole at 1280 px and squeezed. Also the Esc menu (Options, the hatch) and the game's single keys (F1, M, Tab, N, C, L, G), and the window hooks.
 // With Electron's window bridge stood in: a yes/no notice answers the server, a request in the background gives a macOS
 // notice and the Dock badge, and the window over its memory limit offers «Reload now»; the running list groups three processes of the same program in one row.
@@ -213,26 +213,40 @@ try {
       check(!(await pg.$('.git-prs-side')), 'and so does its ×');
     } else check(false, 'the Git tab shows its «Pull requests» button');
   } else check(false, 'Work lists Version Control');
-  // the Review room: its board and Git
+  // the Review page: the board, the open reviews beside it and, docked next to the board, a review's conversation
   await pg.click(id('plain-tab-review')); await sleep(300);
-  const reviewRoom = await pg.$$eval(`[data-testid^="plain-room-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length))[0]);
-  if (reviewRoom) {
-    await pg.click(id('plain-room-' + reviewRoom)); await sleep(300);
-    const tabs = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
-    check(tabs.join() === 'review,conversation,git', `the Review room has its board, conversation and Git: ${tabs.join(', ')}`);
-    // the board's ways to a review's conversation (a PR's «Review», Enter, «💬 open conversation») go to its copy's place
-    // with `talk` (Review.tsx: goA, reviewConversation.ts): docked in its task's conversation tab, not a hidden intercom
-    await pg.click(id('plain-paneltab-review')); await sleep(200);
-    await pg.evaluate(p => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'review', place: 'wt:' + p, talk: true } })), REVIEWER); await sleep(400);
-    const onCopy = await pg.$$eval(`.plain-tabs [data-testid^="plain-paneltab-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-paneltab-'.length)));
-    check(onCopy.join() === 'conversation,review' && await pg.isVisible(id('plain-panel-conversation')) && !!(await pg.$(`${id('plain-sidebar')} .plain-task.selected`)),
-      `a review's copy opens docked in its conversation tab, its task selected: ${onCopy.join(', ')}`);
-    check(!!(await pg.$(id('plain-rail-terminal'))) && !(await pg.$(id('plain-rail-merge'))) && !(await pg.$(id('plain-rail-discard'))), 'its rail has no Merge and clean or Discard (the board retires it)');
-    await pg.click(id('plain-paneltab-review')); await sleep(200);
-    await pg.evaluate(() => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'review', place: 'room:review', talk: true } }))); await sleep(400);
-    check(await pg.isVisible(id('plain-panel-conversation')) && !(await pg.$(`${id('plain-sidebar')} .plain-task.selected`)), 'the Review room\'s main copy (a review with no copy left) opens its conversation tab');
-    await pg.click(id('plain-room-' + reviewRoom)); await pg.click(id('plain-paneltab-review')); await sleep(200);
-  } else check(false, 'Review lists its room');
+  check(await pg.isVisible(`${id('plain-review')} ${id('plain-review-board')} .kanban`) && !(await pg.$(id('plain-sidebar'))) && !(await pg.$('.plain-tabs')), 'Review is the Review board, with no rooms sidebar or tabs');
+  // a started review (its copy: qa-alpha's compare reviewer's folder stands in) is a row of the list, after the room's main copy
+  await pg.evaluate(f => window.__live.set(e => ({ reviews: { state: 'ok', reviews: [{ key: 'qa/qa-alpha#7', task: 'QA-7', title: 'QA review in the list', column: 'review', updated: Date.now(), started: true, folder: f,
+    prs: [{ url: 'https://github.com/qa/qa-alpha/pull/7', repo: 'qa/qa-alpha', number: 7, title: 'QA review in the list', author: 'someone', column: 'review' }] }] } })), REVIEWER); await sleep(300);
+  const reviewRowsQA = await pg.$$eval(`${id('plain-review-list')} ${id('plain-review-row')}`, l => l.map(x => x.dataset.place));
+  check(reviewRowsQA.length === 2 && reviewRowsQA[0] === 'room:review' && reviewRowsQA[1] === 'wt:' + `${REVIEWER}`, `the list: the room's main copy, then the review's copy: ${reviewRowsQA.join(', ')}`);
+  await pg.click(`${id('plain-review-list')} ${id('plain-review-row')}[data-place="wt:${REVIEWER}"]`); await sleep(500);
+  const dock = id('plain-review-dock');
+  check(await pg.waitForSelector(`${dock} ${id('plain-convo')}`, { timeout: 8000 }).then(() => true, () => false) && await pg.isVisible(`${id('plain-review-board')} .kanban`), 'a click docks its conversation beside the board, which stays');
+  const sides = await pg.evaluate(() => { const b = document.querySelector('[data-testid="plain-review-board"]').getBoundingClientRect(), d = document.querySelector('[data-testid="plain-review-dock"]').getBoundingClientRect(); return { b: b.right, d: d.left, w: b.width }; });
+  check(sides.d >= sides.b - 1 && sides.w > 300, `side by side: board to ${Math.round(sides.b)}, conversation from ${Math.round(sides.d)}`);
+  check(!!(await pg.$(`${dock} ${id('plain-rail-terminal')}`)) && !(await pg.$(`${dock} ${id('plain-rail-merge')}`)) && !(await pg.$(`${dock} ${id('plain-rail-discard')}`)), 'its rail has no Merge and clean or Discard (the board retires it)');
+  await pg.screenshot({ path: `${dir}/plain-review-docked.png` });
+  await pg.click(`${id('plain-review-board')} h3`); await pg.keyboard.press('Escape'); await sleep(300);
+  check(!(await pg.$(dock)) && await pg.isVisible(`${id('plain-review-board')} .kanban`), 'Esc leaves the board alone');
+  // Enter on a row of the list docks it too
+  await pg.focus(`${id('plain-review-list')} ${id('plain-review-row')}[data-place="room:review"]`); await pg.keyboard.press('Enter'); await sleep(400);
+  check(await pg.evaluate(() => window.__plainView?.get().review) === 'room:review' && !!(await pg.$(dock)), 'Enter on a row docks its conversation (the room\'s main copy)');
+  await pg.click(id('plain-review-close')); await sleep(200);
+  check(!(await pg.$(dock)), 'its × leaves the board alone');
+  // the board's ways into a review (Enter, «Review», «💬 open conversation»: shelter:go with talk) dock it, from here or
+  // from another section (a compare reviewer's place, in the Review room)
+  await pg.evaluate(p => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'review', place: 'wt:' + p, talk: true } })), REVIEWER); await sleep(400);
+  check(!!(await pg.$(`${dock} ${id('plain-convo')}`)) && await pg.isVisible(id('plain-review-board')), 'talking to a review (shelter:go) docks it beside the board');
+  await pg.click(id('plain-tab-rooms')); await sleep(200);
+  await pg.evaluate(() => window.dispatchEvent(new CustomEvent('shelter:go', { detail: { roomId: 'review', place: 'room:review', talk: true } }))); await sleep(400);
+  check(await pg.isVisible(id('plain-review')) && await pg.evaluate(() => window.__plainView?.get().review) === 'room:review', 'also from another section: to the Review page, docked');
+  await pg.click(id('plain-review-close')); await sleep(200);
+  // Git, the Review room's tab before: the list's «Git» opens the git client in Version Control's tab
+  await pg.click(id('plain-review-git')); await pg.waitForSelector(id('plain-panel-git'), { state: 'visible', timeout: 5000 }).catch(() => {});
+  check(await pg.isVisible(id('plain-panel-git')) && await pg.isVisible(`${id('plain-tab-work')}[aria-selected="true"]`), 'the list\'s «Git» opens the git client in Version Control');
+  await pg.evaluate(() => window.__live.set(e => ({ reviews: { ...e.reviews, reviews: [] } })));
   await pg.click(id('plain-tab-rooms')); await sleep(300);
   // the repo room's menu (open in, plans folder, link, hide, remove…); on a task, no room tab
   if (await pg.$(id('plain-room-qa-alpha'))) {
@@ -290,6 +304,27 @@ try {
     check(await pg.isVisible(`${convo} ${id('plain-convo-confirm')}`), '⌘W on a tab with unsent text asks inline before closing');
     await pg.click(`${convo} ${id('plain-convo-confirm')} button:last-child`); await sleep(200);
     check(!(await pg.$(`${convo} ${id('plain-convo-confirm')}`)) && await pg.locator(`${convo} ${id('plain-convo-tab')}`, { hasText: 'QA chat' }).count() === 1, 'Cancel keeps the tab');
+    // the notices stack at the bottom right, above the COM strip and the composer and clear of the rail, the newest at the bottom; a click
+    // dismisses one, and answering a yes/no one leaves the focus (and the text) in the composer
+    await pg.fill(area, 'typing while notices come'); await pg.focus(area);
+    await pg.evaluate(() => { const now = Date.now(); window.__live.set(e => ({ notices: [...e.notices,
+      { id: now, level: 'info', text: 'QA notice one' }, { id: now + 1, level: 'warning', text: 'QA notice two, a longer one that wraps onto a second line in its box' },
+      { id: now + 2, level: 'info', text: 'QA yes/no notice', question: { id: 'qa-q0', si: 'QA sure', no: 'QA not now' } }, { id: now + 3, level: 'error', text: 'QA notice newest' }] })); });
+    await sleep(400);
+    const boxes = await pg.$$eval('#ui > .teletypes > .teletype', l => l.map(x => { const r = x.getBoundingClientRect(); return { text: x.textContent, top: r.top, right: r.right, bottom: r.bottom }; }));
+    const rail = await pg.$eval(`${convo} ${id('plain-rail')}`, x => x.getBoundingClientRect().left);
+    const comTop = await pg.evaluate(() => innerHeight - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--plain-com-h') || '0'));
+    const composerTop = await pg.$eval(`${convo} .line-entry`, x => x.getBoundingClientRect().top);
+    const ours = boxes.filter(x => x.text.includes('QA'));
+    check(ours.length === 4 && ours.every(x => x.right <= rail && x.bottom <= Math.min(comTop, composerTop) && x.right > 1400 / 2), `notices at the bottom right, clear of the rail (${Math.round(rail)}), above the composer (${Math.round(composerTop)}) and the COM strip (${Math.round(comTop)}): ${JSON.stringify(ours.map(x => [Math.round(x.right), Math.round(x.bottom)]))}`);
+    check(ours.at(-1)?.text.includes('newest') && ours.every((x, i) => !i || x.top > ours[i - 1].top), 'stacked in order, the newest at the bottom');
+    await pg.screenshot({ path: `${dir}/plain-notices.png` });
+    await pg.locator('.teletypes .teletype.question button', { hasText: 'QA not now' }).click(); await sleep(300);
+    check(await pg.$eval(area, x => document.activeElement === x && x.value === 'typing while notices come').catch(() => false), 'answering a yes/no notice leaves the focus and the text in the composer');
+    check(answers.some(f => f.includes('"qa-q0"') && f.includes('"si":false')), 'and its «no» answers the server');
+    await pg.locator('.teletypes .teletype', { hasText: 'QA notice one' }).click(); await sleep(300);
+    check(await pg.locator('.teletypes .teletype', { hasText: 'QA notice one' }).count() === 0, 'a click dismisses a notice');
+    await pg.evaluate(() => window.__live.set({ notices: [] }));
     await pg.fill(area, '');
     // a question waiting: answered inline, above where the composer was
     await pg.evaluate(() => window.__live.set(e => ({ sessions: { ...e.sessions, qa_s: { ...e.sessions.qa_s, state: 'waiting', pendingCount: 1,

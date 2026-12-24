@@ -7,7 +7,8 @@
 // its start: a new one, the latest to resume (or the whole history) and the visitors. The same stores as the game's
 // window (ui/intercom/state.ts), so tabs and drafts are the same in both views; the place is the one talked to
 // (`talkingWith`) while it shows. No portrait (the busts are 3D renders) and no window chrome. On a task, its «PRs» tab is
-// the deployment board with only that task's PRs (TaskPRs).
+// the deployment board with only that task's PRs (TaskPRs). Docked beside the Review board (ReviewPage.tsx), Esc at the
+// top of a tab closes it, and its rail has neither the task's actions nor its PRs (the board retires a review).
 import { useEffect, useRef, useState } from 'react';
 import type { HistoryElement, SessionSummary } from '@shared/protocol';
 import { t } from '@shared/language';
@@ -86,7 +87,7 @@ function Docked({ h, v, place }: { h: DwellerSummary; v: WindowCom; place: Panel
         {v.confirm && <Confirm hid={hid} v={v} />}
         <div className="plain-convo-body" key={p.id}>
           {shown.type === 'menu' && !p.sessionWait && connected ? <Start h={h} v={v} p={p} />
-            : <IntercomTab h={h} v={v} p={p} s={s} view={shown} onExit={letGo} frameKeys={isJumpKey} />}
+            : <IntercomTab h={h} v={v} p={p} s={s} view={shown} onExit={place.docked ?? letGo} frameKeys={isJumpKey} />}
         </div>
       </div>
       <aside className={'plain-rail console-bevel' + (folded ? ' folded' : '')} data-testid="plain-rail">
@@ -171,7 +172,7 @@ function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSum
       {copy ? <div className="console-data">{copy.changes ? t('windows.nChanges', { n: copy.changes }) : t('windows.noChanges')}{copy.advanced ? ` · ${t('windows.nCommitsToMerge', { n: copy.advanced })}` : ''}</div>
         : repo?.branch && <div className="console-data">{t('windows.branch')} <b>{repo.branch}</b>{repo.changes ? ` · ${t('windows.nChanges', { n: repo.changes })}` : ''}</div>}
       <ModelUsage s={s} usageOnly />
-      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={place.task && roomTabs(roomType(place.roomId), true).includes('taskprs') ? () => showPanel('taskprs') : undefined} />
+      <IntercomActions h={h} s={s} view={shown} flags={flags} openBoard={place.task && !place.docked && roomTabs(roomType(place.roomId), true).includes('taskprs') ? () => showPanel('taskprs') : undefined} />
     </div>
   );
 }
@@ -180,11 +181,11 @@ function Rail({ h, s, shown, flags, place }: { h: DwellerSummary; s?: SessionSum
 // (Version Control's tab); «Terminal»: its terminal, as t. On a task, its copy's panel's «Merge and clean» and «Discard»
 // (ui/worktreeActions.ts): merging starts the merger's conversation in the main copy and goes there; discarding asks inline
 // with what would be lost, and once gone the room shows its main copy
-function PlaceActions({ roomId, task }: PanelProps) {
+function PlaceActions({ roomId, task, docked }: PanelProps) {
   const path = repoPath(roomId, task);
   const changes = () => client.action<{ file: string } | null>('compares.ofWorktree', { path })
     .then(r => { if (r?.file) openLocalPage(Promise.resolve(r.file)); else openGit({ path, view: 'changes' }); }, () => openGit({ path, view: 'changes' }));
-  const actions = railActions(!!task, roomType(roomId));
+  const actions = railActions(!!task, docked ? 'review' : roomType(roomId));
   return (
     <div className="plain-rail-actions">
       {path && <button className="plain-chip" data-testid="plain-rail-changes" title={t('plain.convo.changesHint')} onClick={changes}>{t('plain.convo.changes')}</button>}

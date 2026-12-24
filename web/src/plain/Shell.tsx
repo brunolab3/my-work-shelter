@@ -1,5 +1,5 @@
 // The plain client's frame (web/plain.html, no 3D): the section tabs on the left of the top bar (Board, Rooms,
-// Planning, Deploy, Review, Work, Settings), the pages (Board, Planning's Jira board, Deploy), the sidebar with the section's rooms and their tasks (holograms in
+// Planning, Deploy, Review, Work, Settings), the pages (Board, Planning's Jira board, Deploy, Review: ReviewPage.tsx), the sidebar with the section's rooms and their tasks (holograms in
 // their task's color), the room in front with its type's tabs (model.ts: roomTabs; its board, sections.tsx, and the
 // panels, panels.tsx; a talking room's panel opens from its ⋯, in the header and its sidebar row), the ⌘K switcher (with the game's finder) and one-key jumps (1–9 a task by its number, j/k the
 // next or previous one, t the terminal in front's room or task, as the game's T), also over the conversation's menus.
@@ -13,6 +13,7 @@ import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, 
 import { PANELS, slots, hud, type PanelProps } from './slots';
 import { boardOf } from './sections';
 import { Board } from './Board';
+import { ReviewPage } from './ReviewPage';
 import { Stage, openTerminalOf } from './panels';
 import { writing, keyboard } from '../ui-core/keyboard';
 import { juego } from '../ui/gameState';
@@ -217,7 +218,7 @@ export function Shell() {
       && !!document.querySelector('.plain-main [data-intercom-frame]') && jump(e), true);
     return () => { window.removeEventListener('keydown', onKey); off(); };
   }, []);
-  const body = section === 'board' ? <Board rooms={all} /> : section === 'planning' ? <PlanningPage /> : section === 'deploy' ? <DeployPage />
+  const body = section === 'board' ? <Board rooms={all} /> : section === 'planning' ? <PlanningPage /> : section === 'deploy' ? <DeployPage /> : section === 'review' ? <ReviewPage />
     : <><Sidebar rooms={all.filter(r => r.section === section)} all={all} /><Main rooms={all.filter(r => r.section === section)} /></>;
   return (
     <div className="plain-frame">

@@ -17,7 +17,6 @@ export const PLAIN: Record<string, LocalizedText> = {
   'plain.panel.conversation': { es: 'Conversación', en: 'Conversation' },
   'plain.panel.taskprs': { es: 'PRs', en: 'PRs' },
   'plain.panel.git': { es: 'Git', en: 'Git' },
-  'plain.panel.review': { es: 'Revisión', en: 'Review' },
   'plain.urgency.waiting': { es: 'Te espera', en: 'Waiting for you' },
   'plain.urgency.error': { es: 'Ha fallado', en: 'Failed' },
   'plain.urgency.unread': { es: 'Sin leer', en: 'Unread' },
@@ -108,4 +107,10 @@ export const PLAIN: Record<string, LocalizedText> = {
   'plain.convo.discardAsk': { es: '¿Eliminar el worktree y su rama?', en: 'Delete the worktree and its branch?' },
   'plain.convo.discardYes': { es: 'Desechar', en: 'Discard' },
   'plain.convo.noCopy': { es: 'Este worktree aún no tiene holograma con quien hablar', en: 'This worktree has no hologram to talk to yet' },
+  'plain.review.list': { es: 'Revisiones', en: 'Reviews' },
+  'plain.review.listHint': { es: 'Clic o Enter: su conversación junto al tablero · Esc la cierra', en: 'Click or Enter: its conversation beside the board · Esc closes it' },
+  'plain.review.none': { es: 'Ninguna abierta: Enter en una tarjeta del tablero la empieza', en: 'None open: Enter on a board card starts one' },
+  'plain.review.git': { es: 'Git', en: 'Git' },
+  'plain.review.gitHint': { es: 'El cliente git, en la pestaña de Control de versiones (G)', en: 'The git client, in Version Control\'s tab (G)' },
+  'plain.review.close': { es: 'Volver al tablero solo (Esc)', en: 'Back to the board alone (Esc)' },
 };

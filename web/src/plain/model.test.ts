@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar, hasDots, OPTIONS } from './model';
+import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar, hasDots, OPTIONS, reviewRows } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -141,8 +141,7 @@ describe('which tabs a room gets', () => {
     expect(['repo', 'bridge', 'coordination'].every(hasDots)).toBe(true);
     expect(['review', 'git', 'vault', 'gate', 'options'].some(hasDots)).toBe(false);
   });
-  it('Review its board, conversation and Git, Version Control its Git client, the rest only their board', () => {
-    expect(roomTabs('review', false)).toEqual(['review', 'conversation', 'git']);
+  it('Version Control its Git client, the rest only their board (Review is a page)', () => {
     expect(roomTabs('git', false)).toEqual(['git']);
     for (const type of ['comms', 'calendar', 'vault', 'gate']) expect(roomTabs(type, false)).toEqual(['room']);
   });
@@ -152,11 +151,12 @@ describe('which section a room goes in', () => {
   it('the Vault is in Settings, with the options', () => {
     expect([sectionOf('vault'), sectionOf('options'), sectionOf('gate'), sectionOf('bridge')]).toEqual(['settings', 'settings', 'settings', 'settings']);
   });
-  it('Planning is only the Planning room\'s Jira board, a page with no sidebar; the Logistics room talks in Rooms', () => {
+  it('Planning and Review are pages with no sidebar; the Logistics room talks in Rooms', () => {
     expect(sectionOf('logistics')).toBe('planning');
     expect(sectionOf('coordination')).toBe('rooms');
-    expect((['board', 'planning', 'deploy'] as const).some(hasSidebar)).toBe(false);
-    expect((['rooms', 'review', 'work', 'settings'] as const).every(hasSidebar)).toBe(true);
+    expect(sectionOf('review')).toBe('review');
+    expect((['board', 'planning', 'deploy', 'review'] as const).some(hasSidebar)).toBe(false);
+    expect((['rooms', 'work', 'settings'] as const).every(hasSidebar)).toBe(true);
   });
 });
 
@@ -173,13 +173,13 @@ describe('the conversation rail\'s actions', () => {
 
 describe('«go to» (shelter:go)', () => {
   const shown = (type: string, to: ReturnType<typeof goTarget>) => to.panel && roomTabs(type, !!to.task).includes(to.panel);
-  it('a review\'s copy, a compare reviewer or the Review room\'s main copy: its conversation tab, docked', () => {
-    const copy = goTarget('review', 'wt:/reviews/web-12', { room: 'review' }, 'review', 'review', true);
-    expect(copy).toEqual({ go: true, roomId: 'review', section: 'review', task: taskId('review', '/reviews/web-12'), panel: 'conversation' });
-    expect(shown('review', copy)).toBe(true);
-    const main = goTarget('review', 'room:review', { room: 'review' }, 'review', 'a', true);
-    expect(main).toEqual({ go: true, roomId: 'review', section: 'review', task: null, panel: 'conversation' });
-    expect(shown('review', main)).toBe(true);
+  it('talking to a review docks it beside the Review board: a compare reviewer, the Review room\'s main copy, a PR\'s copy in its repo room', () => {
+    expect(goTarget('review', 'wt:/reviews/web-12', { room: 'review' }, 'review', 'a', true)).toEqual({ go: false, section: 'review', dock: 'wt:/reviews/web-12' });
+    expect(goTarget('review', 'room:review', { room: 'review' }, 'review', 'review', true)).toEqual({ go: false, section: 'review', dock: 'room:review' });
+    expect(goTarget('a', 'wt:/a/.claude/worktrees/review-web-12', { room: 'a' }, 'repo', 'a', true, true)).toEqual({ go: false, section: 'review', dock: 'wt:/a/.claude/worktrees/review-web-12' });
+  });
+  it('the Review room without talking goes to the Review page', () => {
+    expect(goTarget('review', undefined, undefined, 'review', 'a')).toEqual({ go: true, roomId: 'review', section: 'review', task: undefined });
   });
   it('a task in a repo room, from anywhere; a room alone keeps its view and, in front, stays', () => {
     const to = goTarget('review', 'wt:/a/.claude/worktrees/ABC-12', { room: 'a' }, 'repo', 'review', true);
@@ -187,5 +187,26 @@ describe('«go to» (shelter:go)', () => {
     expect(shown('repo', to)).toBe(true);
     expect(goTarget('a', undefined, undefined, 'repo', 'b')).toEqual({ go: true, roomId: 'a', section: 'rooms', task: undefined });
     expect(goTarget('a', undefined, undefined, 'repo', 'a').go).toBe(false);
+  });
+});
+
+describe('the Review page\'s list', () => {
+  const review = (key: string, extra: any = {}): any => ({ key, title: 'T ' + key, column: 'review', prs: [], updated: 0, started: false, ...extra });
+  const reviews = [review('o/web#12', { task: 'WEB-12', started: true, folder: '/s/salas/review/o-web-12' }), review('o/api#3'), review('o/app#7', { started: true, folder: '/a/.claude/worktrees/o-app-7' })];
+  const ss: any = {
+    m: session('m', 'review', '/s/salas/review', { unread: true }),
+    w: session('w', 'review', '/s/salas/review/o-web-12', { state: 'waiting' }),
+    c: session('c', 'review', '/s/salas/review/reviewer-qa'),
+    x: session('x', 'a', '/a/.claude/worktrees/o-app-7', { state: 'closed' }),
+  };
+  it('the Review room\'s main copy first, then each started review by its task or key; not a review never opened', () => {
+    const rows = reviewRows(reviews, ss, 'Review');
+    expect(rows.map(r => [r.place, r.label])).toEqual([['room:review', 'Review'], ['wt:/s/salas/review/o-web-12', 'WEB-12'], ['wt:/a/.claude/worktrees/o-app-7', 'o/app#7']]);
+  });
+  it('each with its open conversations\' most urgent state; a compare reviewer\'s neither a row nor the main copy\'s', () => {
+    const [main, web, app] = reviewRows(reviews, ss, 'Review', ['/s/salas/review/reviewer-qa', '/s/salas/review/o-web-12']);
+    expect([main.conversations, main.urgency]).toEqual([1, 'unread']);
+    expect([web.conversations, web.urgency]).toEqual([1, 'waiting']);
+    expect([app.conversations, app.urgency]).toEqual([0, 'idle']);
   });
 });

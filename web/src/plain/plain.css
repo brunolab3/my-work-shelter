@@ -118,3 +118,13 @@ button:focus:not(:focus-visible) { outline: none; }
 .plain-room-line:hover .plain-dots-row, .plain-room.here + .plain-dots-row, .plain-dots-row.selected { visibility: visible; }
 .plain-dots:hover, .plain-dots-row:hover { color: var(--cream); }
 .plain-dots.selected, .plain-dots-row.selected { color: #062010; background: var(--phosphor); box-shadow: 0 0 8px rgba(157,255,184,.35); }
+/* the Review page (ReviewPage.tsx): the open reviews, the board and, when one is docked, its conversation beside it */
+.plain-review { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.plain-review-list { flex: none; width: 230px; }
+.plain-review-head { margin: 4px 14px 6px; font: 700 12px var(--t-label); letter-spacing: .14em; text-transform: uppercase; color: var(--amber); }
+.plain-review-board { flex: 1 1 0; min-width: 0; }
+.plain-review-dock { flex: 1.25 1 0; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid #000; box-shadow: inset 1px 0 0 var(--edge); }
+.plain-review-dock > .plain-header { align-items: center; min-width: 0; }
+.plain-review-dock > .plain-header > b { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain-review-dock > .plain-header > .plain-chip { margin-left: auto; flex: none; }
+.plain-review-dock > .plain-convo { padding-left: 6px; }

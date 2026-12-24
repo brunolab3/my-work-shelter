@@ -4,10 +4,11 @@
 import type { ComponentType } from 'react';
 import { Store } from '../ui/store';
 
-export const PANELS = ['conversation', 'taskprs', 'git', 'review'] as const;
+export const PANELS = ['conversation', 'taskprs', 'git'] as const;
 export type PanelId = typeof PANELS[number];
-/** What a panel receives: the room in front and, when one is picked, its task's worktree */
-export interface PanelProps { roomId: string; task?: { key: string; branch: string; path: string } }
+/** What a panel receives: the room in front and, when one is picked, its task's worktree; `docked`, a review's
+ *  conversation beside the Review board (ReviewPage.tsx), closes it */
+export interface PanelProps { roomId: string; task?: { key: string; branch: string; path: string }; docked?: () => void }
 
 export const slots = new Store<Partial<Record<PanelId, ComponentType<PanelProps>>>>({});
 export const registerPanel = (name: PanelId, panel: ComponentType<PanelProps>) => slots.set({ [name]: panel });

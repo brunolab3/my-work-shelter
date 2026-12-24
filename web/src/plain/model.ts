@@ -4,6 +4,7 @@
 // its room's task board (title, PR rollup: shared/roomBoard.ts). Pure, for tests.
 import type { InfoRepo, SessionSummary, Visitor } from '@shared/protocol';
 import type { PRBoard } from '@shared/board';
+import type { Review } from '@shared/reviews';
 import type { ScheduledMessage } from '@shared/scheduled';
 import { flaggedIds } from '@shared/flagged';
 import { copyQueuedMark, flaggedMark, queuedMark, scheduledMarks, placeKey } from '@shared/placeMarks';
@@ -13,10 +14,11 @@ import { taskColor, worktreeTask } from '@shared/tasks';
 import { t } from '@shared/language';
 import type { PanelId } from './slots';
 
-/** The plain client's top tabs. Board, Planning (the Planning room's Jira board) and Deploy (the Logistics room's
- *  deployment plan) are pages; the rest list their rooms in the sidebar. The Logistics room (coordination) talks in
- *  Rooms; Settings has the game's options (OPTIONS, not a room), the Vault, the Gate and the Bridge. The game-only rooms
- *  (hydroponics, gallery, disco, bodyshop) have none */
+/** The plain client's top tabs. Board, Planning (the Planning room's Jira board), Deploy (the Logistics room's
+ *  deployment plan) and Review (the Review board with each review's conversation beside it) are pages; the rest list
+ *  their rooms in the sidebar. The Logistics room (coordination) talks in Rooms; Settings has the game's options
+ *  (OPTIONS, not a room), the Vault, the Gate and the Bridge. The game-only rooms (hydroponics, gallery, disco,
+ *  bodyshop) have none */
 export const SECTIONS = ['board', 'rooms', 'planning', 'deploy', 'review', 'work', 'settings'] as const;
 export type Section = typeof SECTIONS[number];
 const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'planning', coordination: 'rooms', review: 'review', git: 'work', comms: 'work', calendar: 'work', vault: 'settings', bridge: 'settings', gate: 'settings', options: 'settings' };
@@ -24,16 +26,14 @@ const SECTION_OF: Record<string, Section> = { repo: 'rooms', logistics: 'plannin
  *  own (no room has this id) */
 export const OPTIONS = ':options';
 export const sectionOf = (roomType: string): Section | undefined => SECTION_OF[roomType];
-export const hasSidebar = (s: Section) => s !== 'board' && s !== 'planning' && s !== 'deploy';
+export const hasSidebar = (s: Section) => s !== 'board' && s !== 'planning' && s !== 'deploy' && s !== 'review';
 
 /** A room's tabs, by its type, the first one where it opens: where one talks to a dweller (repo rooms, Logistics, the
- *  Bridge) the conversation and the room panel (shown by its ⋯, hasDots, not as a tab), or on a task the conversation and its PRs; the Review room its board,
- *  its conversation and Git, or on a review's copy (its tasks: a PR's review, a compare reviewer) its conversation and
- *  the board, so the board's ways to a review's conversation (`shelter:go` with `talk`, world.ts) land there; Version
- *  Control its Git client; the rest (Comms, Calendar, Vault, Gate) only their board. Planning is a page */
+ *  Bridge) the conversation and the room panel (shown by its ⋯, hasDots, not as a tab), or on a task the conversation
+ *  and its PRs; Version Control its Git client; the rest (Comms, Calendar, Vault, Gate) only their board. Planning and
+ *  Review are pages */
 export function roomTabs(roomType: string, onTask: boolean): (PanelId | 'room')[] {
   if (hasDots(roomType)) return onTask ? ['conversation', 'taskprs'] : ['conversation', 'room'];
-  if (roomType === 'review') return onTask ? ['conversation', 'review'] : ['review', 'conversation', 'git'];
   return roomType === 'git' ? ['git'] : ['room'];
 }
 
@@ -131,15 +131,31 @@ export function placeOfView(roomId: string, taskPath: string | undefined, copies
 }
 /** Where «go to» (`shelter:go`, world.ts) takes the view: `talker` is the place's (its room may differ from `roomId`),
  *  `roomType` that room's. A worktree's place is its room's task, a room's its main copy (task null), a room alone keeps
- *  its view (task undefined) and, already in front, doesn't move (`go` false); `talk` shows its conversation tab
- *  (roomTabs: the Review room's copies have one too) */
-export function goTarget(roomId: string | undefined, place: string | undefined, talker: { room: string } | undefined, roomType: string | undefined, current: string | undefined, talk = false):
-  { go: boolean; roomId?: string; section: Section; task?: string | null; panel?: 'conversation' } {
+ *  its view (task undefined) and, already in front, doesn't move (`go` false); `talk` shows its conversation tab. Talking
+ *  to a review (`review`: the Review room's main copy, a compare reviewer, or a PR's review, whose copy may be in its
+ *  repo's room; the board's Enter, «Review», «💬 open conversation») docks it beside the Review board (`dock`) */
+export function goTarget(roomId: string | undefined, place: string | undefined, talker: { room: string } | undefined, roomType: string | undefined, current: string | undefined, talk = false, review = false):
+  { go: boolean; roomId?: string; section: Section; task?: string | null; panel?: 'conversation'; dock?: string } {
+  if (talk && talker && place && (review || roomType === 'review')) return { go: false, section: 'review', dock: place };
   const room = talker?.room ?? roomId;
   const task = talker && place?.startsWith('wt:') ? taskId(room!, place.slice(3)) : talker ? null : undefined;
   const panel = talker && talk ? 'conversation' as const : undefined;
   return { go: !!room && (task !== undefined || room !== current), roomId: room, section: (roomType && sectionOf(roomType)) || 'rooms', task, ...(panel ? { panel } : {}) };
 }
+/** The Review page's side list: the Review room's main copy and every open review (a PR's copy, started from the board;
+ *  compare reviewers retire by themselves and are left out), each with its conversations' most urgent state. `copies`:
+ *  the Review room's copies' folders, whose conversations aren't its main copy's */
+export interface ReviewRow { place: string; key?: string; label: string; title?: string; conversations: number; urgency: Urgency }
+export function reviewRows(reviews: Review[], sessions: Record<string, SessionSummary>, roomName: string, copies: string[] = []): ReviewRow[] {
+  const open = Object.values(sessions).filter(s => s.state !== 'closed');
+  const onMain = open.filter(s => s.roomId === 'review' && !copies.some(f => inFolder(s, f)) && !reviews.some(r => r.folder && inFolder(s, r.folder)));
+  return [{ place: 'room:review', label: roomName, conversations: onMain.length, urgency: mostUrgent(onMain) },
+    ...reviews.filter(r => r.started && r.folder).map(r => {
+      const its = open.filter(s => inFolder(s, r.folder!));
+      return { place: 'wt:' + r.folder, key: r.key, label: r.task ?? r.key, title: r.title, conversations: its.length, urgency: mostUrgent(its) };
+    })];
+}
+
 /** The shell's own single keys (1–9 a task, j/k the next or previous one, t its terminal): typing them away from the
  *  composer jumps instead of writing */
 export const isJumpKey = (e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9jkt]$/.test(e.key);

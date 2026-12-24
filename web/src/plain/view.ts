@@ -8,19 +8,20 @@ import { SECTIONS, type Section } from './model';
 /** A room's tab: a panel, or `room` (its board, sections.tsx) */
 export type RoomPanel = PanelId | 'room';
 export interface RoomView { task?: string; panel: RoomPanel }
-// rail: the conversation's right rail is folded (Conversation.tsx)
-export interface PlainView { section: Section; sectionRoom: Partial<Record<Section, string>>; rooms: Record<string, Partial<RoomView>>; switcher: boolean; railFolded?: boolean }
+// rail: the conversation's right rail is folded (Conversation.tsx); review: the place whose conversation is docked
+// beside the Review board (ReviewPage.tsx)
+export interface PlainView { section: Section; sectionRoom: Partial<Record<Section, string>>; rooms: Record<string, Partial<RoomView>>; switcher: boolean; railFolded?: boolean; review?: string }
 
 const KEY = 'shelter.plain.view';
 function saved(): PlainView {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (v && v.rooms && typeof v.rooms === 'object') return { section: SECTIONS.includes(v.section) ? v.section : 'board', sectionRoom: v.sectionRoom ?? {}, rooms: v.rooms, switcher: false, railFolded: !!v.railFolded };
+    if (v && v.rooms && typeof v.rooms === 'object') return { section: SECTIONS.includes(v.section) ? v.section : 'board', sectionRoom: v.sectionRoom ?? {}, rooms: v.rooms, switcher: false, railFolded: !!v.railFolded, ...(typeof v.review === 'string' ? { review: v.review } : {}) };
   } catch {}
   return { section: 'board', sectionRoom: {}, rooms: {}, switcher: false };
 }
 export const view = new Store<PlainView>(saved());
-view.subscribe(() => { const { section, sectionRoom, rooms, railFolded } = view.get(); try { localStorage.setItem(KEY, JSON.stringify({ section, sectionRoom, rooms, railFolded })); } catch {} });
+view.subscribe(() => { const { section, sectionRoom, rooms, railFolded, review } = view.get(); try { localStorage.setItem(KEY, JSON.stringify({ section, sectionRoom, rooms, railFolded, review })); } catch {} });
 
 /** A room's own view; none yet, or a panel no longer known (an older saved view), opens on `first`. A task's PRs are
  *  only a task's: in its main copy the room shows its conversation */
@@ -31,13 +32,17 @@ export const roomView = (v: PlainView, roomId: string, first: RoomPanel = 'conve
 };
 export const currentRoom = (v: PlainView) => v.sectionRoom[v.section];
 export const showSection = (section: Section) => view.set({ section, switcher: false });
-/** Goes to a room in its section (its own view as left) or, with `task`, to that task in it (null: its main copy) */
+/** Goes to a room in its section (its own view as left) or, with `task`, to that task in it (null: its main copy); in
+ *  the Review page, a task (a review's copy, taskId's path) or the main copy docks its conversation beside the board */
 export function go(roomId: string, section: Section, task?: string | null) {
+  if (section === 'review') { view.set(v => ({ section, switcher: false, review: task ? 'wt:' + task.slice(roomId.length + 1) : task === null ? 'room:' + roomId : v.review })); return; }
   view.set(v => ({ section, sectionRoom: { ...v.sectionRoom, [section]: roomId }, switcher: false,
     rooms: task === undefined ? v.rooms : { ...v.rooms, [roomId]: { ...v.rooms[roomId], task: task ?? undefined } } }));
 }
 export function showPanel(panel: RoomPanel) {
   view.set(v => { const id = currentRoom(v); return id ? { rooms: { ...v.rooms, [id]: { ...v.rooms[id], panel } } } : {}; });
 }
+/** The Review page's docked conversation: a place, or none (the board alone) */
+export const dockReview = (place?: string) => view.set({ section: 'review', switcher: false, review: place });
 export const openSwitcher = (open: boolean) => view.set({ switcher: open });
 export const foldRail = (folded: boolean) => view.set({ railFolded: folded });
