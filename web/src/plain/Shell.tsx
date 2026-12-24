@@ -7,9 +7,11 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { t } from '@shared/language';
 import { live } from '../net/client';
-import { sidebar, matches, stepTask, taskPlaces, hasSidebar, hasDots, roomTabs, isJumpKey, SECTIONS, type PlainRoom, type PlainTask, type Match } from './model';
-import { Light, MarkTags, PRTag } from './rows';
-import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, type RoomPanel } from './view';
+import { sidebar, matches, stepTask, taskPlaces, hasSidebar, hasDots, roomTabs, isJumpKey, initials, OPTIONS, SECTIONS, type PlainRoom, type PlainTask, type Match, type Section } from './model';
+import { Light } from './rows';
+import { view, go, showPanel, showSection, openSwitcher, roomView, currentRoom, toggleStrip, type RoomPanel } from './view';
+import { Groups, useRoomMoves } from './groups';
+import { Store } from '../ui/store';
 import { PANELS, slots, hud, type PanelProps } from './slots';
 import { boardOf } from './sections';
 import { Board } from './Board';
@@ -48,49 +50,80 @@ function Dots({ room, className }: { room: PlainRoom; className: string }) {
   return <button className={className + (on ? ' selected' : '')} data-testid={`plain-dots-${room.id}`} aria-pressed={on} title={t('plain.roomPanel')} aria-label={t('plain.roomPanel')} onClick={open}>⋯</button>;
 }
 
+// The sidebar's rows say little, in two colours only: the light the state (waiting, working, error, unread) and, on a
+// task with a conversation open (its hologram), a bar in the task's colour; the rest is neutral text, ⚑ included. The
+// Board's cards keep the detail (PRs, ⏰, ±changes, visitors). The numbers 1–9 show while the pointer is on the list.
 function TaskRow({ task, n, room, selected }: { task: PlainTask; n: number; room: PlainRoom; selected: boolean }) {
-  const tip = [task.title, task.branch, task.conversations && t('plain.conversations', { n: task.conversations })].filter(Boolean).join(' · ');
+  const tip = [task.key, task.title, task.branch, task.conversations && t('plain.conversations', { n: task.conversations })].filter(Boolean).join(' · ');
   return (
     <button className={'plain-task' + (selected ? ' selected' : '') + (task.hologram ? ' hologram' : '')} onClick={() => go(room.id, room.section, task.id)} title={tip}
-      style={task.hologram ? { color: task.color } : undefined}>
+      style={task.hologram ? { '--task': task.color } as React.CSSProperties : undefined}>
       <Light urgency={task.urgency} />
       <span className="plain-key">{task.key}</span>
       {task.title && <span className="plain-dim plain-title">{task.title}</span>}
-      {task.hologram && <span className="plain-badge" style={{ borderColor: task.color }}>{t('plain.hologram')}</span>}
-      <MarkTags m={task} />
-      <PRTag task={task} />
-      {task.changes > 0 && <span className="plain-dim">±{task.changes}</span>}
+      {task.flagged && <span className="plain-dim" title={t('windows.flag.markTitle')}>{task.flagged}</span>}
       {n <= 9 && <kbd>{n}</kbd>}
     </button>
   );
 }
 
-function Sidebar({ rooms, all }: { rooms: PlainRoom[]; all: PlainRoom[] }) {
+// A room's row: its light, its name (its initials in the folded strip), its marks; moved by hand within its group
+// (the options, Settings' first row, are no room and don't move)
+function RoomRow({ r, here, selected, move }: { r: PlainRoom; here: boolean; selected: boolean; move?: ReturnType<typeof useRoomMoves> }) {
+  return (
+    <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (selected ? ' selected' : '') + (here ? ' here' : '') + (move?.mark(r) ?? '')}
+      onClick={() => go(r.id, r.section, null)} title={move ? t('plain.moveRoom', { name: r.name }) : r.name} {...move?.handlers(r)}>
+      <Light urgency={r.urgency} /><span className="plain-initials" aria-hidden>{initials(r.name)}</span><span className="plain-name">{r.name}</span>
+      {r.flagged && <span className="plain-dim" title={t('windows.flag.markTitle')}>{r.flagged}</span>}
+      {r.conversations > 0 && <span className="plain-dim plain-count" title={t('plain.conversations', { n: r.conversations })}>{r.conversations}</span>}
+    </button>
+  );
+}
+
+// the folded sidebar opens over the page while the pointer is on it (closing a moment after it leaves, so it doesn't
+// flicker), while the keyboard is in it, while ⌘K is open and for a moment after a jump (1–9, j/k: sidePeek)
+const CLOSE_MS = 350, PEEK_MS = 1500;
+const sidePeek = new Store({ n: 0 });
+function useOverlay(section: Section) {
+  const folded = view.use(v => (v.strip ?? []).includes(section)), switcher = view.use(v => v.switcher), peek = sidePeek.use(x => x.n);
+  const [hover, setHover] = useState(false), [focus, setFocus] = useState(false), [peeking, setPeeking] = useState(false);
+  const leave = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => { if (!peek) return; setPeeking(true); const h = setTimeout(() => setPeeking(false), PEEK_MS); return () => clearTimeout(h); }, [peek]);
+  useEffect(() => () => clearTimeout(leave.current), []);
+  const events = {
+    onMouseEnter: () => { clearTimeout(leave.current); setHover(true); },
+    onMouseLeave: () => { clearTimeout(leave.current); leave.current = setTimeout(() => setHover(false), CLOSE_MS); },
+    // the keyboard's focus (Tab), not a click's, which would keep it open once the pointer leaves
+    onFocus: (e: React.FocusEvent) => setFocus((e.target as HTMLElement).matches(':focus-visible')),
+    onBlur: (e: React.FocusEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false); },
+  };
+  return { folded, open: folded && (hover || focus || peeking || switcher), events };
+}
+
+function Sidebar({ rooms, all, section }: { rooms: PlainRoom[]; all: PlainRoom[]; section: Section }) {
   const v = view.use(x => x);
   const numbers = new Map(taskPlaces(all).map((p, i) => [p.task!, i + 1]));
-  const current = currentRoom(v);
+  const current = currentRoom(v), move = useRoomMoves(rooms, all), { folded, open, events } = useOverlay(section);
   return (
-    <nav className="plain-sidebar" data-testid="plain-sidebar" title={t('plain.keysHint')}>
-      {!rooms.length && <p className="plain-dim plain-pad">{t('plain.noRooms')}</p>}
-      {rooms.map(r => {
-        // a saved task whose worktree is gone counts as none (the main copy)
-        const here = current === r.id, saved = roomView(v, r.id).task, task = r.tasks.some(x => x.id === saved) ? saved : undefined;
-        return (
-          <div key={r.id} className="plain-room-group">
-            <div className="plain-room-line">
-            <button data-testid={`plain-room-${r.id}`} aria-current={here ? 'page' : undefined} className={'plain-room' + (here && !task ? ' selected' : '') + (here ? ' here' : '')} onClick={() => go(r.id, r.section, null)} title={r.name}>
-              <Light urgency={r.urgency} /><span className="plain-name">{r.name}</span>
-              <MarkTags m={r} />
-              {r.visitors > 0 && <span className="plain-mark" data-testid="plain-room-visitors" title={t('world.visitorOutside')}>↙ {r.visitors}</span>}
-              {r.conversations > 0 && <span className="plain-dim plain-count" title={t('plain.conversations', { n: r.conversations })}>{r.conversations}</span>}
-            </button>
-            {hasDots(r.type) && <Dots room={r} className="plain-dots-row" />}
+    <div className={'plain-side' + (folded ? ' strip' : '') + (open ? ' open' : '')} data-testid="plain-side" {...events}>
+      <nav className="plain-sidebar" data-testid="plain-sidebar" title={t('plain.keysHint')}>
+        <button className="plain-strip-pin" data-testid="plain-strip-pin" aria-pressed={!folded} title={t(folded ? 'plain.strip.pin' : 'plain.strip.fold')} onClick={() => toggleStrip(section)}>{folded ? '⇥' : '⇤'}</button>
+        {!rooms.length && <p className="plain-dim plain-pad">{t('plain.noRooms')}</p>}
+        <Groups rooms={rooms} scope={section}>{list => list.map(r => {
+          // a saved task whose worktree is gone counts as none (the main copy)
+          const here = current === r.id, saved = roomView(v, r.id).task, task = r.tasks.some(x => x.id === saved) ? saved : undefined;
+          return (
+            <div key={r.id} className="plain-room-group">
+              <div className="plain-room-line">
+                <RoomRow r={r} here={here} selected={here && !task} move={r.id === OPTIONS ? undefined : move} />
+                {hasDots(r.type) && <Dots room={r} className="plain-dots-row" />}
+              </div>
+              {r.tasks.map(x => <TaskRow key={x.id} task={x} n={numbers.get(x.id) ?? 99} room={r} selected={here && task === x.id} />)}
             </div>
-            {r.tasks.map(x => <TaskRow key={x.id} task={x} n={numbers.get(x.id) ?? 99} room={r} selected={here && task === x.id} />)}
-          </div>
-        );
-      })}
-    </nav>
+          );
+        })}</Groups>
+      </nav>
+    </div>
   );
 }
 
@@ -196,6 +229,7 @@ export function Shell() {
     const jump = (e: KeyboardEvent): boolean => {
       const v = view.get(), id = currentRoom(v), here = id && hasSidebar(v.section) ? { task: roomView(v, id).task } : undefined;
       let to;
+      if (e.key === '[') { if (!hasSidebar(v.section)) return false; toggleStrip(v.section); return true; }
       if (/^[1-9]$/.test(e.key)) to = taskPlaces(latest.current)[Number(e.key) - 1];
       else if (e.key === 'j' || e.key === 'k') to = stepTask(latest.current, here, e.key === 'j' ? 1 : -1);
       else if (e.key === 't' && id && here) {
@@ -203,7 +237,7 @@ export function Shell() {
         openTerminalOf(id, task);
         return true;
       }
-      if (to) go(to.roomId, to.section, to.task);
+      if (to) { go(to.roomId, to.section, to.task); sidePeek.set(x => ({ n: x.n + 1 })); }
       return !!to;
     };
     const onKey = (e: KeyboardEvent) => {
@@ -219,7 +253,7 @@ export function Shell() {
     return () => { window.removeEventListener('keydown', onKey); off(); };
   }, []);
   const body = section === 'board' ? <Board rooms={all} /> : section === 'planning' ? <PlanningPage /> : section === 'deploy' ? <DeployPage /> : section === 'review' ? <ReviewPage />
-    : <><Sidebar rooms={all.filter(r => r.section === section)} all={all} /><Main rooms={all.filter(r => r.section === section)} /></>;
+    : <><Sidebar rooms={all.filter(r => r.section === section)} all={all} section={section} /><Main rooms={all.filter(r => r.section === section)} /></>;
   return (
     <div className="plain-frame">
       <div className="plain-top">
@@ -229,7 +263,8 @@ export function Shell() {
           <button className="plain-game-view" onClick={() => switchView('game')}>{t('plain.gameView')}</button>
         </div>
       </div>
-      {loaded ? <div className="plain-body">{body}</div> : <div className="plain-body plain-empty">{t('plain.connecting')}</div>}
+      {/* until the first state, nothing: the loading screen (Loading.tsx) is over it */}
+      <div className="plain-body">{loaded && body}</div>
       {switcher && <Switcher rooms={all} />}
     </div>
   );

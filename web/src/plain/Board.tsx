@@ -12,6 +12,8 @@ import { UsageGraph } from '../ui/UsageGraph';
 import { go } from './view';
 import { boardCards, running, type PlainRoom, type PlainTask } from './model';
 import { Light, MarkTags, PRTag, shortTokens } from './rows';
+import { Groups, useRoomMoves } from './groups';
+import { roomOrderOf } from '@shared/roomOrder';
 
 const REFRESH_MS = 60_000;
 /** Polls a server action while mounted (every `ms`); undefined until its first answer */
@@ -51,11 +53,11 @@ function TaskLine({ room, task }: { room: PlainRoom; task: PlainTask }) {
 }
 
 // a room's card: its head (opens the room), its main copy's line and a row per worktree (each opens that task)
-function RoomCard({ room, tokens }: { room: PlainRoom; tokens: number }) {
+function RoomCard({ room, tokens, move }: { room: PlainRoom; tokens: number; move?: ReturnType<typeof useRoomMoves> }) {
   const m = room.main;
   return (
-    <div className="plain-card">
-      <button className="plain-card-head" data-testid={`plain-room-${room.id}`} onClick={() => go(room.id, room.section, null)} title={room.name}>
+    <div className={'plain-card' + (move?.mark(room) ?? '')}>
+      <button className="plain-card-head" data-testid={`plain-room-${room.id}`} onClick={() => go(room.id, room.section, null)} title={move ? t('plain.moveRoom', { name: room.name }) : room.name} {...move?.handlers(room)}>
         <Light urgency={room.urgency} /><b className="plain-name">{room.name}</b>
         {tokens > 0 && <span className="plain-dim">{t('plain.board.tokens', { n: shortTokens(tokens) })}</span>}
       </button>
@@ -76,11 +78,14 @@ function RoomCard({ room, tokens }: { room: PlainRoom; tokens: number }) {
 function RoomsBlock({ rooms }: { rooms: PlainRoom[] }) {
   const sessions = live.use(e => e.sessions);
   const [unfolded, setUnfolded] = useState(false);
-  const { cards, others } = useMemo(() => boardCards(rooms), [rooms]);
+  // the cards in use under their groups (each group in the saved order, whatever their sections), moved by hand within it
+  const settings = live.use(e => e.state?.settings);
+  const { cards, others } = useMemo(() => boardCards(rooms, roomOrderOf(settings)), [rooms, settings]);
+  const move = useRoomMoves(cards, rooms);
   const tokens = (id: string) => Object.values(sessions).filter(s => s.roomId === id).reduce((n, s) => n + (s.tokens ?? 0), 0);
   return (
     <Block id="rooms" title={t('plain.board.rooms')}>
-      <div className="plain-cards">{cards.map(r => <RoomCard key={r.id} room={r} tokens={tokens(r.id)} />)}</div>
+      <Groups rooms={cards} scope="board">{list => <div className="plain-cards">{list.map(r => <RoomCard key={r.id} room={r} tokens={tokens(r.id)} move={move} />)}</div>}</Groups>
       {others.length > 0 && <>
         <button className="plain-others" data-testid="plain-board-others" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
           {unfolded ? '▾' : '▸'} {t('plain.board.others', { n: others.length })}

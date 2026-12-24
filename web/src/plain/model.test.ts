@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar, hasDots, OPTIONS, reviewRows } from './model';
+import { grouped, stepRoom, initials, loadPhase, sidebar, stepTask, taskPlaces, matches, boardCards, running, taskId, placeOfView, isJumpKey, roomTabs, railActions, goTarget, sectionOf, hasSidebar, hasDots, OPTIONS, reviewRows } from './model';
 
 const wt = (path: string, branch: string, main = false) => ({ path, branch, main, changes: 0, advanced: 0 });
 const repo = (worktrees: any[]) => ({ path: '/r', exists: true, isGit: true, changes: 0, type: 'node', worktrees });
@@ -17,9 +17,30 @@ const sessions: any = {
 };
 
 describe('plain sidebar', () => {
-  const rooms = sidebar(state, repos, sessions), alpha = rooms[1];
+  const rooms = sidebar(state, repos, sessions), alpha = rooms.find(r => r.id === 'a')!;
   it('groups rooms by section, in the saved order within each, without the game-only rooms', () => {
-    expect(rooms.map(r => `${r.section}:${r.id}`)).toEqual(['rooms:b', 'rooms:a', 'work:g', `settings:${OPTIONS}`, 'settings:v']);
+    expect(sidebar(state, repos, {}).map(r => `${r.section}:${r.id}`)).toEqual(['rooms:b', 'rooms:a', 'work:g', `settings:${OPTIONS}`, 'settings:v']);
+  });
+  it('raises a room waiting for the Overseer to the top of its group, and its waiting tasks above the rest', () => {
+    expect(rooms.map(r => `${r.section}:${r.id}`)).toEqual(['rooms:a', 'rooms:b', 'work:g', `settings:${OPTIONS}`, 'settings:v']);
+    expect(alpha.tasks.map(t => t.key)).toEqual(['ABC-12', 'zeta']);
+    const zeta = { s9: session('s9', 'a', '/a/.claude/worktrees/shelter-zeta--1', { pendingCount: 1 }) };
+    expect(sidebar(state, repos, zeta).find(r => r.id === 'a')!.tasks.map(t => t.key)).toEqual(['zeta', 'ABC-12']);
+  });
+  it('groups a section\'s rooms by their repo area (SavedRoom.area), the rest ungrouped, each group in the saved order', () => {
+    const areas = { rooms: [{ id: 'p', name: 'Planning', type: 'coordination' }, { id: 'f', name: 'Front', type: 'repo', area: 'frontend' }, { id: 'c', name: 'Core', type: 'repo', area: 'critical' },
+      { id: 'b', name: 'Back', type: 'repo' }, { id: 'f2', name: 'Front 2', type: 'repo', area: 'frontend' }, { id: 'g', name: 'Git', type: 'git' }], settings: { comRoomOrder: ['f2', 'p'] } };
+    const l = sidebar(areas, {}, {});
+    expect(l.map(r => `${r.group}:${r.id}`)).toEqual(['frontend:f2', 'frontend:f', 'backend:p', 'backend:b', 'critical:c', 'none:g', `none:${OPTIONS}`]);
+    const g = grouped(l.filter(r => r.section === 'rooms'));
+    expect([g.headed, g.groups.map(x => `${x.group} ${x.rooms.length}`)]).toEqual([true, ['frontend 2', 'backend 2', 'critical 1']]);
+    // a section with no repo room shows no heading
+    expect(grouped(l.filter(r => r.section === 'work')).headed).toBe(false);
+    // ⇧↑ ⇧↓ only within a group
+    expect([stepRoom(l, 'f', -1), stepRoom(l, 'f', 1), stepRoom(l, 'b', 1)]).toEqual(['f2', undefined, undefined]);
+  });
+  it('names a room in the folded strip by its initials', () => {
+    expect(['Command Bridge', 'qa-alpha', 'Vault', 'b2b_iam', ''].map(initials)).toEqual(['CB', 'QA', 'VA', 'BI', '']);
   });
   it('Settings: the game\'s options, then the Vault, then the Gate and the Bridge in the saved order', () => {
     const st = { rooms: [{ id: 'bridge', name: 'Bridge', type: 'bridge' }, { id: 'gate', name: 'Gate', type: 'gate' }, { id: 'v', name: 'Vault', type: 'vault' }], settings: { comRoomOrder: ['bridge', 'gate'] } };
@@ -59,7 +80,9 @@ describe('plain sidebar', () => {
     expect(others.map(r => r.id)).toEqual(['b', 'g', 'v']);
     // a visitor or a mark keeps a room out of the fold
     const marked = sidebar(state, repos, sessions, { visitors: [{ roomId: 'b' } as any] });
-    expect(boardCards(marked).cards.map(r => r.id)).toEqual(['b', 'a']);
+    expect(boardCards(marked).cards.map(r => r.id)).toEqual(['a', 'b']);
+    // each group in the saved order across sections, the waiting rooms first
+    expect(boardCards(sidebar(state, repos, {}, { visitors: [{ roomId: 'a' }, { roomId: 'b' }, { roomId: 'g' }, { roomId: 'v' }] as any }), ['v', 'b', 'g']).cards.map(r => r.id)).toEqual(['b', 'a', 'v', 'g']);
   });
   it('names running conversations by room and task, newest first, without the closed ones', () => {
     const l = running(rooms, { ...sessions, s2: { ...sessions.s2, updated: 5 } });
@@ -208,5 +231,18 @@ describe('the Review page\'s list', () => {
     expect([main.conversations, main.urgency]).toEqual([1, 'unread']);
     expect([web.conversations, web.urgency]).toEqual([1, 'waiting']);
     expect([app.conversations, app.urgency]).toEqual([0, 'idle']);
+  });
+});
+
+describe('plain loading', () => {
+  const at = (x: Partial<Parameters<typeof loadPhase>[0]>) => loadPhase({ connected: false, restarting: false, synced: false, loadedOnce: false, ...x });
+  it('waits for the first full state, connecting then reading', () => {
+    expect([at({}), at({ connected: true }), at({ connected: true, synced: true, loadedOnce: true })]).toEqual(['connecting', 'reading', 'ready']);
+  });
+  it('covers the stale panels while the link is down and until the state comes again', () => {
+    expect([at({ loadedOnce: true }), at({ connected: true, loadedOnce: true })]).toEqual(['reconnecting', 'reading']);
+  });
+  it('says the server is restarting, live state or not', () => {
+    expect([at({ restarting: true, connected: true, synced: true, loadedOnce: true }), at({ restarting: true, loadedOnce: true })]).toEqual(['restarting', 'restarting']);
   });
 });

@@ -9,19 +9,22 @@ import { SECTIONS, type Section } from './model';
 export type RoomPanel = PanelId | 'room';
 export interface RoomView { task?: string; panel: RoomPanel }
 // rail: the conversation's right rail is folded (Conversation.tsx); review: the place whose conversation is docked
-// beside the Review board (ReviewPage.tsx)
-export interface PlainView { section: Section; sectionRoom: Partial<Record<Section, string>>; rooms: Record<string, Partial<RoomView>>; switcher: boolean; railFolded?: boolean; review?: string }
+// beside the Review board (ReviewPage.tsx); folded: the room groups folded, as `<section>:<group>` (the Board's as
+// `board:<group>`), each list its own; strip: the sections whose sidebar is folded to its strip
+export interface PlainView { section: Section; sectionRoom: Partial<Record<Section, string>>; rooms: Record<string, Partial<RoomView>>; switcher: boolean; railFolded?: boolean; review?: string; folded?: string[]; strip?: Section[] }
 
 const KEY = 'shelter.plain.view';
 function saved(): PlainView {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (v && v.rooms && typeof v.rooms === 'object') return { section: SECTIONS.includes(v.section) ? v.section : 'board', sectionRoom: v.sectionRoom ?? {}, rooms: v.rooms, switcher: false, railFolded: !!v.railFolded, ...(typeof v.review === 'string' ? { review: v.review } : {}) };
+    const list = (x: unknown) => (Array.isArray(x) ? x.filter(y => typeof y === 'string') : []);
+    if (v && v.rooms && typeof v.rooms === 'object') return { section: SECTIONS.includes(v.section) ? v.section : 'board', sectionRoom: v.sectionRoom ?? {}, rooms: v.rooms, switcher: false, railFolded: !!v.railFolded,
+      ...(typeof v.review === 'string' ? { review: v.review } : {}), folded: list(v.folded), strip: list(v.strip).filter((x): x is Section => SECTIONS.includes(x as Section)) };
   } catch {}
   return { section: 'board', sectionRoom: {}, rooms: {}, switcher: false };
 }
 export const view = new Store<PlainView>(saved());
-view.subscribe(() => { const { section, sectionRoom, rooms, railFolded, review } = view.get(); try { localStorage.setItem(KEY, JSON.stringify({ section, sectionRoom, rooms, railFolded, review })); } catch {} });
+view.subscribe(() => { const { section, sectionRoom, rooms, railFolded, review, folded, strip } = view.get(); try { localStorage.setItem(KEY, JSON.stringify({ section, sectionRoom, rooms, railFolded, review, folded, strip })); } catch {} });
 
 /** A room's own view; none yet, or a panel no longer known (an older saved view), opens on `first`. A task's PRs are
  *  only a task's: in its main copy the room shows its conversation */
@@ -46,3 +49,8 @@ export function showPanel(panel: RoomPanel) {
 export const dockReview = (place?: string) => view.set({ section: 'review', switcher: false, review: place });
 export const openSwitcher = (open: boolean) => view.set({ switcher: open });
 export const foldRail = (folded: boolean) => view.set({ railFolded: folded });
+const toggled = <T>(l: T[] | undefined, x: T) => (l ?? []).includes(x) ? (l ?? []).filter(y => y !== x) : [...(l ?? []), x];
+/** Folds or unfolds a room group in a list (`scope`: a section, or `board`) */
+export const foldGroup = (scope: string, group: string) => view.set(v => ({ folded: toggled(v.folded, `${scope}:${group}`) }));
+/** Pins a section's sidebar open or folds it to its strip (which opens over the page on hover or focus) */
+export const toggleStrip = (section: Section) => view.set(v => ({ strip: toggled(v.strip, section) }));

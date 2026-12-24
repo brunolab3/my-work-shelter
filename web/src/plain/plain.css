@@ -11,11 +11,39 @@ kbd { font: 600 10px var(--t-mono); color: #1b1a17; background: linear-gradient(
 .plain-body { flex: 1; display: flex; min-height: 0; }
 .plain-empty { align-items: center; justify-content: center; display: flex; color: var(--cream-dim); flex: 1; }
 .plain-dim { color: var(--cream-dim); }
-.plain-sidebar { width: 260px; overflow-y: auto; padding: 8px 0; background: var(--steel-2); border-right: 1px solid #000; box-shadow: inset -1px 0 0 var(--edge); scrollbar-color: var(--edge) transparent; }
+.plain-side { flex: none; width: 260px; position: relative; display: flex; }
+.plain-sidebar { flex: 1; min-width: 0; overflow-y: auto; padding: 24px 0 8px; position: relative; background: var(--steel-2); border-right: 1px solid #000; box-shadow: inset -1px 0 0 var(--edge); scrollbar-color: var(--edge) transparent; }
+.plain-strip-pin { position: absolute; top: 3px; right: 6px; z-index: 1; width: 18px; color: var(--cream-dim); text-align: center; }
+.plain-strip-pin:hover { color: var(--amber); }
+/* folded: a strip of lights and initials; open (hover, focus, ⌘K, a jump: Shell.tsx) the whole list over the page */
+.plain-side.strip { width: 44px; }
+.plain-side.strip .plain-sidebar { position: absolute; top: 0; bottom: 0; left: 0; width: 44px; z-index: 6; overflow-x: hidden; scrollbar-width: none; }
+.plain-side.strip .plain-strip-pin { right: auto; left: 13px; }
+.plain-side.strip.open .plain-sidebar { width: 260px; box-shadow: inset -1px 0 0 var(--edge), 8px 0 24px rgba(0,0,0,.6); scrollbar-width: thin; }
+.plain-initials { display: none; font-size: 10.5px; font-weight: 600; }
+.plain-side.strip:not(.open) .plain-initials { display: inline; }
+.plain-side.strip:not(.open) :is(.plain-dots-row, .plain-name, .plain-count, .plain-task, .plain-group-name, .plain-group-arrow, .plain-group-count, .plain-pad, .plain-room > .plain-dim) { display: none; }
+.plain-side.strip:not(.open) .plain-room { padding: 3px 0 3px 8px; gap: 5px; }
+.plain-side.strip:not(.open) .plain-group-head { padding: 6px 0 2px; justify-content: center; }
+/* a group's heading: neutral, its area's code letter alone in the strip */
+.plain-group-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 14px 2px; box-sizing: border-box; font: 700 11px var(--t-label); letter-spacing: .12em; text-transform: uppercase; color: var(--cream-dim); }
+.plain-group-head:hover { color: var(--cream); }
+.plain-group-code { display: none; }
+.plain-side.strip:not(.open) .plain-group-code { display: inline; border-top: 1px solid var(--edge); padding-top: 3px; }
+.plain-group-count { margin-left: auto; letter-spacing: 0; }
+.plain-block .plain-group-head { padding: 6px 0 6px; }
+/* moving a room by hand: the one dragged dims, a line where it will land */
+.plain-room.dragging, .plain-card.dragging { opacity: .45; }
+.plain-room.drop-before, .plain-card.drop-before { box-shadow: inset 0 2px 0 var(--amber); }
+.plain-room.drop-after, .plain-card.drop-after { box-shadow: inset 0 -2px 0 var(--amber); }
 .plain-room, .plain-task { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 14px; box-sizing: border-box; }
 .plain-room { font-weight: 600; }
 .plain-room.here { color: var(--phosphor); }
-.plain-task { padding-left: 30px; }
+.plain-task { padding-left: 30px; position: relative; }
+/* a task with a conversation open (its hologram): a bar in its colour; the numbers only while the pointer is on the list */
+.plain-task.hologram::before { content: ''; position: absolute; left: 22px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--task); }
+.plain-sidebar kbd { visibility: hidden; }
+.plain-sidebar:hover kbd { visibility: visible; }
 .plain-room:hover, .plain-task:hover { background: #2b2722; }
 .plain-room.selected, .plain-task.selected { background: var(--phosphor-bg); box-shadow: inset 2px 0 0 var(--phosphor); color: var(--phosphor); }
 .plain-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

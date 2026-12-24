@@ -11,12 +11,13 @@ import './world';
 import './panels';
 import { Windows, qaWindows } from './windows';
 import { view } from './view';
+import { Loading } from './Loading';
 import './plain.css';   // after the game's styles.css (panels.tsx, windows.tsx): plain's layout on the game's variables and classes
 
 hiddenNoticeGroups.add('reward');   // the economy is the game's: no «Néstor has finished: +n scrap» here (rewardNotice.ts)
 document.documentElement.lang = language();
 document.title = t('plain.title');
-createRoot(document.getElementById('plain')!).render(<><Windows /><Shell /></>);   // the windows first: windows.tsx
+createRoot(document.getElementById('plain')!).render(<><Windows /><Shell /><Loading /></>);   // the windows first: windows.tsx
 client.connect();
 // as the game's entry: the page's background state (nothing 3D to pause), then the app window's ties (appWindow.ts)
 watchFirstMap(() => {});

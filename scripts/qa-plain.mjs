@@ -121,6 +121,30 @@ try {
   if (gameErrors.length) console.log(`note: the game page threw ${gameErrors.length} error(s), not counted: ${[...new Set(gameErrors)].slice(0, 3).join(' | ').slice(0, 300)}`);
   await game.close();
 
+  // the loading screen (Loading.tsx): the server's messages held back by a routed socket, the page shows the game's
+  // loader, not empty panels, until the first full state; and again when the link drops, until the state comes again
+  {
+    const lp = await b.newPage({ viewport: { width: 1400, height: 900 } });
+    await lp.addInitScript(() => { try { localStorage.setItem('shelter.language', 'en'); } catch {} });
+    let hold = true, current = null; const held = [];
+    await lp.routeWebSocket(/\/ws\?/, ws => { current = ws; const server = ws.connectToServer(); server.onMessage(m => (hold ? held.push([ws, m]) : ws.send(m))); });
+    const release = () => { hold = false; for (const [w, m] of held.splice(0)) if (w === current) w.send(m); };
+    const phase = () => lp.$eval(id('plain-loading'), x => x.dataset.phase).catch(() => null);
+    await lp.goto(withToken(`http://127.0.0.1:${PORT}/plain.html`), { waitUntil: 'load' }); await sleep(800);
+    const first = await phase(), panels = await lp.$$eval('[data-testid="plain-sidebar"], [data-testid="plain-board"]', l => l.length);
+    await lp.screenshot({ path: `${dir}/plain-loading.png` });
+    check(first === 'reading' && !panels, `before the first state, the loader and no panels (phase ${first}, ${panels} panels)`);
+    release();
+    check(await lp.waitForSelector(id('plain-loading'), { state: 'detached', timeout: 5000 }).then(() => true, () => false) && !!(await lp.$(id('plain-board'))), 'with the state in, the loader fades out over the board');
+    hold = true; await current.close(); await sleep(1200);
+    const again = await phase();
+    await lp.screenshot({ path: `${dir}/plain-reconnecting.png` });
+    check(again === 'reconnecting' || again === 'reading', `the link dropped, the loader covers the stale page (phase ${again})`);
+    release();
+    check(await lp.waitForSelector(id('plain-loading'), { state: 'detached', timeout: 8000 }).then(() => true, () => false), 'reconnected with the state, the loader goes');
+    await lp.close();
+  }
+
   const pg = await b.newPage({ viewport: { width: 1400, height: 900 } });
   pg.on('pageerror', e => check(false, 'page error: ' + e.message));
   await pg.addInitScript(() => { try { localStorage.setItem('shelter.language', 'en'); } catch {} });   // not in a sandboxed page (⌘F's)
@@ -155,6 +179,51 @@ try {
   await pg.waitForSelector(`[data-testid^="plain-room-"]`, { timeout: 15000 }).catch(() => {});
   const rooms = await pg.$$eval(`[data-testid^="plain-room-"]`, xs => xs.map(x => x.dataset.testid.slice('plain-room-'.length)));
   check(rooms.length >= 2, 'the test shelter\'s rooms are listed: ' + rooms.join(', '));
+  // ordering by hand: ⇧↓ on qa-alpha moves it below qa-beta (both Backend), into the saved order the intercom bar uses
+  // too; a drag moves it back
+  const order = () => pg.$$eval(`${id('plain-sidebar')} [data-testid^="plain-room-qa-"]`, xs => xs.map(x => x.dataset.testid.slice(11)));
+  const saved = () => pg.evaluate(() => (window.__live.get().state.settings.comRoomOrder ?? []).filter(x => x.startsWith('qa-')));
+  const before = await order();
+  await pg.focus(id(`plain-room-${before[0]}`)); await pg.keyboard.press('Shift+ArrowDown'); await sleep(600);
+  const moved = await order();
+  await pg.screenshot({ path: `${dir}/plain-reorder.png` });
+  check(before.length === 2 && moved.join() === [...before].reverse().join() && (await saved()).join() === moved.join() && await pg.evaluate(f => document.activeElement?.dataset.testid === `plain-room-${f}`, before[0]),
+    `⇧↓ moves a room down its group, saved as comRoomOrder, keeping the focus (${before} → ${moved})`);
+  await pg.dragAndDrop(id(`plain-room-${before[0]}`), id(`plain-room-${before[1]}`)); await sleep(600);
+  check((await order()).join() === before.join(), `dragging it onto the other moves it back (${await order()})`);
+  // grouped by the repo area: qa-beta made Frontend gets its own heading, above Backend; the Logistics room is Ungrouped
+  await pg.evaluate(() => window.__client.action('room.area', { roomId: 'qa-beta', area: 'frontend' })); await sleep(600);
+  const heads = await pg.$$eval(`${id('plain-sidebar')} .plain-group`, xs => xs.map(x => `${x.dataset.group}:${[...x.querySelectorAll('[data-testid^="plain-room-"]')].map(r => r.dataset.testid.slice(11)).join('+')}`));
+  check(heads.join() === 'frontend:qa-beta,backend:qa-alpha,none:tareas', `the Rooms sidebar's groups: ${heads.join(', ')}`);
+  await pg.screenshot({ path: `${dir}/plain-groups.png` });
+  await pg.click(id('plain-group-rooms-none')); await sleep(200);
+  const shut = !(await pg.$(id('plain-room-tareas')));
+  await pg.click(id('plain-tab-work')); await pg.click(id('plain-tab-rooms')); await sleep(200);
+  check(shut && !(await pg.$(id('plain-room-tareas'))) && !!(await pg.$(`${id('plain-sidebar')} .plain-group`)), 'a group folds, and stays folded back in its section');
+  await pg.click(id('plain-group-rooms-none')); await sleep(200);
+  // folded to a strip ([): lights and initials, the page nearly full width; the pointer opens it over the page without
+  // moving it, and it closes a moment after leaving; a jump (j) opens it for a moment; ⇤ pins it open again
+  const box = sel => pg.$eval(sel, x => { const r = x.getBoundingClientRect(); return { left: r.left, width: r.width }; });
+  await pg.mouse.move(900, 500); await sleep(600); await pg.keyboard.press('['); await sleep(300);
+  const strip = await box(id('plain-sidebar')), main0 = await box('.plain-main');
+  await pg.screenshot({ path: `${dir}/plain-strip.png` });
+  check(await pg.$eval(id('plain-side'), x => x.classList.contains('strip') && !x.classList.contains('open')) && strip.width < 60 && main0.left < 60, `[ folds the sidebar to a strip (${strip.width} px, the page from ${main0.left} px)`);
+  await pg.hover(id('plain-sidebar'), { position: { x: 20, y: 200 } }); await sleep(300);
+  const over = await box(id('plain-sidebar')), main1 = await box('.plain-main');
+  await pg.screenshot({ path: `${dir}/plain-strip-open.png` });
+  check(over.width > 200 && main1.left === main0.left, `hovering opens it over the page without moving it (${over.width} px, the page still at ${main1.left} px)`);
+  await pg.mouse.move(900, 500); await sleep(150);
+  const stays = await pg.$eval(id('plain-side'), x => x.classList.contains('open')); await sleep(500);
+  check(stays && !(await pg.$eval(id('plain-side'), x => x.classList.contains('open'))), 'it closes a moment after the pointer leaves, not at once');
+  await pg.keyboard.press('j'); await sleep(200);
+  check(await pg.$eval(id('plain-side'), x => x.classList.contains('open')), 'a jump (j) opens it for a moment');
+  await pg.keyboard.press('k'); await sleep(200);
+  // (j may land in another section's task: back to Rooms, still folded there)
+  await sleep(1800); await pg.click(id('plain-tab-rooms')); await sleep(200); await pg.click(id('plain-strip-pin')); await sleep(300);
+  const pinned = await box('.plain-main');
+  await pg.mouse.move(900, 500); await sleep(500);
+  await pg.screenshot({ path: `${dir}/plain-pinned.png` });
+  check(!(await pg.$eval(id('plain-side'), x => x.classList.contains('strip'))) && pinned.left > 200, 'its ⇤ / ⇥ button pins it open again');
   // (a repo room: the Logistics room, also in Rooms, comes first)
   if (rooms.includes('qa-alpha')) {
     await pg.click(id('plain-room-qa-alpha')); await sleep(300);
@@ -399,7 +468,7 @@ try {
   }
   if (rooms.length >= 2) {
     const to = rooms[rooms.length - 1];
-    const name = (await pg.$eval(id('plain-room-' + to), x => x.textContent ?? '')).trim();
+    const name = (await pg.$eval(id('plain-room-' + to), x => x.querySelector('.plain-name')?.textContent ?? '')).trim();
     await pg.keyboard.press('Meta+k');
     check(await pg.waitForSelector(id('plain-switcher'), { state: 'visible', timeout: 5000 }).then(() => true, () => false), '⌘K opens the switcher');
     await pg.keyboard.type(name); await sleep(200); await pg.keyboard.press('Enter'); await sleep(400);
@@ -468,9 +537,11 @@ try {
     check(!(await pg.$(side)), 'opening the same page while in front closes it');
     await pg.evaluate(() => window.__windows.browsers.set({ list: [] })); await sleep(200);
   } else check(false, 'the review side page opens');
-  // the sidebar carries the shelter's marks: the bridge's ⏰ under Settings
+  // the sidebar's rows say little: the bridge's ⏰ is the Board's card's, not its sidebar row's
   await pg.click(id('plain-tab-settings')); await sleep(300);
-  check(await pg.waitForSelector(`${id('plain-room-bridge')} [data-testid="plain-mark"]`, { timeout: 10000 }).then(x => x.textContent()).then(x => x.startsWith('⏰'), () => false), 'the sidebar shows the bridge\'s ⏰ scheduled mark');
+  check(await pg.waitForSelector(id('plain-room-bridge'), { timeout: 10000 }).then(x => x.textContent()).then(x => !x.includes('⏰'), () => false), 'the sidebar\'s bridge row carries no ⏰');
+  await pg.click(id('plain-tab-board'));
+  check(await pg.waitForSelector(`.plain-card:has(${id('plain-room-bridge')}) [data-testid="plain-mark"]`, { timeout: 10000 }).then(x => x.textContent()).then(x => x.startsWith('⏰'), () => false), 'the Board\'s bridge card shows its ⏰ scheduled mark');
   // the Deploy tab is the game's deployment board
   await pg.click(id('plain-tab-deploy')); await sleep(500);
   check(await pg.waitForSelector(`${id('plain-deploy')} .device`, { timeout: 10000 }).then(() => true, () => false), 'Deploy shows the game\'s deployment board');

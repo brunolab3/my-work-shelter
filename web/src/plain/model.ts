@@ -10,6 +10,7 @@ import { flaggedIds } from '@shared/flagged';
 import { copyQueuedMark, flaggedMark, queuedMark, scheduledMarks, placeKey } from '@shared/placeMarks';
 import { boardRows, type PRRollup } from '@shared/roomBoard';
 import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
+import { AREAS, isArea, sectorOf, type RepoArea } from '@shared/sectors';
 import { taskColor, worktreeTask } from '@shared/tasks';
 import { t } from '@shared/language';
 import type { PanelId } from './slots';
@@ -54,7 +55,8 @@ export interface PlainTask extends Marks { id: string; key: string; branch: stri
 // visitors: conversations open outside the game in its folders; main: its main copy (its conversations, their state,
 // and, for a room with a repo, its branch and changes)
 export interface MainCopy { conversations: number; urgency: Urgency; branch?: string; changes?: number }
-export interface PlainRoom extends Marks { id: string; name: string; type: string; section: Section; conversations: number; urgency: Urgency; visitors: number; main: MainCopy; tasks: PlainTask[] }
+// group: its repo area (SavedRoom.area, as its sector: shared/sectors.ts), the only tag a room has; 'none' for the rest
+export interface PlainRoom extends Marks { id: string; name: string; type: string; section: Section; group: Group; conversations: number; urgency: Urgency; visitors: number; main: MainCopy; tasks: PlainTask[] }
 /** What the sidebar's marks come from besides the rooms (all live but the PRs, which are read every two minutes) */
 export interface Extras { scheduled?: ScheduledMessage[]; visitors?: Visitor[]; prs?: PRBoard[]; title?: (key: string) => string | undefined; now?: number }
 
@@ -68,7 +70,16 @@ const trim = (p: string) => p.replace(/\/+$/, '');
 export const taskId = (roomId: string, path: string) => `${roomId}:${trim(path)}`;
 const inFolder = (s: SessionSummary, path: string) => { const p = trim(path), w = trim(s.worktree ?? s.cwd); return w === p || w.startsWith(p + '/'); };
 
-/** Every room the plain client shows, by section and then in the saved order (`comRoomOrder`), each one's tasks by key */
+/** The rooms' groups, in their headings' order: the repo areas (frontend, backend, critical) and then the rest */
+export type Group = RepoArea | 'none';
+export const GROUPS: Group[] = [...AREAS, 'none'];
+const groupOf = (r: { type: string; id: string; area?: string }): Group => { const s = sectorOf(r.type, r.id, r.area).id; return isArea(s) ? s : 'none'; };
+
+// what waits for the Overseer (a question, a permission, a plan) rises above the rest, which keep their order
+const waitingFirst = <T extends { urgency: Urgency }>(l: T[]) => [...l.filter(x => x.urgency === 'waiting'), ...l.filter(x => x.urgency !== 'waiting')];
+
+/** Every room the plain client shows, by section, then by group and then in the saved order (`comRoomOrder`), a room
+ *  waiting for the Overseer first in its group; each one's tasks by key, the waiting ones first */
 export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: Record<string, SessionSummary>, x: Extras = {}): PlainRoom[] {
   const open = Object.values(sessions).filter(s => s.state !== 'closed');
   const flagged = flaggedIds(state?.settings), scheduled = scheduledMarks(x.scheduled ?? [], id => repos[id]?.worktrees ?? [], x.now);
@@ -85,20 +96,47 @@ export function sidebar(state: any, repos: Record<string, InfoRepo>, sessions: R
       const key = worktreeTask(w) ?? w.branch ?? trim(w.path).split('/').pop()!, title = x.title?.(key);
       return { id: taskId(r.id, w.path), key, branch: w.branch, path: w.path, changes: w.changes, conversations: its.length, urgency: mostUrgent(its), hologram: its.length > 0, color: taskColor(key),
         ...marks(r.id, its, w.path, copyQueuedMark(its, w)), ...(title ? { title } : {}), ...(row?.pr ? { pr: row.pr } : {}), prs: row?.prs ?? 0 };
-    }).sort((a, b) => a.key.localeCompare(b.key));
+    }).sort((a, b) => +(b.urgency === 'waiting') - +(a.urgency === 'waiting') || a.key.localeCompare(b.key));
     const onMain = mine.filter(s => !worktrees.some(w => inFolder(s, w.path))), copy = repos[r.id]?.worktrees.find(w => w.main);
     const main: MainCopy = { conversations: onMain.length, urgency: mostUrgent(onMain), ...(copy ? { branch: copy.branch, changes: copy.changes } : {}) };
-    return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, conversations: mine.length, urgency: mostUrgent(mine), ...marks(r.id, onMain),
+    return { id: r.id, name: r.name, type: r.type, section: sectionOf(r.type)!, group: groupOf(r), conversations: mine.length, urgency: mostUrgent(mine), ...marks(r.id, onMain),
       visitors: (x.visitors ?? []).filter(v => v.roomId === r.id).length, main, tasks };
   });
-  // Settings: the options, then the Vault, then the rest in the saved order
-  const options: PlainRoom = { id: OPTIONS, name: t('plain.options'), type: 'options', section: 'settings', conversations: 0, urgency: 'idle', visitors: 0, main: { conversations: 0, urgency: 'idle' }, tasks: [] };
-  const first = (r: PlainRoom) => (r.type === 'vault' ? 0 : 1);
+  // Settings: the options, then the Vault, then the rest in the saved order (no groups there: no repo rooms)
+  const options: PlainRoom = { id: OPTIONS, name: t('plain.options'), type: 'options', section: 'settings', group: 'none', conversations: 0, urgency: 'idle', visitors: 0, main: { conversations: 0, urgency: 'idle' }, tasks: [] };
+  const first = (r: PlainRoom) => (r.type === 'vault' ? 0 : 1), saved = roomOrderOf(state?.settings);
   return SECTIONS.flatMap(x => {
-    const l = byRoomOrder(rooms.filter(r => r.section === x), r => r.id, roomOrderOf(state?.settings));
+    const l = GROUPS.flatMap(g => waitingFirst(byRoomOrder(rooms.filter(r => r.section === x && r.group === g), r => r.id, saved)));
     return x === 'settings' ? [options, ...l.sort((a, b) => first(a) - first(b))] : l;
   });
 }
+
+/** A list's rooms under their groups' headings, in GROUPS' order and each group's rooms as they come; `headed` false
+ *  when every room is ungrouped (Work, Vault…), which then shows no heading */
+export function grouped<T extends { group: Group }>(rooms: T[]): { headed: boolean; groups: { group: Group; rooms: T[] }[] } {
+  const groups = GROUPS.map(group => ({ group, rooms: rooms.filter(r => r.group === group) })).filter(g => g.rooms.length);
+  return { headed: groups.some(g => g.group !== 'none'), groups };
+}
+/** The room ⇧↑ / ⇧↓ moves `room` onto: its neighbour `step` away in its own group's list, if any */
+export function stepRoom<T extends { id: string; group: Group }>(list: T[], room: string, step: 1 | -1): string | undefined {
+  const r = list.find(x => x.id === room); if (!r) return undefined;
+  const mine = list.filter(x => x.group === r.group);
+  return mine[mine.indexOf(r) + step]?.id;
+}
+/** A room's initials for the folded sidebar's strip: the first letters of its first two words (Command Bridge → CB,
+ *  qa-alpha → QA, Vault → VA) */
+export function initials(name: string): string {
+  const words = name.split(/[\s\-_./]+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '').slice(0, 2)).toUpperCase();
+}
+
+/** What the plain client shows while the live data isn't there, or isn't live: the first state (the server's
+ *  welcome) not in yet, connecting or reading; the link down after it, reconnecting (the panels' data is stale); the
+ *  server restarting («Restart the game»: the page reloads when it's back). Ready only with a welcome since the last
+ *  (re)connection */
+export type LoadPhase = 'ready' | 'connecting' | 'reading' | 'reconnecting' | 'restarting';
+export const loadPhase = (x: { connected: boolean; restarting: boolean; synced: boolean; loadedOnce: boolean }): LoadPhase =>
+  x.restarting ? 'restarting' : x.synced ? 'ready' : x.connected ? 'reading' : x.loadedOnce ? 'reconnecting' : 'connecting';
 
 /** Every place one key jumps to, in sidebar order: each room's main copy (task undefined), then its tasks */
 export interface Place { roomId: string; section: Section; task?: string }
@@ -156,14 +194,18 @@ export function reviewRows(reviews: Review[], sessions: Record<string, SessionSu
     })];
 }
 
-/** The shell's own single keys (1–9 a task, j/k the next or previous one, t its terminal): typing them away from the
+/** The shell's own single keys (1–9 a task, j/k the next or previous one, t its terminal, [ pins or folds the sidebar): typing them away from the
  *  composer jumps instead of writing */
-export const isJumpKey = (e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9jkt]$/.test(e.key);
+export const isJumpKey = (e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9jkt[]$/.test(e.key);
 
-/** The Board's room cards: the rooms in use (a conversation, a worktree, a visitor or a mark), in the sidebar's order,
- *  and the rest, which fold into one «Others» line (the options are no room) */
+/** The Board's room cards: the rooms in use (a conversation, a worktree, a visitor or a mark), by group, and the rest,
+ *  which fold into one «Others» line (the options are no room) */
 const inUse = (r: PlainRoom) => r.conversations > 0 || r.tasks.length > 0 || r.visitors > 0 || !!(r.scheduled || r.queued || r.flagged);
-export const boardCards = (rooms: PlainRoom[]) => ({ cards: rooms.filter(inUse), others: rooms.filter(r => !inUse(r) && r.id !== OPTIONS) });
+export const boardCards = (rooms: PlainRoom[], saved: string[] = []) => {
+  // across sections, each group's cards in the saved order (so moving one by hand shows), the waiting ones first
+  const cards = GROUPS.flatMap(g => waitingFirst(byRoomOrder(rooms.filter(r => r.group === g && inUse(r)), r => r.id, saved)));
+  return { cards, others: rooms.filter(r => !inUse(r) && r.id !== OPTIONS) };
+};
 
 /** The Board's running conversations, newest first, each named by its room and task (no dweller names: those are the
  *  game view's) */
