@@ -99,11 +99,11 @@ machine's usage next to its name. Phase 2 only shows it; phase 3 assigns by it.
 
 | Kept and reshaped | Dropped |
 | --- | --- |
-| `server/shelterLink.ts`: frames, 64 KB cap, per-type rate limit, unknown types dropped, pings, reconnect with backoff, the one-link-per-peer rule. They move to a transport-free `server/linkFrames.ts` over any socket. | The TLS listener on the LAN, the self-signed certificate (DER by hand), fingerprint pinning and the six-word code (SSH replaces all of them). |
-| The UI: the link light (per helper), the settings panel (now «Helpers»), the ⛓ mark (now the machine mark). | `shared/claims.ts`, `server/claims.ts`, the gate in `startWork` (the master is the only authority; a placement table replaces them). |
+| server/shelterLink.ts (first build): frames, 64 KB cap, per-type rate limit, unknown types dropped, pings, reconnect with backoff, the one-link-per-peer rule. They move to a transport-free `server/linkFrames.ts` over any socket. | The TLS listener on the LAN, the self-signed certificate (DER by hand), fingerprint pinning and the six-word code (SSH replaces all of them). |
+| The UI: the link light (per helper), the settings panel (now «Helpers»), the ⛓ mark (now the machine mark). | shared/claims.ts (first build), server/claims.ts (first build), the gate in `startWork` (the master is the only authority; a placement table replaces them). |
 | The `SECURITY.md` entry, rewritten for SSH over Tailscale (nothing beyond `127.0.0.1`, an allow-list of helpers, the master can make a helper run things). | `room@shelter` addressing and `routeRemote` in `server/roomNotices.ts` (there is one shelter; a remote session is routed like a local one). |
-| `shared/texts/link.ts`: the keys still used, renamed to `helpers.*`. | The peer delivery policy (ask/deliver): helpers run what their own master asks. |
-| The QA script's shape: two servers on one computer with separate DATOS folders and ports, here as a master and a helper over `ssh localhost`. | `server/linkedShelters.ts` (replaced by `server/helpers.ts` on the master and `server/helperMode.ts` on the helper). |
+| shared/texts/link.ts (first build): the keys still used, renamed to `helpers.*`. | The peer delivery policy (ask/deliver): helpers run what their own master asks. |
+| The QA script's shape: two servers on one computer with separate DATOS folders and ports, here as a master and a helper over `ssh localhost`. | server/linkedShelters.ts (first build) (replaced by `server/helpers.ts` on the master and `server/helperMode.ts` on the helper). |
 
 The branch stays as a reference and is not merged. The phase 2 build starts from `windows` (phase 1 is there) on a new
 branch, and brings over the kept pieces.

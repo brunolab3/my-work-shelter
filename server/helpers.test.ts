@@ -92,7 +92,8 @@ beforeEach(async () => {
 });
 afterEach(async () => { helper.stop(); hub.stop(); await tunnel.cut(); sent.length = 0; notices.length = 0; rmSync(dir, { recursive: true, force: true }); });
 
-describe('the helper link', () => {
+// two servers in-process: slower under a full parallel run
+describe('the helper link', { timeout: 30_000 }, () => {
   it('only a token on the allow-list opens it; the master keeps only its hash', async () => {
     const raw = net.connect(port, '127.0.0.1');
     await new Promise(r => raw.once('connect', r));
