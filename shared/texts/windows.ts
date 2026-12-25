@@ -190,6 +190,8 @@ export const WINDOWS: Record<string, LocalizedText> = {
   'windows.linkOpenInEditor': { es: 'Abrir en el editor', en: 'Open in editor' },
   'windows.linkOpenInFinder': { es: 'Abrir en el Finder', en: 'Open in Finder' },
   'windows.linkRevealInFinder': { es: 'Mostrar en el Finder', en: 'Reveal in Finder' },
+  'windows.linkOpenInExplorer': { es: 'Abrir en el Explorador de archivos', en: 'Open in File Explorer' },
+  'windows.linkShowInExplorer': { es: 'Mostrar en el Explorador de archivos', en: 'Show in File Explorer' },
   'windows.linkCopy': { es: 'Copiar el enlace', en: 'Copy link' },
   'windows.linkCopied': { es: 'Copiado: {text}', en: 'Copied: {text}' },
   'windows.linkCopyAddress': { es: 'Copiar la dirección', en: 'Copy address' },

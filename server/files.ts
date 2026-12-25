@@ -8,7 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { openInEditor as openEditorSafe } from './open.ts';
+import { openInEditor as openEditorSafe, revealPath } from './open.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { t } from '../shared/language.ts';
 
@@ -237,7 +237,7 @@ export async function all(root: string): Promise<{ rels: string[]; truncated: bo
 }
 
 // ---------------------------------------------------------------- fuera del juego
-export async function reveal(root: string, rel: unknown) { const abs = await inside(root, relSafe(rel)); spawn('open', ['-R', abs], { detached: true, stdio: 'ignore' }).unref(); }
+export async function reveal(root: string, rel: unknown) { revealPath(await inside(root, relSafe(rel))); }
 // en el editor (o en el de texto de macOS; carpetas y paquetes, en el Finder): nunca con la app por defecto (open.ts)
 export async function openInEditor(root: string, rel: unknown) { await openEditorSafe(root, await inside(root, relSafe(rel))); }
 

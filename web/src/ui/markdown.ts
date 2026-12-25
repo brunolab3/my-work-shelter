@@ -6,7 +6,7 @@ import { isLocalServer, openPage } from './Browsers';
 import { linkClick } from './linkOptions';
 import { t } from '@shared/language';
 import { localPathLinks } from './linkPaths';
-import { relativeLinks, IMAGE_FILE, normalizePath } from '@shared/sessionPages';
+import { relativeLinks, windowsLinks, IMAGE_FILE, normalizePath } from '@shared/sessionPages';
 
 marked.setOptions({ gfm: true, breaks: false });
 marked.use(localPathLinks);   // «/Users/…/compare.html» suelto también es un enlace
@@ -19,7 +19,8 @@ DOMPurify.addHook('uponSanitizeElement', (node: any, data) => {
 // (linkOptions.ts; `data-link` los web y de correo). Los que apuntan a un archivo del Mac («/Users/…/informe.html»,
 // «~/…», «file:///…», `data-local`) no son páginas del juego: los abre el servidor (acción `enlace.local`: una página
 // o una imagen en el juego, código en el editor…; server/open.ts)
-export const isPathLocal = (href: string) => /^file:\/\//i.test(href) || /^~\//.test(href) || (/^\/[^/]/.test(href) && !/^\/(api|ws|assets)\b/.test(href));
+// a Windows one is «C:/…» (windowsLinks, shared/sessionPages.ts)
+export const isPathLocal = (href: string) => /^file:\/\//i.test(href) || /^~\//.test(href) || /^[a-z]:(?:[\\/]|%5c)/i.test(href) || (/^\/[^/]/.test(href) && !/^\/(api|ws|assets)\b/.test(href));
 DOMPurify.addHook('afterSanitizeAttributes', (node: any) => {
   if (node.tagName !== 'A' || !node.hasAttribute?.('href')) return;
   const href = node.getAttribute('href');
@@ -34,11 +35,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node: any) => {
   if (src && isPathLocal(src)) { node.removeAttribute('src'); node.setAttribute('data-local-img', src); }
 });
 // file: también vale como enlace (DOMPurify, de serie, lo quita): lo de arriba lo convierte en «abrir en el Mac»
-const URI_ALLOWED = /^(?:(?:(?:f|ht)tps?|mailto|tel|file):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+// and so does a Windows drive path («C:/…»), which would otherwise look like an unknown scheme
+const URI_ALLOWED = /^(?:(?:(?:f|ht)tps?|mailto|tel|file):|[a-z]:(?:[\\/]|%5c)|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
 // con `base` (la carpeta de la conversación), sus páginas con ruta relativa («tmp/informe.md») también son enlaces
 export function markdown(text: string, base?: string): string {
-  const html = marked.parse(relativeLinks(text ?? '', base), { async: false }) as string;
+  const html = marked.parse(windowsLinks(relativeLinks(text ?? '', base)), { async: false }) as string;
   const clean = withThumbnails(DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, ALLOWED_URI_REGEXP: URI_ALLOWED }));
   // envolver los bloques de código para añadir «copiar»
   return clean.replace(/<pre><code([^>]*)>/g, '<div class="code"><button class="copy" data-copy tabindex="-1">' + t('windows.copy') + '</button><pre><code$1>').replace(/<\/code><\/pre>/g, '</code></pre></div>');

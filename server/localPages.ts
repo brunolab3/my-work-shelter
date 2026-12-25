@@ -18,10 +18,10 @@ import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import type http from 'node:http';
 import { marked } from 'marked';
-import { linkPath, localKind, openLocal, realInside, realOfLink, revealLocal, OF_TEXT } from './open.ts';
+import { isInside, linkPath, localKind, onWindows, openLocal, realInside, realOfLink, realPath, revealLocal, OF_TEXT } from './open.ts';
 import { t } from '../shared/language.ts';
-import type { LocalKind } from '../shared/linkOptions.ts';
-import { IMAGE_FILE } from '../shared/sessionPages.ts';
+import type { FileKind } from '../shared/linkOptions.ts';
+import { IMAGE_FILE, windowsLinks } from '../shared/sessionPages.ts';
 
 const OF_PAGE = /\.(html?|md|markdown)$/i;
 const OF_MARKDOWN = /\.(md|markdown)$/i;
@@ -60,7 +60,8 @@ const unescapeHtml = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) 
 const INLINE_CAP = 8 * 1024 * 1024;   // an exported image bigger than this stays a file:// link
 export interface MarkdownImages { folder: string; home: string; inline?: boolean }
 export async function markdownPage(md: string, title: string, images?: MarkdownImages) {
-  let body = (marked.parse(md, { async: false, gfm: true }) as string)
+  // a Windows path keeps its backslashes and becomes a link (shared/sessionPages.ts)
+  let body = (marked.parse(windowsLinks(md), { async: false, gfm: true }) as string)
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_, c) => `<pre class="mermaid">${c}</pre>`);
   if (images) body = await withImages(body, images);
   const diagrams = body.includes('<pre class="mermaid">') ? `<script src="${MERMAID}"></script><script>mermaid.initialize({startOnLoad:true,theme:'dark'})</script>` : '';
@@ -77,13 +78,14 @@ async function withImages(html: string, o: MarkdownImages) {
     const src = unescapeHtml(raw);
     if (/^https?:\/\//i.test(src)) return o.inline ? tag : remoteImage(tag, src);
     if (/^(data|blob):/i.test(src)) return tag;
-    const p = /^(file:|\/|~\/)/i.test(src) ? linkPath(src, o.home) : (() => { try { return path.resolve(folder, decodeURIComponent(src.replace(/[?#].*$/, ''))); } catch { return null; } })();
-    const real = p && IMAGE_FILE.test(p) ? await fs.realpath(p).catch(() => null) : null;
+    const absolute = /^(file:|\/|~\/|[a-z]:[\\/])/i.test(src);
+    const p = absolute ? linkPath(src, o.home) : (() => { try { return path.resolve(folder, decodeURIComponent(src.replace(/[?#].*$/, ''))); } catch { return null; } })();
+    const real = p && IMAGE_FILE.test(p) ? await realPath(p).catch(() => null) : null;
     const st = real && IMAGE_FILE.test(real) ? await fs.stat(real).catch(() => null) : null;
     if (!real || !st?.isFile()) return tag;   // missing: a broken image, as anywhere
     let url: string;
     if (o.inline) url = st.size <= INLINE_CAP ? `data:${TYPES[path.extname(real).toLowerCase()]};base64,${(await fs.readFile(real)).toString('base64')}` : pathToFileURL(real).href;
-    else if (!/^(file:|\/|~\/)/i.test(src) && real.startsWith(folder + path.sep)) return tag;   // the page's own key serves it
+    else if (!absolute && real !== folder && isInside(folder, real)) return tag;   // the page's own key serves it
     else url = registerImage(real).url;
     return tag.replace(`src="${raw}"`, () => `src="${escapeHtml(url)}"`);
   }));
@@ -146,7 +148,7 @@ export async function exportMarkdown(link: string, home: string, reveal = reveal
 // the real path of a link to a file of the Mac whose name matches `tipo` (null if it isn't one)
 async function linkedFile(link: string, home: string, type: RegExp) {
   const path = linkPath(link, home);
-  const real = path ? await fs.realpath(path).catch(() => null) : null;
+  const real = path ? await realPath(path).catch(() => null) : null;
   return real && type.test(real) && (await fs.stat(real)).isFile() ? real : null;
 }
 
@@ -158,7 +160,7 @@ export async function openLink(link: string, home: string, outside = false, revi
   const page = await linkedFile(link, home, OF_PAGE);
   if (page) {
     const roots = await Promise.all(reviewFolders.map(f => fs.realpath(f).catch(() => null)));
-    const review = roots.some(r => r && page.startsWith(r + path.sep));
+    const review = roots.some(r => r && r !== page && isInside(r, page));
     return { page: { ...await registerPage(page), ...review ? { review } : {} } };
   }
   const image = await linkedFile(link, home, IMAGE_FILE);
@@ -175,10 +177,10 @@ const linkLine = (link: string) => Number(/(?::(\d+)(?::\d+)?|#L(\d+))$/.exec(St
 
 /** What a link to a file of the Mac can open in, without opening it: inside the game (a page, an image or text) and where
  *  the Mac would open it (open.ts) */
-export async function linkKind(link: string, home: string): Promise<{ juego: boolean; mac: LocalKind }> {
+export async function linkKind(link: string, home: string): Promise<FileKind> {
   const real = await realOfLink(link, home);
   const mac = await localKind(real);
-  return { juego: mac !== 'folder' && (OF_PAGE.test(real) || IMAGE_FILE.test(real) || isText(real)) && (await fs.stat(real)).isFile(), mac };
+  return { juego: mac !== 'folder' && (OF_PAGE.test(real) || IMAGE_FILE.test(real) || isText(real)) && (await fs.stat(real)).isFile(), mac, ...onWindows() ? { windows: true } : {} };
 }
 
 /** The thumbnail of an image a reply links: its address in the game, or null if the link isn't an image of the Mac */

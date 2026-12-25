@@ -1,6 +1,7 @@
 // The ways to open a link of a reply (linkOptions.ts): inside the game first whenever it can be seen there
 import { describe, expect, it } from 'vitest';
 import { webLinkOptions, fileLinkOptions, copyText, pageLinkTarget } from './linkOptions.ts';
+import { t } from './language.ts';
 
 const actions = (l: { action: string }[]) => l.map(o => o.action);
 
@@ -39,5 +40,24 @@ describe("a link's options", () => {
     expect(pageLinkTarget('https://example.com/a', P)).toEqual({ href: 'https://example.com/a' });
     expect(pageLinkTarget('mailto:ana@example.com', P)).toEqual({ href: 'mailto:ana@example.com' });
     for (const x of ['#a', '', 'javascript:alert(1)', 'data:text/html,x', '/etc/passwd', 'file:///etc/hosts', 42]) expect(pageLinkTarget(x, P)).toBeNull();
+  });
+  it("Windows: a page's links resolve next to it with either slash, an absolute one too; never a network path", () => {
+    const P = 'C:\\work-shelter\\plans\\mi plan.md';
+    expect(pageLinkTarget('otro%20plan.md#a', P)).toEqual({ path: 'C:/work-shelter/plans/otro plan.md' });
+    expect(pageLinkTarget('..\\reports\\r.html', P)).toEqual({ path: 'C:/work-shelter/reports/r.html' });
+    expect(pageLinkTarget('../../../../x.md', P)).toEqual({ path: 'C:/x.md' });
+    expect(pageLinkTarget('C:\\work\\a.md', P)).toEqual({ path: 'C:/work/a.md' });
+    expect(pageLinkTarget('file:///D:/a%20b.png', P)).toEqual({ path: 'D:/a b.png' });
+    expect(pageLinkTarget('https://example.com/a', P)).toEqual({ href: 'https://example.com/a' });
+    for (const x of ['\\\\server\\share\\a.md', '//server/share/a.md', 'file://server/share/a.md', 'javascript:alert(1)']) expect(pageLinkTarget(x, P), x).toBeNull();
+  });
+  it('Windows: File Explorer instead of Finder, the default app instead of Preview, and paths copied with backslashes', () => {
+    const texts = (k: Parameters<typeof fileLinkOptions>[0]) => fileLinkOptions(k).map(o => o.text);
+    expect(texts({ juego: true, mac: 'web', windows: true })).toEqual([t('windows.linkOpenInGame'), t('windows.linkOpenWithDefaultApp'), t('windows.linkShowInExplorer'), t('windows.linkCopyPath')]);
+    expect(texts({ juego: true, mac: 'preview', windows: true })[1]).toBe(t('windows.linkOpenWithDefaultApp'));
+    expect(texts({ juego: false, mac: 'folder', windows: true })).toEqual([t('windows.linkOpenInExplorer'), t('windows.linkCopyPath')]);
+    expect(texts({ juego: false, mac: 'folder' })[0]).toBe(t('windows.linkOpenInFinder'));
+    expect(copyText('C:/work/my%20plan.md')).toBe('C:\\work\\my plan.md');
+    expect(copyText('file:///C:/work/a%20b.md')).toBe('C:\\work\\a b.md');
   });
 });

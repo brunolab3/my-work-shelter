@@ -1,5 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, isRelativeInside, questionInput, carryAnswers, isCompare, compareRows, COMPARE_DAYS } from './sessionPages.ts';
+import { Marked } from 'marked';
+import { pagesInText, sessionPages, pendingPages, samePage, pageLink, livePages, relativeLinks, isRelativeInside, questionInput, carryAnswers, isCompare, compareRows, COMPARE_DAYS, windowsLinks, normalizePath } from './sessionPages.ts';
+
+// Windows paths: Markdown would eat «\.» and leave a loose path without a link (windowsLinks)
+describe('Windows paths in a reply', () => {
+  const PLAN = 'C:\\work-shelter\\plans\\2026-12-25-shelter-link.md';
+  const md = (text: string) => new Marked({ gfm: true }).parse(windowsLinks(text), { async: false }) as string;
+  it('a link to an absolute path with backslashes keeps them all, with forward slashes in its target', () => {
+    expect(windowsLinks(`[plans/2026-12-25-shelter-link.md](${PLAN})`)).toBe('[plans/2026-12-25-shelter-link.md](<C:/work-shelter/plans/2026-12-25-shelter-link.md>)');
+    expect(md('[p](C:\\work-shelter\\.claude\\worktrees\\x\\_a\\plan.md)')).toContain('href="C:/work-shelter/.claude/worktrees/x/_a/plan.md"');
+    expect(md('[p](<C:\\My Docs\\a plan.md>) [q](C:\\My Docs\\b.md) ![s](C:\\shots\\a.png)'))
+      .toMatch(/href="C:\/My%20Docs\/a%20plan\.md".*href="C:\/My%20Docs\/b\.md".*src="C:\/shots\/a\.png"/);
+    expect(windowsLinks('[x](file:///C:/work/a.md)')).toBe('[x](<C:/work/a.md>)');
+    expect(windowsLinks('[x](C:/work/a.md)')).toBe('[x](<C:/work/a.md>)');
+  });
+  it('a loose path or one alone in inline code becomes a link showing its backslashes; the sentence ending stays out', () => {
+    expect(md(`Plan: ${PLAN}. Ready?`)).toBe(`<p>Plan: <a href="C:/work-shelter/plans/2026-12-25-shelter-link.md">${PLAN}</a>. Ready?</p>\n`);
+    expect(md('See C:\\work\\.claude\\_x_\\a*b.ts')).toContain('>C:\\work\\.claude\\_x_\\a</a>');
+    expect(md('in `C:\\work\\.claude\\plan.md`')).toContain('<a href="C:/work/.claude/plan.md"><code>C:\\work\\.claude\\plan.md</code></a>');
+    expect(md('page C:\\Users\\ana\\Application Support\\x\\plan.md — 5 files')).toContain('href="C:/Users/ana/Application%20Support/x/plan.md"');
+  });
+  it('never inside a code block, the text of a link, a network path or a web address', () => {
+    const block = '```\nC:\\work\\a.md\n```';
+    expect(windowsLinks(block)).toBe(block);
+    expect(windowsLinks('`C:\\work\\a.md --flag`')).toBe('`C:\\work\\a.md --flag`');
+    expect(windowsLinks('[C:\\work\\a.md](C:\\work\\a.md)')).toBe('[C:\\\\work\\\\a.md](<C:/work/a.md>)');
+    expect(md('[C:\\work\\.claude\\a.md](C:\\work\\.claude\\a.md)')).toBe('<p><a href="C:/work/.claude/a.md">C:\\work\\.claude\\a.md</a></p>\n');
+    expect(windowsLinks('share \\\\server\\share\\a.md and https://x.com/C:/a')).toBe('share \\\\server\\share\\a.md and https://x.com/C:/a');
+    expect(windowsLinks('ratio 1:2 or a:b')).toBe('ratio 1:2 or a:b');
+  });
+  it('as pages of the conversation, the same page with any slashes or case', () => {
+    expect(pagesInText(`[plan](${PLAN}) and C:/work/b.html, file:///C:/work/c%20d.md, \`C:\\work\\e.md\``))
+      .toEqual(['C:/work-shelter/plans/2026-12-25-shelter-link.md', 'C:/work/b.html', 'C:/work/c d.md', 'C:/work/e.md']);
+    expect(normalizePath('file:///C:/work/a%20b.md#x')).toBe('C:/work/a b.md');
+    expect(samePage(PLAN, 'c:/WORK-SHELTER/plans/2026-12-25-shelter-link.md')).toBe(true);
+    expect(samePage('C:/work/a.md', 'C:/work/b.md')).toBe(false);
+    expect(sessionPages([{ type: 'asistente', text: `[p](${PLAN})`, ts: 1 }], {})[0]).toMatchObject({ path: 'C:/work-shelter/plans/2026-12-25-shelter-link.md', name: '2026-12-25-shelter-link.md' });
+  });
+  it('relative paths against a Windows folder, also written with backslashes; never climbing out', () => {
+    const base = 'C:\\work-shelter\\.claude\\worktrees\\wt';
+    expect(relativeLinks('see tmp/plans/a.md', base)).toBe('see [tmp/plans/a.md](<C:/work-shelter/.claude/worktrees/wt/tmp/plans/a.md>)');
+    expect(relativeLinks('[a](plans\\a.md)', base)).toBe('[a](<C:/work-shelter/.claude/worktrees/wt/plans/a.md>)');
+    expect(relativeLinks('[a](..\\secret.md)', base)).toBe('[a](..\\secret.md)');
+    expect(relativeLinks(`[p](${PLAN})`, base)).toBe(`[p](${PLAN})`);
+    expect(pageLink('C:\\work\\my plan.md')).toBe('[my plan.md](<C:/work/my plan.md>)');
+  });
+});
 
 const CMP = '/Users/ana/Library/Application Support/work-shelter-public/comparaciones/repo-rama.html';
 

@@ -57,6 +57,11 @@ It is designed as a local application for a single person on their Mac:
   (only image files, resolved), and its remote images are never fetched (no `https` in `img-src`, so no tracking pixel
   learns a page was opened): they show as a link that opens in the browser. «Export HTML» (and the dwellers'
   `export_page_html`) only writes `<name>.html` next to the `.md`, its local images inside.
+  On Windows a link is a drive path (`C:\…`, `C:/…`, `file:///C:/…`), never a network one (UNC `\\server\share`,
+  `file://server/…`: opening it would make Windows reach that server and offer it your sign-in), a device path or an
+  alternate data stream (`a.exe:b.html`), also after links and junctions are resolved; outside the game it opens with no
+  shell (each program started by its path with its arguments): File Explorer for folders and to show a file, the default
+  app only for pages, images and PDFs, and Cursor or VS Code by their `.exe` (else Notepad) for text (`server/open.ts`).
 - **Stopping processes** (`server/processReaper.ts`, `server/sessionProcesses.ts`): besides a conversation closed by
   the Overseer and the chip's Stop, the game stops on its own only processes that carry a dweller conversation's mark
   in their environment (`WORK_SHELTER_CONVERSATION`, set on each dweller's `claude` and inherited by what it runs) and

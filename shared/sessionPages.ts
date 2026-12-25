@@ -16,7 +16,8 @@ export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
 // [texto](/Users/…), [texto](<…con espacios…>), [texto](file:///…) y la ruta suelta (sin espacios)
 const SEG = `[^\\s/<>()[\\]"'\`»]+`;
 // también las carpetas temporales del Mac (/tmp, /private/tmp, /var/folders): ahí deja Claude Code sus páginas a veces
-const START = '(?:\\/Users\\/|~\\/|file:\\/\\/\\/|\\/(?:private\\/)?tmp\\/|\\/(?:private\\/)?var\\/folders\\/)';
+// and a Windows drive path (windowsLinks, below, has already given it forward slashes)
+const START = '(?:\\/Users\\/|~\\/|file:\\/\\/\\/|\\/(?:private\\/)?tmp\\/|\\/(?:private\\/)?var\\/folders\\/|[A-Za-z]:\\/)';
 // [texto](<ruta>) · [texto](ruta, también con espacios si es una página) · una página suelta en una carpeta con espacios
 // (como «Application Support») · cualquier otra ruta suelta
 const LINK = new RegExp([
@@ -26,18 +27,52 @@ const LINK = new RegExp([
   `(?<=^|[\\s(*_\`«"'])(${START}${SEG})`,
 ].join('|'), 'g');
 
-/** La ruta de un enlace tal como la lee el servidor (file:// y %20 fuera) */
+/** A Windows drive path: «C:\…» or «C:/…» */
+export const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+/** A drive path with forward slashes («C:/work/plan.md»), the form its links carry; any other path as it is */
+export const slashPath = (p: string) => (DRIVE_PATH.test(p) ? p.replace(/\\/g, '/') : p);
+
+/** The path of a link as the server reads it (without file:// and %20; a drive path with forward slashes) */
 export function normalizePath(link: string): string {
   let r = link.trim().replace(/[.,;:!?]+$/, '');
-  if (/^file:\/\//i.test(r)) r = r.replace(/^file:\/\//i, '');
+  if (/^file:\/\//i.test(r)) r = r.replace(/^file:\/\//i, '').replace(/^\/(?=[A-Za-z]:[\\/])/, '');
   try { r = decodeURI(r); } catch {}
-  return r.replace(/#.*$/, '').replace(/\/{2,}/g, '/');
+  return slashPath(r).replace(/#.*$/, '').replace(/\/{2,}/g, '/');
+}
+
+// Windows paths in a reply («C:\work\plans\a.md», «C:/…», «file:///C:/…»): Markdown reads a backslash before punctuation
+// as an escape («\.claude» becomes «.claude») and doesn't link a loose path, so before parsing they become links with
+// forward slashes in `<…>` («[C:\…\a.md](<C:/…/a.md>)»): as a link's (or an image's) target, loose (spaces only in a
+// page's folders, as on the Mac) or alone in inline code. Never inside a code block. A network path («\\server\share»)
+// never matches: opening it would reach that server.
+const WSEG = String.raw`[^\s\\/<>()[\]"'\x60|*?»]+`;
+const WIN_PAGE = String.raw`[A-Za-z]:[\\/](?:${WSEG}(?: ${WSEG})*[\\/])*${WSEG}\.(?:html?|md|markdown)(?![\w-])`;
+const WIN_ANY = String.raw`[A-Za-z]:[\\/][^\s<>()[\]"'\x60|*?»]*`;
+const WIN_LOOSE = new RegExp(String.raw`(?<=^|[\s(*_«"'])(?:${WIN_PAGE}|${WIN_ANY})(?![^\[\]\n]*\]\()`, 'g');
+const WIN_TARGET = /\]\(\s*(?:<((?:file:\/\/\/)?[A-Za-z]:[\\/][^>\n]*)>|((?:file:\/\/\/)?[A-Za-z]:[\\/][^)\n]*?))\s*\)/gi;
+const WIN_CODE = new RegExp(String.raw`^\x60(${WIN_ANY})\x60$`);
+// a link's text that is itself a Windows path, before a Windows target: its backslashes kept too
+const WIN_TEXT = /\[([A-Za-z]:\\[^[\]\n]*)\](?=\(\s*<?(?:file:\/\/\/)?[A-Za-z]:[\\/])/g;
+// what Markdown would read as an escape or formatting in a link's text
+const mdText = (s: string) => s.replace(/[\\`*_[\]]/g, '\\$&');
+
+/** The text with its Windows paths as links Markdown keeps whole */
+export function windowsLinks(text: string): string {
+  if (!text || !/[A-Za-z]:[\\/]/.test(text)) return text ?? '';
+  return text.split(/(^```[\s\S]*?^```)/m).map((chunk, i) => i % 2 ? chunk : chunk.split(/(\x60[^\x60\n]+\x60)/).map((x, j, l) => {
+    if (j % 2) { const m = WIN_CODE.exec(x); return m && !l[j - 1].endsWith('[') ? `[${x}](<${slashPath(m[1])}>)` : x; }
+    return x.replace(WIN_TEXT, (_, path) => `[${path.replace(/\\/g, '\\\\')}]`).replace(WIN_TARGET, (_, angled, plain) => `](<${slashPath(String(angled ?? plain).trim().replace(/^file:\/\/\//i, ''))}>)`)
+      .replace(WIN_LOOSE, m => {
+        const path = m.replace(/[.,;:!?]+$/, '');
+        return `[${mdText(path)}](<${slashPath(path)}>)${m.slice(path.length)}`;
+      });
+  }).join('')).join('');
 }
 
 /** Las páginas (HTML o Markdown) que enlaza un texto, sin repetir */
 export function pagesInText(text: string): string[] {
   const out: string[] = [];
-  for (const m of (text ?? '').matchAll(LINK)) {
+  for (const m of windowsLinks(text ?? '').matchAll(LINK)) {
     const r = normalizePath(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '');
     if (OF_PAGE.test(r) && !out.includes(r)) out.push(r);
   }
@@ -56,7 +91,7 @@ const TARGET = /\]\(\s*(?:<([^>\n]+)>|([^\s()<>]+))\s*\)/g;
 const CODE = new RegExp(String.raw`^\x60(${REL})\x60$`);
 // lo que ya es una ruta completa o una web (suelta o como destino de un enlace) no se toca: dentro, «_plan.md» de
 // «/…/ABC-1_plan.md» parecería una página relativa
-const ABSOLUTE = /(\]\(\s*<(?:\/|~\/|[a-z]+:)[^>\n]*>\s*\)|\]\(\s*(?:\/|~\/|[a-z]+:)[^)\n]*\)|(?<![\w.@-])(?:\/|~\/|[a-z]+:\/\/)[^\s)>\]]*)/gi;
+const ABSOLUTE = /(\]\(\s*<(?:\/|~\/|[a-z]+:)[^>\n]*>\s*\)|\]\(\s*(?:\/|~\/|[a-z]+:)[^)\n]*\)|(?<![\w.@-])(?:\/|~\/|[a-z]+:\/\/|[a-z]:[\\/])[^\s)>\]]*)/gi;
 
 /** Whether a link's target is a path relative to the conversation's folder that stays inside it: no scheme, not
  *  absolute, home or an anchor, and no «..» (also escaped as %2e%2e) */
@@ -70,7 +105,9 @@ export function isRelativeInside(target: string): boolean {
 /** The text with its relative paths linked to their path in `base` (the conversation's folder) */
 export function relativeLinks(text: string, base?: string): string {
   if (!text || !base) return text ?? '';
-  const abs = (rel: string) => `${base.replace(/\/+$/, '')}/${rel.trim().replace(/^(\.\/)+/, '')}`;
+  // a Windows folder: forward slashes, also in a target written with backslashes («plans\a.md»)
+  const win = DRIVE_PATH.test(base);
+  const abs = (rel: string) => `${slashPath(base).replace(/\/+$/, '')}/${(win ? rel.replace(/\\/g, '/') : rel).trim().replace(/^(\.\/)+/, '')}`;
   // fuera de los bloques de código; dentro de cada trozo, el código en línea por un lado y el texto por otro
   return text.split(/(^```[\s\S]*?^```)/m).map((chunk, i) => i % 2 ? chunk : chunk.split(/(\x60[^\x60\n]+\x60)/).map((x, j, l) => {
     if (j % 2) { const m = CODE.exec(x); return m && !l[j - 1].endsWith('[') ? `[${x}](<${abs(m[1])}>)` : x; }
@@ -83,7 +120,8 @@ export function relativeLinks(text: string, base?: string): string {
 
 /** Si dos rutas son la misma página: la del enlace puede ir con ~ y la del servidor es la real (/private/tmp por /tmp) */
 export function samePage(a: string, b: string): boolean {
-  const n = (x: string) => normalizePath(x).replace(/^\/private(?=\/(tmp|var)\/)/, '');
+  // a Windows path's case doesn't matter
+  const n = (x: string) => { const r = normalizePath(x).replace(/^\/private(?=\/(tmp|var)\/)/, ''); return DRIVE_PATH.test(r) ? r.toLowerCase() : r; };
   const x = n(a), y = n(b);
   if (x === y) return true;
   const home = (r: string, other: string) => r.startsWith('~/') && /^\/Users\/[^/]+\//.test(other) && other.replace(/^\/Users\/[^/]+/, '~') === r;
@@ -157,7 +195,7 @@ export const livePages = (l: SessionPage[], existing: Set<string> | null, now = 
 export const pendingPages = (l: SessionPage[]) => l.filter(p => !p.answer);
 
 /** Un enlace Markdown a una ruta que siempre se lee entero (con espacios, como «Application Support») */
-export const pageLink = (path: string, text = path.split('/').pop() || path) => `[${text.replace(/[[\]]/g, '')}](${/[\s()<>]/.test(path) ? `<${path}>` : path})`;
+export const pageLink = (path: string, text = path.split(/[\\/]/).pop() || path) => { const p = slashPath(path); return `[${text.replace(/[[\]]/g, '')}](${/[\s()<>]/.test(p) ? `<${p}>` : p})`; };
 
 /** Where a task's dwellers write each kind of output, inside the task worktree (`tmp/` is git-ignored and goes with the
  *  worktree). 📄 lists `plans` and `reports` (and pages loose in `tmp/`); the rest never. A repo that tracks its own

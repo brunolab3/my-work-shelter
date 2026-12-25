@@ -5,7 +5,7 @@
 import { client, addNotice } from '../net/client';
 import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
-import { webLinkOptions, fileLinkOptions, copyText, type LinkOption, type LinkAction, type LocalKind } from '@shared/linkOptions';
+import { webLinkOptions, fileLinkOptions, copyText, type LinkOption, type LinkAction, type FileKind } from '@shared/linkOptions';
 import { openPage, openWeb, canOpenInside, isLocalServer, revealPage, urlSpot } from './Browsers';
 import { githubLink } from '@shared/openRoom';
 import { githubRoom, openRoom } from './openRoom';
@@ -88,7 +88,7 @@ export function followLink(target: { path: string } | { href: string }, o: { x: 
     menu ? show(anchor, x, y, options, title, run) : run(options[0].action);
   if ('path' in target) {
     const { path } = target;
-    client.action<{ juego: boolean; mac: LocalKind }>('link.kind', { path })
+    client.action<FileKind>('link.kind', { path })
       .then(type => pick(fileLinkOptions(type), copyText(path), x => runFile(x, path, session)),
         () => show(anchor, x, y, fileLinkOptions(null), copyText(path), x => runFile(x, path, session), t('windows.linkMissing')));
     return;
