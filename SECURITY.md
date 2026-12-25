@@ -48,6 +48,21 @@ It is designed as a local application for a single person on their Mac:
 - **The game server** listens on `127.0.0.1:3778`, rejects other `Host` headers (against DNS rebinding) and, on the
   WebSocket, requires the game's `Origin` and a random secret generated at every start. The secret is not passed to
   Claude Code sessions, terminals or processes the game launches (git, `gh`, Chrome).
+- **Helper machines** (`server/helpers.ts`, `server/helperMode.ts`, `server/linkFrames.ts`): nothing listens beyond
+  `127.0.0.1`. The master opens a second local listener, `127.0.0.1:3780`, **only while Esc › Helpers lists a helper**
+  (none by default). A helper reaches it, and the master's game on 3778, through `ssh -N -L` to the master's Tailscale
+  address: its SSH key in the master's `authorized_keys` restricted to those two forwards
+  (`restrict,port-forwarding,permitopen=…`, the line the panel shows), so the key can't open a shell. SSH encrypts and
+  authenticates; on top, the first frame must carry a per-helper token from the allow-list (256 bits, shown once; only
+  its SHA-256 is kept in `DATOS/helpers/helpers.json`, 0600 where the system honours it), else the connection is
+  dropped, and «Remove» cuts the link and revokes the token at once. Frames are newline JSON of at most 64 KB,
+  rate-limited per type, unknown types dropped. **No account crosses**: each helper runs Claude Code with its own
+  login; what crosses is the conversations' text, state and questions, the Overseer's answers and messages, and the
+  room tools' calls (run on the master with the same checks as a local conversation's). Attachments, files and the
+  master's transcripts don't. A helper runs in helper mode with every gate of a local conversation (push gate, folder
+  trust, permissions asked of the Overseer in the master's UI) and serves no UI of its own; its work comes back
+  through GitHub with its own `git`/`gh` credentials. The helper's token is read from `SHELTER_HELPER_TOKEN` or
+  `DATOS/helper.json` and removed from the environment before anything is launched.
 - **Files**: the explorer, the git client and attachments work inside the rooms' folders.
 - **The Mac's pages and images in the game** (`/pagina/<key>/…`, `server/localPages.ts`): a linked HTML or
   Markdown page is served behind a random key for its folder, an image (linked, or embedded as a thumbnail in a reply)
@@ -129,6 +144,12 @@ It is designed as a local application for a single person on their Mac:
 ## Known risks
 
 What it **doesn't** cover, by design or because nobody has solved it:
+
+- **A helper machine trusts its master, and the master its helpers**: the master's Overseer makes the helper's Claude
+  Code run things on that computer, with its account (within the helper's own permission gates, which the Overseer
+  answers from the master). Anyone who controls the master, or holds a helper's SSH key and token, can do the same.
+  A helper's local processes reach the master's game through the forward of 3778 like the master's own local processes
+  do (the page carries the per-start secret), so treat a helper's user account as you treat the master's.
 
 - **Sessions are Claude Code with your permissions** (a dweller is only their picture in the game): whatever you approve runs on your Mac. The "edit without asking"
   and "skip permissions" modes do exactly that.

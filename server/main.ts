@@ -352,8 +352,10 @@ const sessions = new Sessions({
 }, attachments, toolOutputs);
 // helper machines (server/helpers.ts): their conversations mirrored in this list; the listener (127.0.0.1 only) is open
 // only while there is a helper in the allow-list
+// SHELTER_HELPER_PORT: another port for it (several test shelters on one computer); the helpers' forward must match
+const HELPERS_AT = Number(process.env.SHELTER_HELPER_PORT) || HELPER_PORT;
 const helperHub = new HelperHub({
-  dir: helpersDir(DATA), sessions, name: () => os.hostname(),
+  dir: helpersDir(DATA), sessions, name: () => os.hostname(), port: HELPERS_AT,
   mcp: (kind, id, sid, inWorktree) => (kind === 'rooms' ? mcpRooms(ctxRooms, id, sid, inWorktree) : undefined),
   taskOf: w => taskKey(worktreeTask({ path: w })),
   repoOf: id => repos[id]?.github,
@@ -362,7 +364,7 @@ const helperHub = new HelperHub({
   log: text => console.log(text),
 });
 sessions.useRemote(helperHub);
-const helperListener = () => { if (helperHub.helpersStatus().helpers.length) helperHub.start().catch(e => broadcast({ t: 'notice', level: 'error', text: t('helpers.listenFailed', { port: HELPER_PORT, error: (e as Error).message }) })); };
+const helperListener = () => { if (helperHub.helpersStatus().helpers.length) helperHub.start().catch(e => broadcast({ t: 'notice', level: 'error', text: t('helpers.listenFailed', { port: HELPERS_AT, error: (e as Error).message }) })); };
 helperListener();
 // trusted and cloned folders that no longer exist (removed worktrees, deleted clones) are dropped at startup, so the lists don't keep growing
 for (const k of ['trustedFolders', 'clonedFolders']) { const a = store.state.settings as any; if (Array.isArray(a[k])) { const live = a[k].filter((r: unknown) => typeof r === 'string' && existsSync(r)); if (live.length !== a[k].length) { a[k] = live; store.save(); } } }
@@ -1997,7 +1999,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'helperAdd': {
       const h = helperHub.add(String(m.name ?? ''));
       helperListener();
-      send(ws, { t: 'response', request: m.request, data: { ...h, port: HELPER_PORT } });
+      send(ws, { t: 'response', request: m.request, data: { ...h, port: HELPERS_AT } });
       break;
     }
     case 'helperRemove': helperHub.remove(String(m.id)); if (!helperHub.helpersStatus().helpers.length) { helperHub.stop(); broadcast({ t: 'helpers', helpers: helperHub.helpersStatus() }); } break;
