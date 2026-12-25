@@ -1,0 +1,87 @@
+// Helper machines (plans/2026-12-25-shelter-link.md, phase 2): the master shelter's view of the computers that run
+// conversations for it, shared by the server (server/helpers.ts, server/helperMode.ts) and the client (the top bar's
+// light, the «Helpers» panel, the machine picker and mark).
+import type { PlanLimits } from './planLimits.ts';
+
+/** A clone on a helper: its GitHub repo (`owner/name`, how rooms are matched) and its folder there */
+export interface HelperRepo { repo: string; path: string }
+
+export interface HelperInfo {
+  id: string;
+  name: string;
+  added: number;
+  connected: boolean;
+  // when it connected, or was last seen
+  since?: number;
+  repos: string[];
+  // its own Claude plan usage (its account, not the master's)
+  usage?: PlanLimits;
+  // the share kept for the Claude apps on that account, in % of each window (shown; phase 3 assigns by it)
+  reserve: number;
+  memory?: { free: number; total: number };
+  conversations: number;
+}
+
+export interface HelpersStatus {
+  // the master's helper listener (127.0.0.1 only, reached through each helper's SSH forward)
+  listening: boolean;
+  port: number;
+  // this machine's name, as conversations started here are marked
+  master: string;
+  masterReserve: number;
+  helpers: HelperInfo[];
+}
+
+/** Where a conversation runs, on the master's list: a helper's id and name (no mark: the master itself) */
+export interface Machine { id: string; name: string; away?: boolean }
+
+export const HELPER_PORT = 3780;
+export const DEFAULT_RESERVE = 20;
+
+/** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */
+export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req'] as const;
+export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye'] as const;
+// high-volume types: a busy helper with several conversations
+export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600 };
+export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600 };
+
+/** What the master asks a helper to do to one of its conversations (all but start, which is a request) */
+export const SESSION_OPS = ['send', 'deliver', 'respond', 'interrupt', 'close', 'read', 'mode', 'model', 'effort'] as const;
+export type SessionOp = (typeof SESSION_OPS)[number];
+
+/** A task's placement key: the repo (any case) and the task's key */
+export const placementKey = (repo: string, key: string) => `${repo.trim().toLowerCase()}#${key.trim()}`;
+
+/** The connected helpers that have a clone of this repo */
+export function helpersWithRepo(s: HelpersStatus | undefined, repo: string | undefined): HelperInfo[] {
+  if (!s || !repo) return [];
+  const r = repo.toLowerCase();
+  return s.helpers.filter(h => h.connected && h.repos.some(x => x.toLowerCase() === r));
+}
+
+/** The top bar's light: none (no helpers), up (all connected), partial, away (none connected) */
+export function helperLight(s: HelpersStatus | undefined): 'none' | 'up' | 'partial' | 'away' {
+  const h = s?.helpers ?? [];
+  if (!h.length) return 'none';
+  const n = h.filter(x => x.connected).length;
+  return n === h.length ? 'up' : n ? 'partial' : 'away';
+}
+
+/** The window of the helper's usage that is fullest, in %, or undefined */
+export function busiestWindow(u: PlanLimits | undefined): number | undefined {
+  const v = Object.values(u ?? {}).map(l => l.utilization).filter((x): x is number => typeof x === 'number');
+  return v.length ? Math.max(...v) : undefined;
+}
+
+/** A clean machine name: no control characters, at most 40 */
+export const machineName = (v: unknown, fallback = 'Helper') => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || fallback;
+
+/** The line the helper runs to reach the master: two local forwards, the helper link and the master's game */
+export function sshLine(target: string, o: { key?: string; linkPort?: number; gamePort?: number } = {}): string[] {
+  const link = o.linkPort ?? HELPER_PORT, game = o.gamePort ?? 3778;
+  return ['-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'BatchMode=yes',
+    '-L', `${link}:127.0.0.1:${HELPER_PORT}`, '-L', `${game}:127.0.0.1:3778`, ...o.key ? ['-i', o.key] : [], target];
+}
+
+/** The `authorized_keys` line on the master for a helper's key: forwards to the two game ports only, nothing else */
+export const authorizedKeysLine = (publicKey: string) => `restrict,port-forwarding,permitopen="127.0.0.1:${HELPER_PORT}",permitopen="127.0.0.1:3778" ${publicKey.trim()}`;

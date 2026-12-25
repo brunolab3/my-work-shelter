@@ -86,10 +86,18 @@ import { Reaper } from './processReaper.ts';
 import { stopInFolder } from './sessionProcesses.ts';
 import { formatMb, memoryThresholdOf } from '../shared/runningThings.ts';
 import { usageSpend } from './usageSpend.ts';
+import { HelperHub, helpersDir } from './helpers.ts';
+import { HELPER_PORT } from '../shared/helpers.ts';
 
 // reinicio desde el juego: antes de apagar el servidor viejo se carga el nuevo con esta variable para ver que arranca
 // (un error de sintaxis o una importación rota se detectan aquí y el juego sigue en marcha)
 if (process.env.SHELTER_COMPROBAR) process.exit(0);
+// a helper machine (server/helperMode.ts): no UI, no rooms; it runs the master's conversations and nothing below
+if (process.env.SHELTER_MODE === 'helper') {
+  try { await (await import('./helperMode.ts')).runHelper(DATA); }
+  catch (e) { console.error((e as Error).message); process.exit(1); }
+  await new Promise(() => {});
+}
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.SHELTER_PUERTO || 3778);
@@ -342,6 +350,20 @@ const sessions = new Sessions({
     mark: id => { const a = store.state.settings as any; a.handoffOffered = [...(a.handoffOffered ?? []), id].slice(-300); store.save(); },
   },
 }, attachments, toolOutputs);
+// helper machines (server/helpers.ts): their conversations mirrored in this list; the listener (127.0.0.1 only) is open
+// only while there is a helper in the allow-list
+const helperHub = new HelperHub({
+  dir: helpersDir(DATA), sessions, name: () => os.hostname(),
+  mcp: (kind, id, sid, inWorktree) => (kind === 'rooms' ? mcpRooms(ctxRooms, id, sid, inWorktree) : undefined),
+  taskOf: w => taskKey(worktreeTask({ path: w })),
+  repoOf: id => repos[id]?.github,
+  onChange: () => broadcast({ t: 'helpers', helpers: helperHub.helpersStatus() }),
+  notice: (level, text) => broadcast({ t: 'notice', level, text }),
+  log: text => console.log(text),
+});
+sessions.useRemote(helperHub);
+const helperListener = () => { if (helperHub.helpersStatus().helpers.length) helperHub.start().catch(e => broadcast({ t: 'notice', level: 'error', text: t('helpers.listenFailed', { port: HELPER_PORT, error: (e as Error).message }) })); };
+helperListener();
 // trusted and cloned folders that no longer exist (removed worktrees, deleted clones) are dropped at startup, so the lists don't keep growing
 for (const k of ['trustedFolders', 'clonedFolders']) { const a = store.state.settings as any; if (Array.isArray(a[k])) { const live = a[k].filter((r: unknown) => typeof r === 'string' && existsSync(r)); if (live.length !== a[k].length) { a[k] = live; store.save(); } } }
 // clones from GitHub at the Main Gate: once done, the folder is a trust boundary (sessions.ts, confianza())
@@ -385,7 +407,7 @@ sessions.on('session', s => {
   if (s.claudeId && !ownIds.has(s.claudeId)) { ownIds.add(s.claudeId); (store.state.settings as any).ownSessions = [...ownIds].slice(-300); store.save(); }
   // the room of the first conversation working inside a worktree owns it: the task is that room's (its hologram takes
   // the look of that room's dweller, on the client)
-  const wt = s.state !== 'closed' ? pathWorktree(s.cwd) : undefined;
+  const wt = s.state !== 'closed' && !s.machine ? pathWorktree(s.cwd) : undefined;
   if (wt && !worktreeRoom()[wt]) { worktreeRoom()[wt] = s.roomId; store.save(); refreshReposSoon(); }
 });
 // keyed by the worktree's path in one form (shared/paths.ts): keys saved before with Windows' backslashes are rewritten
@@ -406,7 +428,7 @@ sessions.on('session', () => aimOpen());
 // (ctxRooms.reopen); in memory, as the routes that use it (roomNotices.ts)
 const seenConversations = new Map<string, { roomId: string; claudeId: string; cwd: string; title?: string }>();
 sessions.on('session', (s: SessionSummary) => {
-  if (!s.claudeId) return;
+  if (!s.claudeId || s.machine) return;
   seenConversations.delete(s.id); seenConversations.set(s.id, { roomId: s.roomId, claudeId: s.claudeId, cwd: path.resolve(s.worktree ?? s.cwd), title: s.title });
   if (seenConversations.size > 1000) seenConversations.delete(seenConversations.keys().next().value!);
 });
@@ -472,7 +494,7 @@ function aimOpen() {
   openTimer = setTimeout(() => {
     openTimer = null;
     if (switchingOff) return;
-    const list = sessions.list().filter(s => s.state !== 'closed' && s.claudeId).map(s => ({ claudeId: s.claudeId, cwd: s.cwd, title: s.title, label: placeOf(s), state: s.state, permissions: s.permissionMode }));
+    const list = sessions.list().filter(s => s.state !== 'closed' && s.claudeId && !s.machine).map(s => ({ claudeId: s.claudeId, cwd: s.cwd, title: s.title, label: placeOf(s), state: s.state, permissions: s.permissionMode }));
     try { writeFileSync(path.join(DATA, 'open-sessions.json'), JSON.stringify(list), { mode: 0o600 }); } catch {}
   }, 1000);
 }
@@ -681,7 +703,7 @@ setInterval(() => broadcast({ t: 'visitors', visitors: visitors() }), 15_000).un
 const inUse = new Map<WebSocket, Set<string>>();
 setInterval(() => {
   const used = new Set([...inUse.values()].flatMap(x => [...x]));
-  for (const id of orphanedConversations(sessions.list(), used, existsSync, reviewsRoot())) sessions.close(id);
+  for (const id of orphanedConversations(sessions.list().filter(s => !s.machine), used, existsSync, reviewsRoot())) sessions.close(id);
   for (const s of sessions.list()) if ((s.state === 'finished' || s.state === 'idle') && !s.unread && !used.has(s.id) && Date.now() - s.updated > 30 * 60_000) sessions.close(s.id);
   const still = sessions.list().filter(s => (s.state === 'finished' || s.state === 'idle' || s.state === 'error') && !used.has(s.id)).sort((a, b) => a.updated - b.updated);
   const live = sessions.list().filter(s => s.state !== 'closed').length;
@@ -1828,7 +1850,8 @@ let cut: Promise<void> | undefined;
 function cutTurns() {
   return cut ??= (async () => {
     scheduled.stop();
-    const open = sessions.list().filter(s => s.state !== 'closed');
+    // a helper's conversations go on there: a restart of the master doesn't cut them
+    const open = sessions.list().filter(s => s.state !== 'closed' && !s.machine);
     try { scheduled.continueCut(open); } catch (e) { console.error('Al cortar los turnos:', (e as Error).message); }
     const busy = open.filter(s => busyState(s.state));
     if (!busy.length) return;
@@ -1892,6 +1915,9 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   const open = m.options.resume ? sessions.list().find(p => p.claudeId === m.options.resume && p.state !== 'closed') : undefined;
   if (open) return open.id;
   if (m.options.resume && outsideOpen().has(m.options.resume.toLowerCase())) throw new Error(t('server.thatConversationIsStillOpen'));
+  // on a helper machine: the one chosen, or the one its task was started on (placements are never moved)
+  const remote = await startOnHelper(m, room);
+  if (remote) return remote;
   // el límite cuenta las que trabajan o esperan; las terminadas ociosas no bloquean (y se cierran solas a los 30 min)
   const live = sessions.list().filter(x => ['starting', 'working', 'waiting'].includes(x.state)).length;
   if (live >= e.sessionLimit) {
@@ -1918,6 +1944,24 @@ async function startWork(ws: WebSocket | undefined, m: Extract<ClientMessage, { 
   return r.id;
 }
 
+// A conversation on a helper (server/helpers.ts): chosen at start (options.machine), or where its task was placed. A
+// task started on the master stays there, and one on a helper is refused while that helper is away
+async function startOnHelper(m: Extract<ClientMessage, { t: 'start' }>, room: { id: string; type: string; name: string }): Promise<string | undefined> {
+  const o = m.options;
+  const repo = repos[room.id]?.github;
+  const key = taskKey(worktreeTask({ path: typeof o.worktree === 'string' ? o.worktree : o.cwd ?? '' }));
+  const placed = repo && key ? helperHub.placement(repo, key) : undefined;
+  const want = typeof o.machine === 'string' && o.machine ? o.machine : undefined;
+  if (want && placed !== undefined && placed !== want) throw new Error(t('helpers.placedElsewhere', { key: key!, name: placed ? helperHub.nameOf(placed) : os.hostname() }));
+  const machine = want ?? (placed || undefined);
+  if (!machine) { if (repo && key && !o.reviewer) helperHub.place(repo, key, ''); return undefined; }
+  if (!repo || room.type !== 'repo') throw new Error(t('helpers.noRepo', { name: roomNameIs(room as any) }));
+  if (o.resume) throw new Error(t('helpers.noResume'));
+  if (pathsList(m.attachments).length) throw new Error(t('helpers.noAttachments', { machine: helperHub.nameOf(machine) }));
+  const r = await helperHub.startOn(machine, { id: randomUUID(), roomId: room.id, repo, prompt: m.prompt, options: { ...o, worktree: typeof o.worktree === 'string' ? o.worktree : o.cwd ? path.basename(o.cwd) : o.worktree }, key });
+  return r.id;
+}
+
 // ---------------------------------------------------------------- mensajes de un cliente
 async function handle(ws: WebSocket, m: ClientMessage) {
   const e = store.state;
@@ -1929,6 +1973,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       send(ws, { t: 'verifications', states: verificationSummaries() });
       send(ws, { t: 'reviews', board: reviewBoard() });
       send(ws, { t: 'limits', limits: planLimits.get() });
+      send(ws, { t: 'helpers', helpers: helperHub.helpersStatus() });
       integrations.greet(ws, send);
       for (const t of terminals.openSessions()) terminals.open(t.id, t.cwd, 80, 24, outputOf(ws));
       break;
@@ -1949,6 +1994,14 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'voiceCancel': dictations.cancel(String(m.id)); break;
     case 'answer': sessions.respond(m.sessionId, m.requestId, m.decision, m.message, m.responses, m.annotations); break;
     case 'interrupt': await sessions.interrupt(m.sessionId); reaper.soon(); break;
+    case 'helperAdd': {
+      const h = helperHub.add(String(m.name ?? ''));
+      helperListener();
+      send(ws, { t: 'response', request: m.request, data: { ...h, port: HELPER_PORT } });
+      break;
+    }
+    case 'helperRemove': helperHub.remove(String(m.id)); if (!helperHub.helpersStatus().helpers.length) { helperHub.stop(); broadcast({ t: 'helpers', helpers: helperHub.helpersStatus() }); } break;
+    case 'helperReserve': helperHub.setReserve(String(m.id ?? ''), Number(m.reserve)); break;
     case 'closeSession': await sessions.closeAndStop(m.sessionId); break;
     case 'read': sessions.markRead(m.sessionId); break;
     case 'withdraw': send(ws, { t: 'response', request: m.request, data: await sessions.withdraw(m.sessionId, m.messageId).catch(() => 'failed') }); break;

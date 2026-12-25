@@ -91,6 +91,8 @@ export interface SessionSummary {
   phone?: boolean;               // Remote Control on in place: reachable from claude.ai/code and the Claude phone app
   phoneUrl?: string;             // its page at claude.ai/code (enableRemoteControl's session_url)
   worktree?: string;
+  // runs on a helper machine (shared/helpers.ts): its name, and whether it is away now; none: on this one, the master
+  machine?: import('./helpers.ts').Machine;
   error?: string;
   limit?: { resetsAt: number; resumeAt?: number };   // stopped by the usage limit: resumes on its own (server/limitResume.ts)
   cost?: number;                // estimación del SDK (con plan no se factura; informativa)
@@ -153,6 +155,8 @@ export interface Visitor { claudeId: string; roomId: string; cwd: string; title:
 
 // ---------------------------------------------------------------- mensajes
 export interface WorkOptions { model?: string; effort?: string; permissions?: string; worktree?: boolean | string; resume?: string; cwd?: string; handoffFrom?: string; handoffClaudeId?: string;
+  /** the helper machine to run it on (its id, shared/helpers.ts); none: this one, or where the task already is */
+  machine?: string;
   /** Claude in Chrome on (shared/chrome.ts); dropped where chromeAllowed says no */
   chrome?: boolean;
   /** a compare page's reviewer (server/compareReview.ts): read-only, its report tool only. Set by the server, never by a client */
@@ -170,6 +174,10 @@ export type ClientMessage =
   | { t: 'sendNow'; sessionId: string; messageId: string; request: string }   // interrupt the turn and send a queued message of the Overseer's now (data: a QueueOutcome)
   | { t: 'answer'; sessionId: string; requestId: string; decision: 'si' | 'always' | 'no'; message?: string; responses?: Record<string, string>; annotations?: Record<string, { preview?: string; notes?: string }> }
   | { t: 'interrupt'; sessionId: string }
+  // helper machines (Esc › Helpers): add one (data: its id, its token, shown once), remove one, its share for the Claude apps
+  | { t: 'helperAdd'; name: string; request: string }
+  | { t: 'helperRemove'; id: string }
+  | { t: 'helperReserve'; id: string; reserve: number }
   | { t: 'closeSession'; sessionId: string }
   | { t: 'read'; sessionId: string }
   | { t: 'inUse'; sessions: string[] }   // las que el Supervisor está viendo o tienen algo suyo escrito: no se cierran solas
@@ -207,6 +215,8 @@ export type ServerMessage =
   | { t: 'response'; request: string; data?: unknown; error?: string }
   | { t: 'repos'; repos: Record<string, InfoRepo> }
   | { t: 'visitors'; visitors: Visitor[] }
+  // helper machines (server/helpers.ts): the top bar's light, the «Helpers» panel, the machine picker
+  | { t: 'helpers'; helpers: import('./helpers.ts').HelpersStatus }
   | { t: 'terminalData'; id: string; data: string; repaint?: boolean }
   | { t: 'terminalState'; id: string; inPrompt: boolean; program?: string; live: boolean; outside?: number }   // fuera: terminales de tu escritorio enganchadas a esta
   | { t: 'notifications'; list: unknown[] }

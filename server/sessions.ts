@@ -24,6 +24,7 @@ import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { query, listSessions, getSessionMessages, getSessionInfo, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type Options, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionSummary, LogInput, PendingRequest, Helper, WorkOptions, HistoryElement, Command, Question, Attachment, InputView, MessageOrigin, QueuedMessage } from '../shared/protocol.ts';
 import type { Annotations } from '../shared/questions.ts';
+import type { Machine, SessionOp } from '../shared/helpers.ts';
 import { applyLifecycle, originLabel, takeConsumed, withdrawable, type QueueOutcome } from '../shared/messageQueue.ts';
 import { separateAttachments, type Attachments } from './attachments.ts';
 import { capText } from './longText.ts';
@@ -95,6 +96,15 @@ interface Session {
   trustWaiting?: boolean; loadProject?: boolean;   // ver preguntarConfianza()
   // the usage limit stopped this turn (a `rejected` rate limit event or a limit error): its reset in ms, 0 if unknown
   limitHit?: number;
+  // a conversation running on a helper machine (server/helpers.ts): this is its mirror, and what is done to it goes there
+  machine?: Machine;
+}
+
+/** How the master reaches its helpers' conversations (server/helpers.ts) */
+export interface RemoteDriver {
+  // queued while the helper is away, sent on its return
+  op(machine: string, sessionId: string, op: SessionOp, args: Record<string, unknown>): void;
+  request<T>(machine: string, op: string, args: Record<string, unknown>): Promise<T>;
 }
 
 export interface RoomsResolver {
@@ -320,6 +330,44 @@ export class Sessions extends EventEmitter {
   live() { return [...this.s.values()].filter(x => x.alive); }
   private must(id: string) { const x = this.s.get(id); if (!x) throw new Error(t('server.unknownSession')); return x; }
 
+  // ---------------------------------------------------------------- conversations on a helper machine (server/helpers.ts)
+  private remote?: RemoteDriver;
+  useRemote(d: RemoteDriver) { this.remote = d; }
+  /** The helper's conversation, if this one runs on a helper: what is done to it goes there */
+  private far(x: Session) {
+    if (!x.machine) return undefined;
+    if (!this.remote) throw new Error(t('helpers.noLink'));
+    return { op: (op: SessionOp, args: Record<string, unknown> = {}) => this.remote!.op(x.machine!.id, x.r.id, op, args), request: <T>(op: string, args: Record<string, unknown> = {}) => this.remote!.request<T>(x.machine!.id, op, { id: x.r.id, ...args }) };
+  }
+  private notOnHelper(x: Session) { if (x.machine) throw new Error(t('helpers.notOnHelper', { machine: x.machine.name })); }
+  /** A helper's conversation as it is there: created here at its first summary, updated at each one. Never a local one */
+  mirror(machine: Machine, r: SessionSummary) {
+    let x = this.s.get(r.id);
+    if (x && x.machine?.id !== machine.id) return;
+    const summary: SessionSummary = { ...r, machine };
+    summary.place = sessionPlace(summary);
+    if (!x) {
+      x = { r: summary, home: r.cwd, alive: false, closing: false, interrupting: false, sent: new Map(), pending: [], queue: [], unsent: new Set(), withdrawn: new Set(), entries: [], tools: new Map(), helpers: new Map(), taskAHelper: new Map(), background: new Set(), awaitingBackground: false, commands: [], stderr: '', options: {}, chromeTabs: new Map(), partialText: '', shipments: Promise.resolve(), machine };
+      this.s.set(r.id, x);
+    } else { x.r = summary; x.machine = machine; }
+    this.emit('session', { ...x.r, helpers: (x.r.helpers ?? []).map(a => ({ ...a })) });
+  }
+  mirrorEntries(id: string, entries: LogInput[]) {
+    const x = this.s.get(id); if (!x?.machine || !Array.isArray(entries)) return;
+    x.entries.push(...entries);
+    if (x.entries.length > MAX_ENTRIES) { x.entries.splice(0, x.entries.length - MAX_ENTRIES); x.olderOnDisk = true; }
+    this.emit('entries', id, entries);
+  }
+  mirrorText(id: string, delta: string) { if (this.s.get(id)?.machine && typeof delta === 'string') this.emit('text', id, delta); }
+  mirrorCommands(id: string, commands: Command[]) { const x = this.s.get(id); if (!x?.machine || !Array.isArray(commands)) return; x.commands = commands; this.emit('commands', id, commands); }
+  mirrorRemoved(id: string) { const x = this.s.get(id); if (!x?.machine) return; this.s.delete(id); this.emit('removed', id); }
+  /** A helper went away or came back: its conversations say so (the machine mark) */
+  machineAway(machineId: string, away: boolean) {
+    for (const x of this.s.values()) if (x.machine?.id === machineId && !!x.machine.away !== away) this.mirror({ ...x.machine, away: away || undefined }, x.r);
+  }
+  /** The conversations of a helper, as last seen */
+  onMachine(machineId: string) { return [...this.s.values()].filter(x => x.machine?.id === machineId).map(x => x.r); }
+
   /** Where the shell's cwd puts the conversation (cwdMove), from a `cd` (CwdChanged) or a turn's init */
   private moveTo(x: Session, newCwd: string) {
     const m = newCwd ? cwdMove(x.home, !!x.options.worktree, x.r, slashPath(newCwd)) : undefined;
@@ -374,6 +422,7 @@ export class Sessions extends EventEmitter {
   /** A page of the log (shared/logPages.ts): from memory and, past its start, from the transcript on disk */
   async page(id: string, limit: number, before?: LogCursor): Promise<LogPage<LogInput>> {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.request('page', { limit, before });
     const p = logPage(x.entries, limit, before);
     if (p.more || !x.olderOnDisk || !x.r.claudeId) return p;
     if (p.entries.length >= limit) return { entries: p.entries, more: true };
@@ -385,6 +434,7 @@ export class Sessions extends EventEmitter {
   /** ⌘F in an intercom: the matches in the whole log, from memory and, older than that, from the transcript on disk */
   async find(id: string, query: string) {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.request<ReturnType<typeof logHits>>('find', { query });
     const older = x.olderOnDisk && x.r.claudeId ? await this.transcript(x.r.claudeId, x.r.cwd).catch(() => [] as LogInput[]) : [];
     return logHits(prependOlder(x.entries, older), query);
   }
@@ -400,7 +450,8 @@ export class Sessions extends EventEmitter {
     return null;
   }
 
-  async start(roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = []): Promise<SessionSummary> {
+  // id: the master's, for a conversation a helper runs for it (server/helperMode.ts), so both sides name it the same
+  async start(roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = [], id: string = randomUUID()): Promise<SessionSummary> {
     // one form for the folder it works in (shared/paths.ts): on Windows, path.join's or old saved data's backslashes
     cwd = slashPath(cwd); if (o.cwd) o = { ...o, cwd: slashPath(o.cwd) };
     // el worktree de un trabajo nuevo lo crea el juego y la conversación arranca en él; si no puede (no es un repo, git
@@ -415,7 +466,7 @@ export class Sessions extends EventEmitter {
     if (o.resume && [...this.s.values()].some(x => x.alive && x.r.claudeId === o.resume)) throw new Error(t('server.thatConversationIsAlreadyRunning'));
     if (!existsSync(o.cwd || cwd)) throw new Error(t('server.theFolderDoesNotExist', { cwd: o.cwd || cwd }));
     if (o.chrome && !chromeAllowed(roomId)) o = { ...o, chrome: undefined };
-    const id = randomUUID();
+    if (this.s.has(id)) throw new Error(t('server.thatConversationIsAlreadyRunning'));
     const r: SessionSummary = {
       id, roomId, cwd: o.cwd || cwd, state: 'starting', unread: false, title: prompt.slice(0, 80) || (attachments[0] ? t('server.lookAt', { name: attachments[0].name }) : t('server.newJob')),
       pendingCount: 0, helpers: [], tools: 0, turns: 0, model: o.model || undefined, effort: o.effort || undefined,
@@ -618,6 +669,8 @@ export class Sessions extends EventEmitter {
   // queue, seen in the intercom, until Claude Code takes it (lifecycle()); otherwise it goes straight into the log
   send(id: string, text: string, attachments: Attachment[] = [], origin: MessageOrigin = { kind: 'overseer' }) {
     const x = this.must(id);
+    const far = this.far(x);
+    if (far) { if (attachments.length) throw new Error(t('helpers.noAttachments', { machine: x.machine!.name })); far.op('send', { text, origin }); return; }
     if (x.r.state === 'closed') throw new Error(t('server.thatConversationIsClosedResume'));
     if (text.trim() === '/stop') return this.interrupt(id);
     const busy = x.trustWaiting || (x.alive && ['starting', 'working', 'waiting'].includes(x.r.state));
@@ -656,6 +709,7 @@ export class Sessions extends EventEmitter {
    *  'started' frame would, instead of staying listed as queued */
   async withdraw(id: string, messageId: string): Promise<QueueOutcome> {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.request('withdraw', { messageId });
     const m = x.queue.find(q => q.id === messageId);
     // the Overseer's list is behind: send it again
     if (!m) { this.lastEmission.delete(x.r.id); this.play(x); return 'gone'; }
@@ -684,6 +738,7 @@ export class Sessions extends EventEmitter {
    *  back, why not for the one clicked (withdraw()) */
   async sendNow(id: string, messageId: string): Promise<QueueOutcome> {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.request('sendNow', { messageId });
     const m = x.queue.find(q => q.id === messageId);
     if (!m) return this.withdraw(id, messageId);
     if (!withdrawable(m)) return 'failed';
@@ -708,6 +763,7 @@ export class Sessions extends EventEmitter {
   // threshold is compacted first, so the new turn and the ones after it don't re-read the whole old context
   deliver(id: string, text: string, origin: MessageOrigin = { kind: 'game' }) {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.op('deliver', { text, origin });
     if (['finished', 'idle'].includes(x.r.state) && (x.r.context?.used ?? 0) >= COMPACT_URGE) this.send(id, '/compact', [], { kind: 'game' });
     this.send(id, text, [], origin);
   }
@@ -865,6 +921,7 @@ export class Sessions extends EventEmitter {
    *  game starts the new session with it (the `handoff` event) and closes this one */
   handoff(id: string) {
     const x = this.must(id);
+    this.notOnHelper(x);
     if (!['finished', 'idle', 'error'].includes(x.r.state) || x.pending.length) throw new Error(t('server.handoffBusy'));
     this.send(id, t('prompt.handoff.write'), [], { kind: 'game' });
     x.r.handoff = 'writing'; this.play(x);
@@ -1008,6 +1065,7 @@ export class Sessions extends EventEmitter {
 
   respond(id: string, requestId: string, decision: 'si' | 'always' | 'no', message?: string, responses?: Record<string, string>, annotations?: Annotations) {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.op('respond', { requestId, decision, message, responses, annotations });
     const i = x.pending.findIndex(p => p.pet.id === requestId);
     if (i < 0) return;
     const [p] = x.pending.splice(i, 1);
@@ -1038,6 +1096,7 @@ export class Sessions extends EventEmitter {
 
   async interrupt(id: string) {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.op('interrupt');
     if (!x.alive || (x.r.state !== 'working' && x.r.state !== 'waiting' && x.r.state !== 'starting')) return;
     // sin turno en marcha, solo con tareas en segundo plano: parar es pararlas (no llegará ningún «result»)
     if (x.awaitingBackground) {
@@ -1061,6 +1120,7 @@ export class Sessions extends EventEmitter {
 
   close(id: string) {
     const x = this.s.get(id); if (!x) return;
+    const far = this.far(x); if (far) return far.op('close');
     x.closing = true; this.emptyPending(x, t('server.sessionClosed'));
     if (x.alive) { x.input?.close(); try { x.q?.close(); } catch {} }
     else { x.r.state = 'closed'; this.play(x); setTimeout(() => { this.s.delete(id); this.emit('removed', id); }, 1000).unref(); }
@@ -1070,18 +1130,21 @@ export class Sessions extends EventEmitter {
   // a removed worktree), goes to the surface or restarts: then the reaper (processReaper.ts) stops what is left
   async closeAndStop(id: string) {
     const x = this.s.get(id); if (!x) return;
+    const far = this.far(x); if (far) return far.op('close', { stop: true });
     const procs = !x.closing ? await processesOf(id).catch(() => []) : [];
     stopProcesses(procs);
     if (procs.length) this.add(x, this.input('system', t('server.stoppedItsProcesses', { n: procs.length })));
     this.close(id);
   }
-  closeAll() { for (const x of this.s.values()) this.close(x.r.id); }
+  // a helper's conversations go on there (closing them is the Overseer's, one by one)
+  closeAll() { for (const x of this.s.values()) if (!x.machine) this.close(x.r.id); }
 
   // Salir a la superficie: la conversación deja el juego para seguir en una terminal de tu escritorio. Si trabajaba
   // (o te esperaba), se interrumpe y fuera se le pide que siga; se cierra aquí y se espera a que su proceso termine,
   // porque dos Claude Code escribiendo la misma conversación la corromperían.
   async takeOut(id: string, where = t('server.aDesktopTerminal')) {
     const x = this.must(id);
+    this.notOnHelper(x);
     if (!x.r.claudeId) throw new Error(t('server.isStillStartingTakeIt', { title: x.r.title }));
     const busy = () => x.alive && ['starting', 'working', 'waiting'].includes(x.r.state);
     const continueLast = busy();
@@ -1092,12 +1155,13 @@ export class Sessions extends EventEmitter {
     return { claudeId: x.r.claudeId, cwd: x.r.cwd, worktree: x.r.worktree, roomId: x.r.roomId, title: x.r.title, continueLast, model: x.options.model || undefined, effort: x.options.effort || undefined, permissions: x.r.permissionMode };
   }
 
-  markRead(id: string) { const x = this.s.get(id); if (!x) return; x.r.unread = false; if (x.r.state === 'finished') x.r.state = 'idle'; this.play(x); }
+  markRead(id: string) { const x = this.s.get(id); if (!x) return; if (x.machine) { if (x.r.unread) { x.r.unread = false; this.far(x)?.op('read'); } return; } x.r.unread = false; if (x.r.state === 'finished') x.r.state = 'idle'; this.play(x); }
 
   // model and effort of a live conversation (the intercom's capabilities menu): applied from its next turn and kept in its
   // options, so a relaunch (Chrome switch, resume) keeps them. '' goes back to Claude Code's default
   async model(id: string, model: string) {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.op('model', { value: model });
     if (x.r.state === 'closed' || x.closing) throw new Error(t('server.thatConversationIsClosedResume'));
     if (x.options.reviewer) throw new Error(t('server.caps.notHere'));
     if (x.alive) await x.q?.setModel(model || undefined);
@@ -1106,18 +1170,20 @@ export class Sessions extends EventEmitter {
   }
   async effort(id: string, effort: string) {
     const x = this.must(id);
+    const far = this.far(x); if (far) return far.op('effort', { value: effort });
     if (x.r.state === 'closed' || x.closing) throw new Error(t('server.thatConversationIsClosedResume'));
     if (x.options.reviewer) throw new Error(t('server.caps.notHere'));
     if (x.alive) await x.q?.applyFlagSettings({ effortLevel: (effort || null) as any });
     x.options = { ...x.options, effort: effort || undefined };
     x.r.effort = effort || undefined; this.play(x);
   }
-  async mode(id: string, mode: string) { const x = this.must(id); try { await x.q?.setPermissionMode(mode as any); x.r.permissionMode = mode; this.play(x); } catch {} }
+  async mode(id: string, mode: string) { const x = this.must(id); const far = this.far(x); if (far) return far.op('mode', { value: mode }); try { await x.q?.setPermissionMode(mode as any); x.r.permissionMode = mode; this.play(x); } catch {} }
 
   // The Claude in Chrome switch (shared/chrome.ts): Claude Code takes --chrome only at launch, so a live conversation is
   // closed and launched again with resume, between turns (a turn running or a question waiting is not cut)
   async chrome(id: string, on: boolean) {
     const x = this.must(id);
+    this.notOnHelper(x);
     if (!chromeAllowed(x.r.roomId) || x.options.reviewer) throw new Error(t('server.chrome.notHere'));
     if (x.r.state === 'closed') throw new Error(t('server.thatConversationIsClosedResume'));
     if (x.trustWaiting) throw new Error(t('server.chrome.busy'));
@@ -1152,6 +1218,7 @@ export class Sessions extends EventEmitter {
   // on. Read by the gate at each call, so no relaunch; off again at every launch (launch())
   productionReads(id: string, on: boolean) {
     const x = this.must(id);
+    this.notOnHelper(x);
     if (on) {
       if (!x.options.chrome || x.r.state === 'closed') throw new Error(t('server.production.chromeFirst'));
       const hosts = this.resolver.productionHosts?.(x.r.roomId) ?? [];
@@ -1210,6 +1277,7 @@ export class Sessions extends EventEmitter {
   // while it stays in the game (intercom, queue, gates, Pending). A stopped conversation is resumed to be reachable
   async phone(id: string, on: boolean) {
     const x = this.must(id);
+    this.notOnHelper(x);
     if (x.options.reviewer) throw new Error(t('server.phone.notHere'));
     if (x.r.state === 'closed' || x.closing) throw new Error(t('server.thatConversationIsClosedResume'));
     if (!on) {
@@ -1251,6 +1319,7 @@ export class Sessions extends EventEmitter {
   // una bifurcación efímera sin herramientas.
   async lateral(id: string, question: string) {
     const x = this.must(id);
+    this.notOnHelper(x);
     x.r.lateral = { question, ts: Date.now() }; this.play(x);
     let answer: string | undefined;
     try {

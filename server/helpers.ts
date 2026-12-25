@@ -1,0 +1,374 @@
+// The master's side of its helper machines (plans/2026-12-25-shelter-link.md, phase 2). A second listener on
+// 127.0.0.1:3780, local only like the game's own: a helper reaches it through its SSH forward (the helper's key in the
+// master's authorized_keys, restricted to that forward). The first frame must be a `hello` with a helper token from the
+// allow-list (only its SHA-256 is kept; «Remove» revokes it at once): anything else is dropped. Then:
+// - the helper's conversations are mirrored in the master's session list (Sessions.mirror), marked with its name, and
+//   what the Overseer does to them (send, answer a permission or question, interrupt, close...) goes back as frames;
+// - the game's room tools of a conversation there (send_to_room, schedule_message...) run here, on the master's own
+//   servers (mcpCall), so they are routed as today;
+// - a task's machine is recorded when it starts (placements) and never moved, and nothing is sent to a helper that is
+//   away but frames held for it (Outbox), sent again in order when it is back.
+import net from 'node:net';
+import path from 'node:path';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
+import { FrameLink, Inbox, Outbox, type Frame } from './linkFrames.ts';
+import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
+import type { Command, LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
+import type { PlanLimits } from '../shared/planLimits.ts';
+import { t } from '../shared/language.ts';
+
+/** What the hub needs of the master's session list (server/sessions.ts) */
+export interface MirrorTarget {
+  mirror(machine: Machine, r: SessionSummary): void;
+  mirrorEntries(id: string, entries: LogInput[]): void;
+  mirrorText(id: string, delta: string): void;
+  mirrorCommands(id: string, commands: Command[]): void;
+  mirrorRemoved(id: string): void;
+  machineAway(machineId: string, away: boolean): void;
+  onMachine(machineId: string): SessionSummary[];
+}
+
+/** The game's own tool servers a conversation gets in a room (rooms, the room's decor, the shared plan) */
+export type ToolKind = 'rooms' | 'room' | 'plan';
+export const TOOL_KINDS: readonly ToolKind[] = ['rooms', 'room', 'plan'];
+
+export interface HubOptions {
+  dir: string;
+  port?: number;
+  sessions: MirrorTarget;
+  // this machine's name (the master's), as the helpers and the picker show it
+  name(): string;
+  mcp(kind: ToolKind, roomId: string, sessionId: string, inWorktree: boolean): McpSdkServerConfigWithInstance | undefined;
+  // a task's key from a worktree's folder (shared/tasks.ts), to record its placement
+  taskOf(worktree: string): string | undefined;
+  // a room's GitHub repo (owner/name)
+  repoOf(roomId: string): string | undefined;
+  onChange?(): void;
+  notice?(level: 'info' | 'warning', text: string): void;
+  log?(text: string): void;
+  // test hooks
+  helloMs?: number; awayNoticeMs?: number; requestMs?: number; pingMs?: number; deadMs?: number;
+}
+
+interface Saved { id: string; name: string; hash: string; added: number; reserve: number }
+interface Live {
+  link?: FrameLink; since?: number;
+  repos: HelperRepo[]; usage?: PlanLimits; memory?: { free: number; total: number };
+  inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
+}
+
+const hashOf = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
+const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+const repoList = (v: unknown): HelperRepo[] => (Array.isArray(v) ? v : []).flatMap(r => (r && typeof r.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(r.repo) && typeof r.path === 'string' ? [{ repo: r.repo, path: r.path }] : [])).slice(0, 500);
+
+export class HelperHub {
+  private saved: Saved[] = [];
+  private masterReserve = DEFAULT_RESERVE;
+  private placements: Record<string, string> = {};
+  private live = new Map<string, Live>();
+  private server?: net.Server;
+  private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout; helper: string }>();
+  private clients = new Map<string, Client>();
+  private file: string;
+
+  constructor(private o: HubOptions) {
+    this.file = path.join(o.dir, 'helpers.json');
+    try {
+      const j = JSON.parse(readFileSync(this.file, 'utf8'));
+      this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{64}$/.test(h.hash)).map((h: any) => ({ id: h.id, name: machineName(h.name), hash: h.hash, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
+      this.masterReserve = reserveOf(j.masterReserve);
+      if (j.placements && typeof j.placements === 'object') this.placements = Object.fromEntries(Object.entries(j.placements).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+    } catch { /* none yet */ }
+  }
+
+  private save() {
+    mkdirSync(this.o.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved, masterReserve: this.masterReserve, placements: this.placements }, null, 2), { mode: 0o600 });
+    renameSync(this.file + '.tmp', this.file);
+  }
+  private changed() { this.o.onChange?.(); }
+  private state(id: string): Live {
+    let l = this.live.get(id);
+    if (!l) { l = { repos: [], inbox: new Inbox(), outbox: new Outbox() }; this.live.set(id, l); }
+    return l;
+  }
+
+  // ---------------------------------------------------------------- the listener
+  async start(): Promise<void> {
+    if (this.server) return;
+    const srv = net.createServer(s => this.accepted(s));
+    srv.on('error', e => this.o.log?.(`helpers: ${e.message}`));
+    await new Promise<void>((ok, ko) => { srv.once('error', ko); srv.listen(this.o.port ?? HELPER_PORT, '127.0.0.1', () => { srv.off('error', ko); ok(); }); });
+    this.server = srv;
+    this.changed();
+  }
+  stop() {
+    this.server?.close(); this.server = undefined;
+    for (const l of this.live.values()) { l.link?.close(); clearTimeout(l.ackTimer); clearTimeout(l.awayTimer); }
+    for (const r of this.requests.values()) { clearTimeout(r.timer); r.ko(new Error('stopped')); }
+    this.requests.clear();
+    for (const c of this.clients.values()) c.close().catch(() => {});
+    this.clients.clear();
+  }
+  port() { const a = this.server?.address(); return a && typeof a === 'object' ? a.port : this.o.port ?? HELPER_PORT; }
+
+  private accepted(s: net.Socket) {
+    let helper: string | undefined;
+    const link: FrameLink = new FrameLink(s, {
+      types: FROM_HELPER, rates: HELPER_RATES, pingMs: this.o.pingMs, deadMs: this.o.deadMs, log: this.o.log,
+      onFrame: f => {
+        if (!helper) {
+          if (f.t !== 'hello') return link.close();
+          helper = this.hello(link, f);
+          if (!helper) link.close();
+          return;
+        }
+        this.frame(helper, link, f);
+      },
+      onClose: () => { clearTimeout(timer); if (helper) this.down(helper, link); },
+    });
+    // no hello in time: dropped
+    const timer = setTimeout(() => { if (!helper) link.close(); }, this.o.helloMs ?? 10_000);
+    timer.unref();
+  }
+
+  private hello(link: FrameLink, f: Frame): string | undefined {
+    const token = typeof f.token === 'string' ? f.token : '';
+    if (!/^[0-9a-f]{64}$/.test(token)) { this.o.log?.('helpers: a hello without a valid token, dropped'); return undefined; }
+    const h = hashOf(token);
+    const who = this.saved.find(x => sameHash(x.hash, h));
+    if (!who) { this.o.log?.('helpers: an unknown token, dropped'); return undefined; }
+    const l = this.state(who.id);
+    // one link per helper: the new one replaces the old (a laptop back from sleep before the old one timed out)
+    const old = l.link; l.link = link;
+    if (old && old !== link) old.close();
+    const back = !l.since;
+    l.since = Date.now();
+    clearTimeout(l.awayTimer);
+    if (l.awayNoticed) { l.awayNoticed = false; this.o.notice?.('info', t('helpers.back', { name: who.name })); }
+    this.status(who.id, f);
+    const seen = l.inbox.meet(f.epoch);
+    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name() });
+    // what it hasn't seen of ours: all of it if it is another process of ours it saw before (we restarted)
+    const theirs = f.seen && typeof f.seen === 'object' ? f.seen as { epoch?: unknown; n?: unknown } : {};
+    for (const x of l.outbox.since(theirs.epoch === l.outbox.epoch ? Number(theirs.n) || 0 : 0)) link.write(x);
+    // its conversations as they are now: new ones mirrored, ones it no longer has gone (it restarted)
+    const now = Array.isArray(f.sessions) ? f.sessions.filter((s: any) => s && typeof s.id === 'string') as SessionSummary[] : [];
+    const machine: Machine = { id: who.id, name: who.name };
+    for (const s of now) this.mirror(who.id, machine, s);
+    const ids = new Set(now.map(s => s.id));
+    for (const s of this.o.sessions.onMachine(who.id)) if (!ids.has(s.id)) this.o.sessions.mirrorRemoved(s.id);
+    this.o.sessions.machineAway(who.id, false);
+    if (back) this.o.log?.(`helpers: ${who.name} connected`);
+    this.changed();
+    return who.id;
+  }
+
+  private status(id: string, f: Frame) {
+    const l = this.state(id);
+    if (f.repos !== undefined) l.repos = repoList(f.repos);
+    if (f.usage && typeof f.usage === 'object') l.usage = f.usage as PlanLimits;
+    const m = f.memory as any;
+    if (m && Number.isFinite(m.free) && Number.isFinite(m.total)) l.memory = { free: m.free, total: m.total };
+  }
+
+  private down(id: string, link: FrameLink) {
+    const l = this.live.get(id);
+    if (!l || l.link !== link) return;
+    l.link = undefined; l.since = undefined;
+    for (const [k, r] of this.requests) if (r.helper === id) { clearTimeout(r.timer); this.requests.delete(k); r.ko(new Error(this.awayText(id))); }
+    this.o.sessions.machineAway(id, true);
+    // away for long with live conversations: the Overseer hears it once, and when it is back
+    const name = this.nameOf(id);
+    clearTimeout(l.awayTimer);
+    l.awayTimer = setTimeout(() => {
+      const live = this.o.sessions.onMachine(id).filter(s => s.state !== 'closed').length;
+      if (!l.link && live) { l.awayNoticed = true; this.o.notice?.('warning', t('helpers.awayLong', { name, n: live })); }
+    }, this.o.awayNoticeMs ?? 5 * 60_000);
+    l.awayTimer.unref();
+    this.o.log?.(`helpers: ${name} away`);
+    this.changed();
+  }
+
+  private frame(id: string, link: FrameLink, f: Frame) {
+    const l = this.state(id);
+    if (l.link !== link) return;
+    if (f.t === 'ack') return void l.outbox.ack(Number(f.seen) || 0);
+    if (!l.inbox.accept(f)) return;
+    if (typeof f.seq === 'number') this.ackSoon(id);
+    const mine = (sid: unknown) => typeof sid === 'string' && this.o.sessions.onMachine(id).some(s => s.id === sid);
+    const machine = (): Machine => ({ id, name: this.nameOf(id) });
+    switch (f.t) {
+      case 'session': { const s = f.s as SessionSummary; if (s && typeof s.id === 'string') this.mirror(id, machine(), s); break; }
+      case 'entries': if (mine(f.id)) this.o.sessions.mirrorEntries(f.id as string, f.entries as LogInput[]); break;
+      case 'text': if (mine(f.id)) this.o.sessions.mirrorText(f.id as string, f.delta as string); break;
+      case 'commands': if (mine(f.id)) this.o.sessions.mirrorCommands(f.id as string, f.commands as Command[]); break;
+      case 'removed': if (mine(f.id)) { this.o.sessions.mirrorRemoved(f.id as string); this.dropClients(f.id as string); } break;
+      case 'status': this.status(id, f); this.changed(); break;
+      case 'res': {
+        const r = this.requests.get(String(f.rid));
+        if (!r || r.helper !== id) break;
+        clearTimeout(r.timer); this.requests.delete(String(f.rid));
+        if (typeof f.error === 'string') r.ko(new Error(f.error)); else r.ok(f.data);
+        break;
+      }
+      case 'req': this.helperAsks(id, link, f).catch(() => {}); break;
+    }
+  }
+
+  private ackSoon(id: string) {
+    const l = this.state(id);
+    if (l.ackTimer) return;
+    l.ackTimer = setTimeout(() => { l.ackTimer = undefined; l.link?.write({ t: 'ack', seen: l.inbox.seen }); }, 300);
+    l.ackTimer.unref();
+  }
+
+  // a helper's conversation, mirrored; a conversation of another machine's (or a local one) is never touched
+  private mirror(id: string, machine: Machine, s: SessionSummary) {
+    const other = this.ownerOf(s.id);
+    if (other !== undefined && other !== id) return;
+    this.o.sessions.mirror({ ...machine, away: this.live.get(id)?.link ? undefined : true }, s);
+    // a task's machine is recorded as soon as it works in it (if it had none): never moved after
+    const key = s.worktree ? this.o.taskOf(s.worktree) : undefined, repo = this.o.repoOf(s.roomId);
+    if (key && repo && !this.placements[placementKey(repo, key)]) this.place(repo, key, id);
+  }
+  // '' local, undefined unknown
+  private ownerOf(sid: string): string | undefined {
+    for (const h of this.saved) if (this.o.sessions.onMachine(h.id).some(s => s.id === sid)) return h.id;
+    return undefined;
+  }
+
+  // ---------------------------------------------------------------- the room tools of a conversation on a helper
+  private async helperAsks(id: string, link: FrameLink, f: Frame) {
+    const answer = (data?: unknown, error?: string) => link.write({ t: 'res', rid: f.rid, ...error !== undefined ? { error } : { data } });
+    const a = (f.args && typeof f.args === 'object' ? f.args : {}) as Record<string, unknown>;
+    try {
+      const sid = String(a.sid ?? ''), kind = a.kind as ToolKind;
+      const s = this.o.sessions.onMachine(id).find(x => x.id === sid);
+      if (!s) throw new Error(t('server.unknownSession'));
+      if (!TOOL_KINDS.includes(kind)) throw new Error('unknown tools');
+      const client = await this.client(kind, s, !!a.inWorktree);
+      if (f.op === 'tools') return answer(client ? (await client.listTools()).tools : []);
+      if (f.op === 'call') {
+        if (!client) throw new Error('no tools');
+        const r = await client.callTool({ name: String(a.name), arguments: a.args && typeof a.args === 'object' ? a.args as Record<string, unknown> : {} });
+        return answer(r);
+      }
+      throw new Error('unknown request');
+    } catch (e) { answer(undefined, (e as Error).message); }
+  }
+  private async client(kind: ToolKind, s: SessionSummary, inWorktree: boolean): Promise<Client | undefined> {
+    const k = `${s.id}|${kind}|${inWorktree ? 1 : 0}`;
+    const had = this.clients.get(k);
+    if (had) return had;
+    const server = this.o.mcp(kind, s.roomId, s.id, inWorktree);
+    if (!server) return undefined;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.instance.connect(a);
+    const c = new Client({ name: 'work-shelter-helper', version: '1.0.0' });
+    await c.connect(b);
+    this.clients.set(k, c);
+    return c;
+  }
+  private dropClients(sid: string) { for (const [k, c] of this.clients) if (k.startsWith(sid + '|')) { this.clients.delete(k); c.close().catch(() => {}); } }
+
+  // ---------------------------------------------------------------- what the master does
+  /** Adds a helper to the allow-list: its token, shown once (only its hash is kept) */
+  add(name: string): { id: string; token: string } {
+    const token = randomBytes(32).toString('hex'), id = randomBytes(6).toString('hex');
+    this.saved.push({ id, name: machineName(name), hash: hashOf(token), added: Date.now(), reserve: DEFAULT_RESERVE });
+    this.save(); this.changed();
+    return { id, token };
+  }
+  /** Revokes a helper at once: its link is cut and its token no longer opens one */
+  remove(id: string) {
+    const i = this.saved.findIndex(h => h.id === id);
+    if (i < 0) return;
+    this.saved.splice(i, 1);
+    const l = this.live.get(id);
+    if (l?.link) { l.link.write({ t: 'bye' }); const link = l.link; l.link = undefined; setTimeout(() => link.close(), 200).unref(); }
+    if (l) { clearTimeout(l.awayTimer); clearTimeout(l.ackTimer); }
+    this.live.delete(id);
+    for (const s of this.o.sessions.onMachine(id)) { this.o.sessions.mirrorRemoved(s.id); this.dropClients(s.id); }
+    this.save(); this.changed();
+  }
+  rename(id: string, name: string) { const h = this.saved.find(x => x.id === id); if (!h) return; h.name = machineName(name, h.name); this.save(); this.changed(); }
+  /** The share kept for the Claude apps: a helper's, or '' for the master's own */
+  setReserve(id: string, pct: number) {
+    const r = reserveOf(pct);
+    if (!id) this.masterReserve = r; else { const h = this.saved.find(x => x.id === id); if (!h) return; h.reserve = r; }
+    this.save(); this.changed();
+  }
+
+  connected(id: string) { return !!this.live.get(id)?.link?.open; }
+  nameOf(id: string) { return this.saved.find(h => h.id === id)?.name ?? id; }
+  known(id: string) { return this.saved.some(h => h.id === id); }
+  /** A helper's folder for a repo, if it has a clone */
+  pathOf(id: string, repo: string) { const r = repo.toLowerCase(); return this.live.get(id)?.repos.find(x => x.repo.toLowerCase() === r)?.path; }
+  private awayText(id: string) { return t('helpers.away', { name: this.nameOf(id) }); }
+
+  /** Where a task was started ('' the master, a helper's id), if anywhere */
+  placement(repo: string, key: string): string | undefined { return this.placements[placementKey(repo, key)]; }
+  place(repo: string, key: string, machine: string) {
+    const k = placementKey(repo, key);
+    if (this.placements[k] !== undefined) return;
+    this.placements[k] = machine;
+    // a long list keeps the newest
+    const keys = Object.keys(this.placements);
+    if (keys.length > 2000) for (const old of keys.slice(0, keys.length - 2000)) delete this.placements[old];
+    this.save();
+  }
+
+  /** Starts a conversation on a helper; its summary comes back mirrored. Refused while the helper is away */
+  async startOn(helper: string, a: { id: string; roomId: string; repo: string; prompt: string; options: WorkOptions; key?: string }): Promise<SessionSummary> {
+    if (!this.known(helper)) throw new Error(t('helpers.unknown'));
+    if (!this.connected(helper)) throw new Error(this.awayText(helper));
+    if (!this.pathOf(helper, a.repo)) throw new Error(t('helpers.noClone', { name: this.nameOf(helper), repo: a.repo }));
+    const o = a.options;
+    const options: WorkOptions = { model: o.model, effort: o.effort, permissions: o.permissions, worktree: o.worktree, resume: o.resume };
+    if (a.key) this.place(a.repo, a.key, helper);
+    const r = await this.request<SessionSummary>(helper, 'start', { id: a.id, roomId: a.roomId, repo: a.repo, prompt: a.prompt, options });
+    this.mirror(helper, { id: helper, name: this.nameOf(helper) }, r);
+    return r;
+  }
+
+  /** An action on a helper's conversation: sent now, or held until the helper is back (in order) */
+  op(helper: string, sessionId: string, op: SessionOp, args: Record<string, unknown>) {
+    if (!this.known(helper)) throw new Error(t('helpers.unknown'));
+    const l = this.state(helper);
+    const f = l.outbox.push({ t: 'op', op, id: sessionId, args });
+    l.link?.write(f);
+  }
+
+  /** A question to a helper that needs its answer (a page of a log, a search, starting): fails while it is away */
+  request<T>(helper: string, op: string, args: Record<string, unknown>): Promise<T> {
+    const link = this.live.get(helper)?.link;
+    if (!link) return Promise.reject(new Error(this.awayText(helper)));
+    const rid = randomBytes(8).toString('hex');
+    return new Promise<T>((ok, ko) => {
+      const timer = setTimeout(() => { this.requests.delete(rid); ko(new Error(t('helpers.noAnswer', { name: this.nameOf(helper) }))); }, this.o.requestMs ?? 30_000);
+      timer.unref();
+      this.requests.set(rid, { ok, ko, timer, helper });
+      if (!link.write({ t: 'req', rid, op, args })) { clearTimeout(timer); this.requests.delete(rid); ko(new Error(this.awayText(helper))); }
+    });
+  }
+
+  helpersStatus(): HelpersStatus {
+    return {
+      listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve,
+      helpers: this.saved.map((h): HelperInfo => {
+        const l = this.live.get(h.id);
+        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
+      }),
+    };
+  }
+}
+
+const reserveOf = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : DEFAULT_RESERVE; };
+
+/** The DATOS folder's place for the helpers' list (server/state.ts: DATA) */
+export const helpersDir = (data: string) => { const d = path.join(data, 'helpers'); if (!existsSync(d)) mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
