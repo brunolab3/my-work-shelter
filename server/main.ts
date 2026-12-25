@@ -1750,6 +1750,8 @@ function applySettings(x: typeof store.state, p: Record<string, any>) {
   if (Number.isFinite(p.sessionLimit)) x.sessionLimit = Math.max(1, Math.min(20, Math.round(p.sessionLimit)));
   // the memory threshold: the chip's red and the memory notice (processReaper.ts)
   if (Number.isFinite(p.memoryThreshold)) (x.settings as any).memoryThreshold = memoryThresholdOf(p.memoryThreshold);
+  // with no game window open: stop the dwellers after the grace period (false) or keep them working (true, a master)
+  if (typeof p.workWithoutWindow === 'boolean') (x.settings as any).workWithoutWindow = p.workWithoutWindow;
   if (typeof p.doneWelcome === 'boolean') x.doneWelcome = p.doneWelcome;
   // the window dwellers auto-compact at, in tokens (0: Claude Code's own); it applies to conversations launched afterwards
   if (Number.isFinite(p.autoCompactWindow)) (x.settings as any).autoCompactWindow = p.autoCompactWindow === 0 ? 0 : autoCompactWindow(p.autoCompactWindow);
@@ -2085,6 +2087,9 @@ wss.on('connection', ws => {
         try { await exitASurface({ all: true, windowNew: true }); await waitHooks(ids); } catch (e) { console.error('No pude salir a la superficie:', (e as Error).message); }
         if (clients.size) return;   // ha vuelto alguien mientras tanto
       }
+      // an always-on master (settings `workWithoutWindow`, and not the game's own window, which closes the server with
+      // it): dwellers keep working with no window open, and messages for later still go out
+      if (!process.env.SHELTER_SALIR_SIN_CLIENTES && (store.state.settings as any).workWithoutWindow === true) return;
       // nadie ha vuelto: se paran las sesiones y las terminales (recargar dentro del margen no mata nada); las que
       // están abiertas en tu escritorio siguen
       if (process.env.SHELTER_SALIR_SIN_CLIENTES) await cutTurns();
