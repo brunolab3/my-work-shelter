@@ -96,6 +96,7 @@ const M = master(), F = forward();
 let H;
 try {
   await M.boot();
+  await until(() => M.helpers, 5000);
   check(M.helpers && !M.helpers.listening && !M.helpers.helpers.length, `no helpers, no listener by default: ${JSON.stringify(M.helpers)}`);
   const added = (await M.ask({ t: 'helperAdd', name: 'QA helper' })).data;
   check(/^[0-9a-f]{64}$/.test(added?.token ?? ''), 'a helper added: its token shown once');
