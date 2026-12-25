@@ -26,6 +26,7 @@ import { usePopup } from './popups';
 import { ChromeNotice } from './chrome';
 import { isChromeTool } from '@shared/chrome';
 import { multiAnswer, previewAnnotation, type Annotations } from '@shared/questions';
+import { MachineMark } from '../Helpers';
 
 // ---------------------------------------------------------------- conversación viva
 // la carpeta de una conversación (su worktree, si trabaja en uno): ahí apuntan las rutas relativas de sus respuestas
@@ -197,7 +198,7 @@ export function Session({ h, s, p, exit, onClose, frameKeys }: { h: DwellerSumma
   const helpers = s.helpers.filter(a => a.state === 'working').length;
   return (
     <div className={'screen-console phosphor session' + (onTop ? ' dropping' : '')} data-session={s.id} {...drop}>
-      <div className="title-session">{s.title}{s.worktree ? <span className="dim"> · worktree</span> : null}</div>
+      <div className="title-session">{s.title}{s.worktree ? <span className="dim"> · worktree</span> : null}{s.machine && <> <MachineMark m={s.machine} /></>}</div>
       <div className="canvas" ref={canvas} onScroll={e => onScroll(e.currentTarget)}>
         {entries.length > 0 && <div className="ent system dim notebook-start">{older ? (loadingOlder ? t('windows.log.loadingOlder') : t('windows.log.scrollForOlder')) : t('windows.log.start')}</div>}
         {(s.pending ? entries.filter((e, i) => !(e.type === 'system' && e.text.startsWith('❓')) && !(e.type === 'tool' && i >= entries.length - 3)) : entries).map(e => <Entry key={e.id} e={e} base={folderOf(s)} sessionId={s.id} />)}

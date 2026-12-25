@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LogInput, HistoryElement, Visitor } from '@shared/protocol';
 import { MODELS, EFFORTS, PERMISSION_MODES } from '@shared/protocol';
 import { chromeAllowed } from '@shared/chrome';
+import { helpersWithRepo } from '@shared/helpers';
 import { t, tIs, trBio } from '@shared/language';
 import { juego, type DwellerSummary } from '../gameState';
 import { live, client, addNotice, loadHistory } from '../../net/client';
@@ -205,7 +206,15 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   const workInGame = juego.use(e => e.workIn);
   // una copia trabaja siempre dentro de su worktree, como su autor
   const workIn = h.copy ? { cwd: h.copy.path, branch: h.copy.branch } : workInGame;
-  const [row, setRow] = useState(0); // 0 text, 1 model, 2 effort, 3 permissions, 4 worktree, 5 Chrome
+  // where it runs (server/helpers.ts): this computer or a connected helper with a clone of the room's repo; not when
+  // resuming (its history is here) nor inside a copy of this computer's
+  const repo = live.use(e => e.repos[h.room]?.github);
+  const helpers = live.use(e => e.helpers);
+  const where = resume || workIn || !ofProject ? [] : helpersWithRepo(helpers, repo);
+  const [machine, setMachine] = useState('');
+  const machines = where.length ? [{ id: '', name: helpers!.master }, ...where.map(m => ({ id: m.id, name: m.name }))] : [];
+  const onMachine = machines.some(m => m.id === machine) ? machine : '';
+  const [row, setRow] = useState(0); // 0 text, 1 model, 2 effort, 3 permissions, 4 worktree, 5 Chrome, 6 where
   const [transcript, setTranscript] = useState<LogInput[] | null>(null);
   const [error, setError] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
@@ -228,7 +237,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
     const hid = h.place, pid = p.id;
     setTab(hid, pid, { sessionWait: true });
     const inside = h.copy ? workIn : juego.get().workIn;
-    client.ask<string>({ t: 'start', roomId: h.room, prompt: txt.trim(), attachments: paths, options: { model, effort, permissions, worktree: inside || !ofProject ? false : worktree, resume: resume?.claudeId, cwd: resume?.cwd ?? inside?.cwd, chrome: withChrome && chrome } })
+    client.ask<string>({ t: 'start', roomId: h.room, prompt: txt.trim(), attachments: paths, options: { model, effort, permissions, worktree: inside || !ofProject ? false : worktree, resume: resume?.claudeId, cwd: resume?.cwd ?? inside?.cwd, chrome: withChrome && chrome && !onMachine, ...onMachine ? { machine: onMachine } : {} } })
       .then(sessionId => {
         update(hid, v => ({ known: [...v.known, sessionId], tabs: v.tabs.filter(x => x.id === pid || !(x.view.type === 'session' && x.view.sessionId === sessionId)).map(x => (x.id === pid ? { ...x, sessionWait: false, draft: undefined, attachments: undefined, view: { type: 'session', sessionId } } : x)) }));
         sync();
@@ -252,7 +261,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   useEffect(() => keyboard.listen(e => {
     if (e.code === 'Escape') { behind(); return true; }
     if (row > 0) {
-      const shown = [0, 1, 2, 3, ...(ofProject && !workIn ? [4] : []), ...(withChrome ? [5] : [])];
+      const shown = [0, 1, 2, 3, ...(ofProject && !workIn ? [4] : []), ...(withChrome ? [5] : []), ...(machines.length ? [6] : [])];
       if (e.code === 'ArrowDown' || e.code === 'Tab') { setRow(f => shown[Math.min(shown.length - 1, shown.indexOf(f) + 1)]); return true; }
       if (e.code === 'ArrowUp') { setRow(f => { const n = shown[Math.max(0, shown.indexOf(f) - 1)]; if (n === 0) setTimeout(() => area.current?.focus()); return n; }); return true; }
       if (row <= 3 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
@@ -260,11 +269,12 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
       }
       if (row === 4 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space')) { setWorktree(w => !w); SFX.toggle(); return true; }
       if (row === 5 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space')) { setChrome(w => !w); SFX.toggle(); return true; }
+      if (row === 6 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { const k = Math.max(0, machines.findIndex(m => m.id === onMachine)); setMachine(machines[(k + (e.code === 'ArrowRight' ? 1 : -1) + machines.length) % machines.length].id); SFX.tick(); return true; }
       if (e.code === 'Enter') { send(); return true; }
       return true;
     }
     return true;
-  }), [row, text, model, effort, permissions, worktree, chrome, withChrome, !!workIn, ofProject, p.attachments]);
+  }), [row, text, model, effort, permissions, worktree, chrome, withChrome, !!workIn, ofProject, p.attachments, machines.map(m => m.id).join(), onMachine]);
   const dictation = useDictation({ area, text, setText, onSend: send });
   const [onTop, drop] = useDrop(f => attach(h.place, p.id, f));
   const paste = usePaste(area, setText, (f, x) => attach(h.place, p.id, f, x));
@@ -318,6 +328,10 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
           <span className="lbl">{t('windows.chrome.row')}</span>
           <button className={'chip' + (!chrome ? ' on' : '')} onClick={() => setChrome(false)}>{t('windows.chrome.no')}</button>
           <button className={'chip' + (chrome ? ' on' : '')} data-testid="new-chrome" onClick={() => setChrome(true)}>{t('windows.chrome.yes')}</button>
+        </div>}
+        {machines.length > 0 && <div className={'row-chips' + (row === 6 ? ' active' : '')} onClick={() => setRow(6)} title={t('helpers.whereHint')}>
+          <span className="lbl">{t('helpers.where')}</span>
+          {machines.map(m => <button key={m.id || 'master'} className={'chip' + (m.id === onMachine ? ' on' : '')} data-testid={`machine-${m.id || 'master'}`} onClick={() => setMachine(m.id)}>{m.id ? '💻 ' : ''}{m.name}</button>)}
         </div>}
         {error && <p className="notice-console">{error}</p>}
         <ComposerHelp send={t('windows.start')} shortcuts={t('windows.shortcutsNewHint', { cmd: CMD })} sendLater={sendLater} armed={esc.armed && t('windows.againGoBackAndDelete')} />

@@ -14,6 +14,7 @@ import { boardCards, running, type PlainRoom, type PlainTask } from './model';
 import { Light, MarkTags, PRTag, shortTokens } from './rows';
 import { Groups, useRoomMoves } from './groups';
 import { roomOrderOf } from '@shared/roomOrder';
+import { MachineMark } from '../ui/Helpers';
 
 const REFRESH_MS = 60_000;
 /** Polls a server action while mounted (every `ms`); undefined until its first answer */
@@ -107,6 +108,7 @@ function RunningBlock({ rooms }: { rooms: PlainRoom[] }) {
           <span className={`plain-state ${s.state}`}>{t(`plain.state.${s.state}`)}</span> <b>{s.room}</b>
           {s.task && <b style={{ color: s.task.color }}>{s.task.key}</b>}
           {s.title && <span className="plain-dim plain-title">{s.title}</span>}
+          <MachineMark m={sessions[s.id]?.machine} />
         </button></li>))}</ul>
         : <Empty text={t('plain.board.noConversations')} />}
     </Block>

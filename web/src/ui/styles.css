@@ -1643,3 +1643,14 @@ html.in-background *, html.in-background *::before, html.in-background *::after 
 .caps-list li.held .chip { opacity: .55; cursor: not-allowed; }
 .caps-picker .mode-current .urgent { color: #ffb000; }
 .caps-list li.next .chip { color: #ffb000; }
+
+/* helper machines (Helpers.tsx): the top bar's light, the «💻 Ideapad» mark, the «Helpers» panel */
+.power-strip .helper-light { cursor: pointer; border: 0; font: inherit; display: flex; align-items: center; gap: 4px; }
+.power-strip .helper-light.partial .txt, .power-strip .helper-light.away .txt { opacity: .75; }
+.mark-machine { display: inline-block; font-size: 10px; padding: 0 4px; border: 1px solid #7dc7ff; border-radius: 2px; color: #7dc7ff; white-space: nowrap; vertical-align: middle; }
+.mark-machine.away { opacity: .55; border-style: dashed; }
+.helpers-list { list-style: none; padding: 0; margin: 4px 0 8px; }
+.helpers-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 0; }
+.helpers-list .helper-actions { margin-left: auto; }
+.helpers-list .helper-repos { flex-basis: 100%; font-size: 10px; padding-left: 18px; }
+.helper-token pre { white-space: pre-wrap; word-break: break-all; border: 1px dashed currentColor; padding: 6px 8px; margin: 4px 0 8px; user-select: text; }

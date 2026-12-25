@@ -27,7 +27,7 @@ export interface StateUI {
   workIn: { cwd: string; branch: string } | null;   // empezar el próximo trabajo dentro de un worktree
 }
 
-export type Panel = 'map' | 'busy' | 'help' | 'options' | 'menu' | 'exit' | 'vault' | 'gate' | 'inventory' | 'log' | 'comms' | 'calendar' | 'logistics' | 'gallery' | 'hydroponics' | 'welcome' | 'farewell' | 'restart' | 'radio' | 'expedicion' | 'room' | 'generator' | 'terminal' | 'worktree' | 'visitor' | 'git' | 'spotify' | 'bodyshop' | 'organize' | 'review';
+export type Panel = 'map' | 'busy' | 'help' | 'options' | 'menu' | 'exit' | 'vault' | 'gate' | 'inventory' | 'log' | 'comms' | 'calendar' | 'logistics' | 'gallery' | 'hydroponics' | 'welcome' | 'farewell' | 'restart' | 'radio' | 'expedicion' | 'room' | 'generator' | 'terminal' | 'worktree' | 'visitor' | 'git' | 'spotify' | 'bodyshop' | 'organize' | 'review' | 'helpers';
 
 export const juego = new Store<StateUI>({
   shelter: GAME_NAME, scrap: 0, dwellers: [], copies: [], unseenNotifications: 0,

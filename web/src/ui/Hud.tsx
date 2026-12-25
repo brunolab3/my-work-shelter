@@ -13,6 +13,7 @@ import { MAC } from './windows';
 import { openLink, openNotice } from './Browsers';
 import { useKeys } from './device';
 import { RunningThings } from './RunningThings';
+import { HelperLight } from './Helpers';
 import { useFitBar } from './fitBar';
 import { useClickPopover } from './clickPopover';
 import { keyboard } from '../ui-core/keyboard';
@@ -102,6 +103,7 @@ export function Hud({ plain = false }: { plain?: boolean }) {
       </div>
       <PlanMeter limits={live.use(x => x.planLimits)} now={now} />
       <RunningThings />
+      <HelperLight />
       {!plain && <div className="seg phosphor scrap" title={t('panels.scrapEarnedWithEveryFinished')}>
         <span className="icon">{Icon.nut}</span><span className="n">{e.scrap.toLocaleString(LOC)}</span>
       </div>}

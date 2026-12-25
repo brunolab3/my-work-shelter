@@ -3,6 +3,7 @@ import type { ClientMessage, ServerMessage, SessionSummary, LogInput, HistoryEle
 import type { ScheduledMessage } from '@shared/scheduled';
 import type { VerificationSummary } from '@shared/verification';
 import type { PlanLimits } from '@shared/planLimits';
+import type { HelpersStatus } from '@shared/helpers';
 import type { ReviewBoard } from '@shared/reviews';
 import { Store } from '../ui/store';
 import { DEFAULT_LOG_PAGE, LOG_PAGE_SIZES, prependOlder, trimToLatest, withLatest, type LogPage } from '@shared/logPages';
@@ -31,6 +32,7 @@ export interface LiveData {
   scheduled: ScheduledMessage[];         // mensajes programados pendientes (server/scheduled.ts)
   verifications: Record<string, VerificationSummary>;   // each task's production verification (server/verifications.ts)
   planLimits: PlanLimits;                // the Claude plan's usage windows (server/planLimits.ts)
+  helpers?: HelpersStatus;               // helper machines (server/helpers.ts): light, panel, picker, marks
   reviews: ReviewBoard;                  // the Review room's PRs (server/reviewRoom.ts)
 }
 
@@ -136,6 +138,7 @@ class Client {
       case 'verifications': live.set({ verifications: m.states }); break;
       case 'reviews': live.set({ reviews: m.board }); break;
       case 'limits': live.set({ planLimits: m.limits }); break;
+      case 'helpers': live.set({ helpers: m.helpers }); break;
       case 'notifications': live.set({ notifications: m.list }); break;
       case 'events': live.set({ events: m.list }); break;
       case 'integration': live.set(e => ({ integrations: { ...e.integrations, [m.id]: m.state } })); break;

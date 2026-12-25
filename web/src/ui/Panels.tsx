@@ -29,6 +29,8 @@ import { reloadView } from '../ui-core/view';
 import { Usage } from './usage';
 import { t, language, setLanguage, LANGUAGES, tIs } from '@shared/language';
 import { openSearch } from './Search';
+import { HelpersPanel } from './Helpers';
+import { helperLight } from '@shared/helpers';
 import { terminals as openTerminals } from './Terminals';
 
 export const openPanel = (panel: Panel, panelData: any = null) => { juego.set({ panel, panelData }); };
@@ -97,6 +99,7 @@ export function Panels({ plain = false }: { plain?: boolean }) {
     case 'farewell': return <Farewell />;
     case 'welcome': return <Welcome />;
     case 'git': return <OpenGit />;
+    case 'helpers': return <HelpersPanel />;
     default: return <RoomPanels panel={panel} />;
   }
 }
@@ -477,6 +480,8 @@ function MenuGame({ plain }: { plain: boolean }) {
     { text: t('menu.searchConversationsActionsAndRooms'), hint: `${MAC_K}K`, f: () => { closePanel(); openSearch(); } },
     { text: t('menu.options'), hint: t(plain ? 'plain.menu.optionsHint' : 'menu.soundAndLanguage'), f: sub('options') },
     { text: t('menu.keyboardShortcuts'), hint: 'F1', f: sub('help') },
+    // other computers that run conversations for this shelter (Helpers.tsx)
+    { text: t('helpers.title'), hint: t(`helpers.light.${helperLight(live.get().helpers)}`, { names: live.get().helpers?.helpers.map(h => h.name).join(', ') ?? '' }), f: sub('helpers') },
     { text: t('menu.reloadTheView'), hint: t(plain ? 'plain.menu.reloadHint' : 'menu.ifTheShelterGoesBlack'), f: () => { SFX.click(); reloadView(); } },
     plain ? { text: t('plain.gameView'), hint: t('menu.gameViewHint'), f: () => switchView('game') }
       : { text: t('menu.plainView'), hint: t('menu.plainViewHint'), f: () => { SFX.click(); switchView('plain'); } },
