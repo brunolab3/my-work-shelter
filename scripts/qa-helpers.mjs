@@ -37,6 +37,8 @@ const helperRoot = path.join(work, 'helper-repos'); mkdirSync(helperRoot);
 const helperRepo = path.join(helperRoot, 'qa-helpers');
 execFileSync('git', ['clone', '-q', bare, helperRepo], { env: GIT_ENV });
 git(helperRepo, 'remote', 'set-url', 'origin', ORIGIN); git(helperRepo, 'remote', 'set-url', '--push', 'origin', bare);
+// the GitHub origin is fake: a fetch from it (the new worktree's) must fail at once, never ask for credentials
+git(helperRepo, 'config', 'credential.helper', ''); git(helperRepo, 'config', 'credential.interactive', 'never');
 git(helperRepo, 'config', 'user.name', 'P'); git(helperRepo, 'config', 'user.email', 'p@x.example');
 
 // the forward the helper dials (ssh -L, or the plain stand-in): cut() drops it like a sleeping laptop
@@ -85,7 +87,7 @@ function helper(token) {
   const DATA = mkdtempSync(path.join(TMP, 'ws-helpers-helper-'));
   const h = { DATA, out: '' };
   h.boot = () => {
-    h.server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_MODE: 'helper', SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORTS.helperGame), SHELTER_HELPER_TOKEN: token, SHELTER_HELPER_NAME: 'QA helper', SHELTER_HELPER_REPOS: helperRoot, SHELTER_HELPER_LINK_PORT: String(PORTS.forward) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    h.server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_MODE: 'helper', SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORTS.helperGame), SHELTER_HELPER_TOKEN: token, SHELTER_HELPER_NAME: 'QA helper', SHELTER_HELPER_REPOS: helperRoot, SHELTER_HELPER_LINK_PORT: String(PORTS.forward), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const x of [h.server.stdout, h.server.stderr]) x.on('data', d => { h.out = (h.out + d).slice(-4000); });
   };
   h.stop = () => { try { h.server?.kill(); } catch {} };
