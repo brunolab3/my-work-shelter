@@ -195,7 +195,7 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.isNotFinishingClosingIn': { es: '«{title}» no termina de cerrarse en el refugio: no la saco para no tenerla abierta en dos sitios.', en: '“{title}” is not finishing closing in the shelter: I am not taking it out so it is not open in two places.' },
   'server.theShelterIsNotResponding': { es: 'El refugio no responde.', en: 'The shelter is not responding.' },
   'server.iCannotOpenATerminal': { es: 'No puedo abrir una terminal en {dir}', en: 'I cannot open a terminal in {dir}' },
-  'server.dictationUsesMacosSOwn': { es: 'El dictado usa el de macOS: solo funciona en un Mac.', en: 'Dictation uses macOS\'s own: it only works on a Mac.' },
+  'server.dictationUsesMacosSOwn': { es: 'El dictado usa el del sistema: solo funciona en macOS y Windows.', en: 'Dictation uses the system\'s own: it only works on macOS and Windows.' },
   'server.thatWorktreeDoesNotBelong': { es: 'Ese worktree no pertenece a ninguna sala.', en: 'That worktree does not belong to any room.' },
   'server.iCannotFindThatWorktree': { es: 'No encuentro ese worktree (o es la copia principal).', en: 'I cannot find that worktree (or it is the main copy).' },
   'server.someoneIsWorkingInThere': { es: 'Hay alguien trabajando ahí dentro. Termina esa sesión antes de desechar el worktree.', en: 'Someone is working in there. Finish that session before discarding the worktree.' },
@@ -441,6 +441,8 @@ export const SERVER: Record<string, LocalizedText> = {
   // archivos, dictado, enlaces, atrezo, foto de la sala y worktrees sueltos
   'server.couldNotTrash': { es: 'No he podido mandarlo a la papelera: {error}', en: 'I could not move it to the Trash: {error}' },
   'server.voice.needsXcodeTools': { es: 'Para dictar hacen falta las herramientas de línea de órdenes de Xcode: instálalas con «xcode-select --install» y vuelve a probar.', en: 'Dictation needs the Xcode command line tools: install them with “xcode-select --install” and try again.' },
+  'server.voice.needsDotNet': { es: 'Para dictar en Windows hacen falta .NET Framework 4 y su reconocimiento de voz (System.Speech): actívalos en «Características de Windows» y vuelve a probar.', en: 'Dictation on Windows needs .NET Framework 4 and its speech recognition (System.Speech): turn them on in “Windows Features” and try again.' },
+  'server.voice.noRecognizer': { es: 'Windows no tiene reconocimiento de voz sin conexión para {language} (instalado: {installed}). Añádelo en Configuración › Hora e idioma › Idioma y región › el idioma › Opciones › Voz, o elige otro idioma del dictado en Opciones.', en: 'Windows has no offline speech recognition for {language} (installed: {installed}). Add it in Settings › Time & language › Language & region › the language › Options › Speech, or pick another dictation language in Options.' },
   'server.voice.couldNotPrepare': { es: 'No he podido preparar el dictado: {error}', en: 'I could not set up dictation: {error}' },
   'server.voice.cutOff': { es: 'El dictado se ha cortado{code}{error}.', en: 'Dictation was cut off{code}{error}.' },
   'server.voice.code': { es: ' (código {code})', en: ' (code {code})' },

@@ -852,7 +852,7 @@ export const PANELS: Record<string, LocalizedText> = {
   'panels.inMenus': { es: '← en los menús', en: '← in menus' },
   'panels.pasteDragU': { es: 'pegar, arrastrar · ⌘U · 📎', en: 'paste, drag · ⌘U · 📎' },
   'panels.attachScreenshotsImagesOrFiles': { es: 'adjuntar capturas, imágenes o archivos (las imágenes las ve directamente)', en: 'attach screenshots, images or files (it sees images directly)' },
-  'panels.dictateSpeakAndPressSpace': { es: 'dictar: habla y pulsa Espacio (o ⌘D otra vez) para terminar; Enter termina y envía, Esc descarta. Lo transcribe macOS en tu Mac (idioma en Opciones)', en: 'dictate: speak and press Space (or ⌘D again) to finish; Enter finishes and sends, Esc discards. macOS transcribes it on your Mac (language in Options)' },
+  'panels.dictateSpeakAndPressSpace': { es: 'dictar: habla y pulsa Espacio (o ⌘D otra vez) para terminar; Enter termina y envía, Esc descarta. Lo transcribe el propio sistema en tu ordenador, sin red (idioma en Opciones)', en: 'dictate: speak and press Space (or ⌘D again) to finish; Enter finishes and sends, Esc discards. Your own system transcribes it on your computer, offline (language in Options)' },
   'panels.123OnPermissions': { es: '1 / 2 / 3 en permisos', en: '1 / 2 / 3 on permissions' },
   'panels.allowAlwaysAllowInThe': { es: 'permitir, permitir siempre en la sesión, denegar', en: 'allow, always allow in the session, deny' },
   'panels.repoWithItsOwnConfiguration': { es: 'repo con configuración propia', en: 'repo with its own configuration' },

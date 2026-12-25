@@ -10,26 +10,53 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { t } from '../shared/language.ts';
 
-const SOURCE = path.join(import.meta.dirname, 'voice', 'transcriber.swift');
+// On Windows the same protocol comes from Windows' own offline recognizer (System.Speech, server/voice/transcriber.cs),
+// compiled once with the .NET Framework's csc.exe, which every Windows 10/11 has.
+const WINDOWS = process.platform === 'win32';
+const SOURCE = path.join(import.meta.dirname, 'voice', WINDOWS ? 'transcriber.cs' : 'transcriber.swift');
 const MAX_MS = 5 * 60_000;   // un dictado no dura más de cinco minutos
 
 export type VoiceEvent = { state: 'descargando' | 'ready' | 'partial' | 'final' | 'error'; text?: string };
+
+// System.Speech lives only in the global assembly cache, not beside csc.exe
+function speechAssembly(windir: string): string | undefined {
+  const dir = path.join(windir, 'Microsoft.NET', 'assembly', 'GAC_MSIL', 'System.Speech');
+  try { for (const v of readdirSync(dir)) { const f = path.join(dir, v, 'System.Speech.dll'); if (existsSync(f)) return f; } } catch {}
+  return undefined;
+}
+
+// this platform's compiler call, writing the transcriber to `out` (no `cmd`: no compiler, and `missing` says why)
+export function compiler(out: string, windir = process.env.SystemRoot ?? 'C:\\Windows'): { cmd?: string; args: string[]; missing: string } {
+  if (!WINDOWS) return { cmd: '/usr/bin/xcrun', args: ['swiftc', '-O', '-suppress-warnings', '-o', out, SOURCE], missing: t('server.voice.needsXcodeTools') };
+  const csc = path.join(windir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), speech = speechAssembly(windir);
+  return { cmd: existsSync(csc) && speech ? csc : undefined, args: ['-nologo', '-optimize', `-out:${out}`, `-r:${speech}`, '-r:System.Core.dll', SOURCE], missing: t('server.voice.needsDotNet') };
+}
+
+// the Windows transcriber names a missing recognizer with a code; the words for it are the game's
+export function voiceText(state: string, text?: string): string | undefined {
+  const missing = state === 'error' && /^NO_RECOGNIZER (\S+) \((.*)\)$/.exec(text ?? '');
+  return missing ? t('server.voice.noRecognizer', { language: missing[1], installed: missing[2] }) : text;
+}
 
 let compiling: Promise<string> | null = null;
 // el transcriptor compilado de este código (por su huella): si no está, se compila (una sola vez aunque lo pidan varios)
 export function transcriber(dataDir: string): Promise<string> {
   return compiling ??= (async () => {
-    if (process.platform !== 'darwin') throw new Error(t('server.dictationUsesMacosSOwn'));
+    if (process.platform !== 'darwin' && !WINDOWS) throw new Error(t('server.dictationUsesMacosSOwn'));
     const fingerprint = createHash('sha256').update(readFileSync(SOURCE)).digest('hex').slice(0, 12);
-    const dir = path.join(dataDir, 'bin');
-    const bin = path.join(dir, `transcriptor-${fingerprint}`);
+    const dir = path.join(dataDir, 'bin'), exe = WINDOWS ? '.exe' : '';
+    const bin = path.join(dir, `transcriptor-${fingerprint}${exe}`);
     if (existsSync(bin)) return bin;
     mkdirSync(dir, { recursive: true });
-    const tmp = bin + '.tmp';
-    await new Promise<void>((ok, ko) => execFile('/usr/bin/xcrun', ['swiftc', '-O', '-suppress-warnings', '-o', tmp, SOURCE], { timeout: 180_000 }, (err, _o, stderr) => {
+    const tmp = path.join(dir, `transcriptor-${fingerprint}.tmp${exe}`);
+    const c = compiler(tmp);
+    if (!c.cmd) throw new Error(c.missing);
+    await new Promise<void>((ok, ko) => execFile(c.cmd!, c.args, { timeout: 180_000, windowsHide: true }, (err, stdout, stderr) => {
       if (!err) return ok();
-      const withoutSwift = /xcrun: error|unable to find utility|no developer tools/i.test(String(stderr) + err.message);
-      ko(new Error(withoutSwift ? t('server.voice.needsXcodeTools') : t('server.voice.couldNotPrepare', { error: String(stderr).trim().split('\n').slice(-3).join(' ') || err.message })));
+      const withoutCompiler = /xcrun: error|unable to find utility|no developer tools|ENOENT/i.test(String(stderr) + err.message);
+      // csc writes its errors to stdout
+      const said = (String(stderr).trim() || String(stdout).trim()).split(/\r?\n/).slice(-3).join(' ');
+      ko(new Error(withoutCompiler ? c.missing : t('server.voice.couldNotPrepare', { error: said || err.message })));
     }));
     renameSync(tmp, bin);
     // los de versiones anteriores del transcriptor ya no sirven
@@ -54,11 +81,11 @@ export class Dictations {
     this.d.set(id, x);
     transcriber(this.dataDir).then(bin => {
       if (this.d.get(id) !== x) return;
-      const p = spawn(bin, [/^[a-z]{2,3}([-_][A-Za-z0-9]+)*$/.test(language) ? language : 'es-ES'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      const p = spawn(bin, [/^[a-z]{2,3}([-_][A-Za-z0-9]+)*$/.test(language) ? language : 'es-ES'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       x.p = p;
       let last: VoiceEvent['state'] | null = null, err = '';
       createInterface({ input: p.stdout! }).on('line', l => {
-        try { const j = JSON.parse(l); last = j.t; emit({ state: j.t, text: j.text }); } catch {}
+        try { const j = JSON.parse(l); last = j.t; emit({ state: j.t, text: voiceText(j.t, j.text) }); } catch {}
       });
       p.stderr!.on('data', b => { err = (err + b).slice(-1000); });
       p.stdin!.on('error', () => {});
