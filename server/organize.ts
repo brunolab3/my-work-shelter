@@ -11,6 +11,7 @@ import type { InfoWorktree, SessionSummary } from '../shared/protocol.ts';
 import { branchKey, prsOfName } from './prReviews.ts';
 import { t } from '../shared/language.ts';
 import { taskWorktreeOf } from '../shared/tasks.ts';
+import { insidePath, samePath } from '../shared/paths.ts';
 
 export interface TaskGroup { id: string; key?: string; name: string; prs: PRBoard[] }
 
@@ -66,13 +67,13 @@ export interface OrganizeStep {
 }
 export function roomPlan(room: { path: string; branch?: string; worktrees: InfoWorktree[] }, groups: TaskGroup[], sessions: SessionSummary[]): OrganizeStep[] {
   const openSessions = sessions.filter(s => s.state !== 'closed');
-  const inside = (filePath: string) => openSessions.find(s => { const d = path.resolve(s.worktree ?? s.cwd); return d === filePath || d.startsWith(filePath + path.sep); });
+  const inside = (filePath: string) => openSessions.find(s => insidePath(path.resolve(s.worktree ?? s.cwd), filePath));
   return groups.map(group => {
     const wt = taskWorktree(group, room.worktrees);
     const main = !wt && !!room.branch && group.prs.some(p => p.branch === room.branch);
     const filePath = wt?.path ?? (main ? room.path : path.join(room.path, '.claude', 'worktrees', group.name));
     // en la copia principal solo cuenta una conversación que esté en ella, no en sus worktrees
-    const s = main ? openSessions.find(x => path.resolve(x.worktree ?? x.cwd) === path.resolve(room.path)) : inside(filePath);
+    const s = main ? openSessions.find(x => samePath(path.resolve(x.worktree ?? x.cwd), path.resolve(room.path))) : inside(filePath);
     return { group, path: filePath, create: !wt && !main, main, session: s?.id };
   });
 }

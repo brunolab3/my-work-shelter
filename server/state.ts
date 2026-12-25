@@ -15,6 +15,7 @@ import { sanitizeDecor, type Decor } from '../shared/decor.ts';
 import { projectType } from './repos.ts';
 import { areaByType, isArea, type RepoArea } from '../shared/sectors.ts';
 import { isLanguage, type Language } from '../shared/language.ts';
+import { samePath, slashPath } from '../shared/paths.ts';
 
 export const DATA = path.resolve(process.env.SHELTER_DATOS || path.join(import.meta.dirname, '..', '.data'));
 /** The .json files of the data folder, subfolders included (compares/, remote-control/ and, before its rename, control-remoto/), relative to it; not bin/ */
@@ -215,7 +216,7 @@ export function initialState(): ShelterState {
 // cualquier repo, para que Claude Code no herede el git ni el CLAUDE.md del juego. Con SHELTER_DATOS (pruebas), dentro
 // de esos datos.
 export const ROOMS_FOLDERS = process.env.SHELTER_DATOS ? path.join(DATA, 'salas') : path.join(os.homedir(), 'Library', 'Application Support', 'work-shelter-public', 'salas');
-export function folderOf(s: SavedRoom) { return s.path ?? path.join(ROOMS_FOLDERS, s.id); }
+export function folderOf(s: SavedRoom) { return slashPath(s.path ?? path.join(ROOMS_FOLDERS, s.id)); }
 /** Salas de servicio de serie que le faltan a un refugio guardado: entran en su sitio (el resto se recoloca). */
 export function addRoomsOfService(e: ShelterState) {
   const missing = INITIAL_ROOMS.filter(s => s.id === PLANNING_ROOM ? !e.rooms.some(x => x.id === s.id) : !isRoomOfRepo(s.type) && !e.rooms.some(x => x.type === s.type || x.id === s.id));
@@ -231,8 +232,10 @@ export function addRoomsOfService(e: ShelterState) {
   return missing.length > 0;
 }
 /** La carpeta de la sala de planificación: la raíz de repos del refugio (se define una vez, en la cámara acorazada) */
-export const reposRoot = (e: { reposRoot: string }) => path.resolve(e.reposRoot.replace(/^~(?=$|\/)/, os.homedir()));
+export const reposRoot = (e: { reposRoot: string }) => slashPath(path.resolve(e.reposRoot.replace(/^~(?=$|\/)/, os.homedir())));
+/** Room folders in one form (shared/paths.ts), also those saved before with Windows' backslashes */
 export function ensureFolders(e: ShelterState) {
+  for (const s of [...e.rooms, ...(e.hidden ?? []).map(o => o.room)]) if (s.path) s.path = slashPath(s.path);
   for (const s of e.rooms) if (s.id === PLANNING_ROOM) s.path = reposRoot(e);
   for (const s of e.rooms) { s.folder = folderOf(s); if (!s.path) try { mkdirSync(s.folder, { recursive: true }); } catch (err) { console.error(`No pude crear la carpeta de ${s.name}:`, (err as Error).message); } }
 }
@@ -367,7 +370,7 @@ export function showRoom(e: ShelterState, id: string): boolean {
   if (!o) return false;
   e.hidden = e.hidden!.filter(x => x !== o);
   // su carpeta ya volvió a ser sala por otro camino (la Puerta): se queda esa
-  if (e.rooms.some(s => s.id === id || s.path === o.room.path)) return true;
+  if (e.rooms.some(s => s.id === id || samePath(s.path, o.room.path))) return true;
   e.rooms = distribute([...e.rooms, { ...o.room, floor: 0, side: 'left', orden: 0 }]);
   for (const h of o.dwellers) if (!e.dwellers.some(x => x.id === h.id)) e.dwellers.push(h);
   return true;

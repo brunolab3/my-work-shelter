@@ -80,6 +80,8 @@ describe('Review room', () => {
     expect(reviewOfSession(g, { roomId: 'review', cwd: '/r', worktree: '/r/web-1/sub' })?.pr.number).toBe(1);
     expect(reviewOfSession(g, { roomId: 'review', cwd: '/r/web-10' })).toBeUndefined();
     expect(reviewOfSession(g, { roomId: 'web', cwd: '/r/web-1' })).toBeUndefined();
+    const w = groupReviews([pr({ number: 1 })], { 'acme/web#1': 'C:/r/web-1' }, ['acme/web']);
+    expect(reviewOfSession(w, { roomId: 'review', cwd: 'c:\\r\\web-1\\src' })?.pr.number).toBe(1);
   });
 
   it("with no conversation open, the Review room's intercom shows its copy's review and its draft; nothing without a review", () => {
@@ -160,6 +162,8 @@ describe('the review page: what gets posted', () => {
     expect(repoPath('./src/a.ts', '/var/r/web-1')).toBe('src/a.ts');
     expect(repoPath('src/a.ts', '/var/r/web-1/')).toBe('src/a.ts');
     expect(repoPath('/elsewhere/a.ts', '/var/r/web-1')).toBe('/elsewhere/a.ts');
+    expect(repoPath('C:\\r\\web-1\\src\\a.ts', 'C:/r/web-1')).toBe('src/a.ts');
+    expect(repoPath('.\\src\\a.ts', 'C:/r/web-1')).toBe('src/a.ts');
     const d = cleanDraft({ event: 'COMMENT', body: 'x', notes: [' risky migration ', '', 3], comments: [] }, 'h', undefined, i => String(i));
     expect(d.notes).toEqual(['risky migration']);
     expect(JSON.stringify(reviewPayload(d))).not.toContain('risky');

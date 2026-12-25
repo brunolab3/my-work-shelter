@@ -63,6 +63,15 @@ describe('cwdMove', () => {
       expect(at).toEqual(expected);
     }
   });
+  it("Windows' forms of one folder (backslashes, a drive letter's case) compare as one, and it moves in slash form", () => {
+    const home = 'C:\\work-shelter', link = 'C:/work-shelter/.claude/worktrees/shelter-shelter-link--p1ud';
+    expect(cwdMove(home, false, { cwd: home }, 'C:\\work-shelter\\.claude\\worktrees\\shelter-shelter-link--p1ud\\server')).toEqual({ cwd: link, worktree: link });
+    expect(cwdMove(home, false, { cwd: link, worktree: link }, 'c:\\work-shelter\\.claude\\worktrees\\shelter-shelter-link--p1ud')).toBeUndefined();
+    expect(cwdMove(home, false, { cwd: link, worktree: link }, 'c:\\work-shelter\\server')).toEqual({ cwd: 'C:/work-shelter' });
+    expect(cwdMove(home, false, { cwd: link, worktree: link }, 'C:\\work-shelter\\.claude\\worktrees\\other')).toBeUndefined();
+    expect(cwdMove(home, false, { cwd: link, worktree: link }, 'C:\\work-shelter-2')).toBeUndefined();
+    expect(worktreeRoot('C:\\work-shelter\\.claude\\worktrees\\x\\src')).toBe('C:/work-shelter/.claude/worktrees/x');
+  });
   it('.claude and .claude/worktrees without a worktree name are not home', () => {
     expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude/worktrees`)).toBeUndefined();
     expect(cwdMove(main, false, { cwd: wt, worktree: wt }, `${main}/.claude`)).toBeUndefined();

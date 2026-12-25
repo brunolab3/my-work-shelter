@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { slashPath } from '../shared/paths.ts';
 
 const PORT = 3700 + Math.floor(Math.random() * 60);
 const DATA = mkdtempSync(path.join(tmpdir(), 'refugio-prueba-'));
@@ -124,7 +125,7 @@ describe('servidor local', () => {
     expect(responses.find(m => m.request === 'vin')?.error).toBeFalsy();
     const last = responses.filter(m => m.t === 'state' || m.t === 'welcome').pop().state;
     const room = last.rooms.find((s: any) => s.id === idA);
-    expect(room).toMatchObject({ path: folder, name: path.basename(folder), type: 'repo' });
+    expect(room).toMatchObject({ path: slashPath(folder), name: path.basename(folder), type: 'repo' });
     expect(room.decor).toBeUndefined();
     expect(last.dwellers.find((h: any) => h.id === dwellerA)?.roomId).toBe(idA);
     expect(responses.filter(m => m.t === 'repos').pop()?.repos?.[idA]?.type).toBe('rust');
@@ -156,7 +157,7 @@ describe('servidor local', () => {
     expect(responses.find(m => m.request === 'g')?.error).toBeFalsy();
     const last = responses.filter(m => m.t === 'state').pop().state;
     const paths = last.rooms.filter((s: any) => s.type === 'repo' || (s.type === 'coordination' && s.id !== 'tareas')).map((s: any) => s.path).sort();
-    expect(paths).toEqual(['ala', 'api', 'web'].map(r => path.join(root, r)));
+    expect(paths).toEqual(['ala', 'api', 'web'].map(r => slashPath(path.join(root, r))));
     expect(last.rooms.some((s: any) => s.id === outsideId)).toBe(false);
     expect(last.dwellers.some((h: any) => h.roomId === outsideId)).toBe(false);
     for (const s of last.rooms.filter((x: any) => paths.includes(x.path))) expect(last.dwellers.some((h: any) => h.roomId === s.id)).toBe(true);

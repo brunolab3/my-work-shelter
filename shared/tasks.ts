@@ -3,6 +3,7 @@
 // The task is a Jira key (from the branch, the title or the worktree name) or, for work not tied to Jira, a descriptive
 // kebab slug (`preflight-popover`); without either, the PR number (PR-12).
 // Puro: lo usan el cliente, el servidor y las pruebas.
+import { slashPath, worktreeRootOf } from './paths.ts';
 
 const JIRA_KEY = /^[A-Z][A-Z0-9]+-\d+$/i;
 const SLUG_KEY = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -52,7 +53,7 @@ export function worktreeTask(w: { path: string; branch?: string }): string | und
   return folderTask(w.path) ?? (w.branch ? branchTask(w.branch) : undefined);
 }
 
-const sessionWorktree = (s: { worktree?: string; cwd: string }) => s.worktree ?? (/\/\.claude\/worktrees\/[^/]+\/?$/.test(s.cwd) ? s.cwd : undefined);
+const sessionWorktree = (s: { worktree?: string; cwd: string }) => s.worktree ?? (/\/\.claude\/worktrees\/[^/]+$/.test(slashPath(s.cwd)) ? slashPath(s.cwd) : undefined);
 
 /** The task of a conversation: its worktree's, when it runs in one (a main copy's folder name is never a key) */
 export const sessionTask = (s: { worktree?: string; cwd: string }) => {
@@ -62,7 +63,7 @@ export const sessionTask = (s: { worktree?: string; cwd: string }) => {
 
 /** A conversation's place: a task's worktree (also from a subfolder of it) or its room's main copy */
 export function sessionPlace(s: { worktree?: string; cwd: string }): { kind: 'main' } | { kind: 'task'; key?: string; worktree: string } {
-  const w = /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(s.worktree ?? s.cwd)?.[1];
+  const w = worktreeRootOf(s.worktree ?? s.cwd);
   if (!w) return { kind: 'main' };
   const key = worktreeTask({ path: w });
   return { kind: 'task', ...key ? { key } : {}, worktree: w };

@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type * as Monaco from 'monaco-editor';
 import { live, client } from '../../net/client';
 import { t, language } from '@shared/language';
+import { insidePath, samePath } from '@shared/paths';
 import { SFX } from '../../ui-core/audio';
 import { firstMapNow } from '../../ui-core/focus';
 import { WindowButtons, CMD, MAC, nextZ } from '../windows';
@@ -85,7 +86,7 @@ function useRoots(): Root[] {
 }
 /** La raíz de una carpeta cualquiera (un subrepo de un ala está dentro de la carpeta del ala). */
 export const rootOf = (roots: { path: string }[], path: string | null | undefined) =>
-  !path ? undefined : roots.find(r => r.path === path) ?? roots.filter(r => path.startsWith(r.path.replace(/\/$/, '') + '/')).sort((a, b) => b.path.length - a.path.length)[0];
+  !path ? undefined : roots.find(r => samePath(r.path, path)) ?? roots.filter(r => insidePath(path, r.path)).sort((a, b) => b.path.length - a.path.length)[0];
 
 export function Explorer() {
   const v = filesWindow.use(e => e);

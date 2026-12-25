@@ -4,6 +4,7 @@ import os from 'node:os';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { moveFloor } from '../shared/layout.ts';
 import { setFlag, flaggedIds } from '../shared/flagged.ts';
+import { insidePath, slashPath } from '../shared/paths.ts';
 import { sanitize, initialState, folderOf, ROOMS_FOLDERS, addRoomsOfService, ensureFolders, hideRoom, showRoom, relinkedIds, renameRoomIds } from './state.ts';
 
 describe('estado guardado', () => {
@@ -25,9 +26,9 @@ describe('estado guardado', () => {
     expect(addRoomsOfService(s)).toBe(true);
     ensureFolders(s);
     const git = s.rooms.find(x => x.id === 'git')!, tareas = s.rooms.find(x => x.id === 'tareas')!;
-    expect(tareas).toMatchObject({ type: 'coordination', name: 'Logistics', path: '/tmp/mis-repos', floor: git.floor, side: git.side, orden: git.orden + 1 });
+    expect(tareas).toMatchObject({ type: 'coordination', name: 'Logistics', path: slashPath(path.resolve('/tmp/mis-repos')), floor: git.floor, side: git.side, orden: git.orden + 1 });
     s.reposRoot = '/tmp/otros'; ensureFolders(s);
-    expect(s.rooms.find(x => x.id === 'tareas')!.path).toBe('/tmp/otros');
+    expect(s.rooms.find(x => x.id === 'tareas')!.path).toBe(slashPath(path.resolve('/tmp/otros')));
   });
   it('the Review room joins a saved shelter next to Communications, with its dweller, also with a hand-made layout', () => {
     for (const byHand of [false, true]) {
@@ -116,10 +117,10 @@ describe('estado guardado', () => {
     expect(e.rooms.some(s => s.type === 'repo')).toBe(false);
     const repo = e.rooms.find(s => s.type === 'bridge')!, logistica = e.rooms.find(s => s.type === 'logistics')!;
     expect(repo.path).toBeTruthy();
-    expect(folderOf(repo)).toBe(repo.path);
-    expect(folderOf(logistica)).toBe(path.join(ROOMS_FOLDERS, 'logistics'));
+    expect(folderOf(repo)).toBe(slashPath(repo.path));
+    expect(folderOf(logistica)).toBe(slashPath(path.join(ROOMS_FOLDERS, 'logistics')));
     expect(e.rooms.every(s => !!folderOf(s))).toBe(true);
-    expect(folderOf(logistica).startsWith(path.resolve(import.meta.dirname, '..') + path.sep)).toBe(false);
+    expect(insidePath(folderOf(logistica), path.resolve(import.meta.dirname, '..'))).toBe(false);
   });
 });
 

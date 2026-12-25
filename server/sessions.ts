@@ -19,6 +19,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { gitEnvironment } from './gitEnv.ts';
+import { insidePath, samePath, slashPath, worktreeRootOf } from '../shared/paths.ts';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { query, listSessions, getSessionMessages, getSessionInfo, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionResult, type Options, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionSummary, LogInput, PendingRequest, Helper, WorkOptions, HistoryElement, Command, Question, Attachment, InputView, MessageOrigin, QueuedMessage } from '../shared/protocol.ts';
@@ -224,33 +225,32 @@ export async function createWorktree(repo: string, name: string): Promise<string
   const main = await git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(() => '');
   if (main) await git(['fetch', 'origin', main.replace(/^origin\//, '')], 20_000).catch(() => {});
   await git(['worktree', 'add', '--no-track', '-b', `worktree-${name}`, filePath, main || 'HEAD']);
-  return filePath;
+  return slashPath(filePath);
 }
 
-/** El worktree de una carpeta: la raíz de su copia en .claude/worktrees (también desde una subcarpeta suya) */
-export function worktreeRoot(dir?: string): string | undefined {
-  return dir ? /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(dir)?.[1] : undefined;
-}
+/** El worktree de una carpeta: la raíz de su copia en .claude/worktrees (también desde una subcarpeta suya), with
+ *  forward slashes (shared/paths.ts) */
+export const worktreeRoot = worktreeRootOf;
 
 /** Where a `cd` (CwdChanged) puts a conversation: from the main copy, into the worktree it entered, or back to `home`, the
  *  main copy it was started in, once the shell returns there (or below it, outside .claude and .claude/worktrees). One
  *  already in a worktree, or started in one (`home` in one), keeps it: a `cd` into another worktree (to read its diff) never
  *  moves it, so its place and its cleanup request stay its own. One started in a worktree (`home` in one, or Claude Code's
- *  --worktree) lives there and never goes back. Paths compare resolved (symlinks, a trailing slash). Undefined: it stays
- *  where it is */
+ *  --worktree) lives there and never goes back. Paths compare resolved (symlinks, a trailing slash) and in one form
+ *  (Windows' backslashes and drive letters, shared/paths.ts), the form it returns. Undefined: it stays where it is */
 export function cwdMove(home: string, ownWorktree: boolean, at: { cwd: string; worktree?: string }, newCwd: string): { cwd: string; worktree?: string } | undefined {
   const w = worktreeRoot(newCwd);
   if (w) {
     const own = at.worktree ?? worktreeRoot(home);
-    if (own && real(w) !== real(own)) return undefined;
-    return !at.worktree || real(w) !== real(at.cwd) ? { cwd: w, worktree: w } : undefined;
+    if (own && !samePath(real(w), real(own))) return undefined;
+    return !at.worktree || !samePath(real(w), real(at.cwd)) ? { cwd: w, worktree: w } : undefined;
   }
   if (ownWorktree || worktreeRoot(home) || !at.worktree) return undefined;
   const h = real(home), to = real(newCwd);
-  if ([h + '/.claude', h + '/.claude/worktrees'].includes(to)) return undefined;
-  return to === h || to.startsWith(h + '/') || to.startsWith(h + path.sep) ? { cwd: home.replace(/(.)\/+$/, '$1') } : undefined;
+  if ([h + '/.claude', h + '/.claude/worktrees'].some(d => samePath(to, d))) return undefined;
+  return insidePath(to, h) ? { cwd: slashPath(home) } : undefined;
 }
-const real = (p: string) => { try { return realpathSync.native(p); } catch { return path.resolve(p); } };
+const real = (p: string) => { try { return slashPath(realpathSync.native(p)); } catch { return slashPath(path.resolve(p)); } };
 
 /** The `home` of a resumed conversation (cwdMove): where it was started, from its transcript, when it is now in a
  *  worktree of that folder (it moved there with a `cd` before a restart); else the folder it is resumed in */
@@ -258,7 +258,8 @@ export function homeOf(cwd: string, transcript?: string): string {
   const first = transcript ? startCwd(transcript) : undefined;
   if (!first || worktreeRoot(first)) return cwd;
   const w = worktreeRoot(cwd);
-  return w && real(w).startsWith(real(first).replace(/\/$/, '') + '/.claude/worktrees/') ? first : cwd;
+  const worktrees = real(first) + '/.claude/worktrees';
+  return w && insidePath(real(w), worktrees) && !samePath(real(w), worktrees) ? slashPath(first) : cwd;
 }
 
 const quotedList = (texts: string[]) => texts.map(v => t('server.quoted', { v: v.length > 120 ? `${v.slice(0, 120)}…` : v })).join(', ');
@@ -321,7 +322,7 @@ export class Sessions extends EventEmitter {
 
   /** Where the shell's cwd puts the conversation (cwdMove), from a `cd` (CwdChanged) or a turn's init */
   private moveTo(x: Session, newCwd: string) {
-    const m = newCwd ? cwdMove(x.home, !!x.options.worktree, x.r, newCwd) : undefined;
+    const m = newCwd ? cwdMove(x.home, !!x.options.worktree, x.r, slashPath(newCwd)) : undefined;
     if (m) { x.r.worktree = m.worktree; x.r.cwd = m.cwd; this.play(x); }
   }
 
@@ -400,6 +401,8 @@ export class Sessions extends EventEmitter {
   }
 
   async start(roomId: string, cwd: string, prompt: string, o: WorkOptions, attachments: Attachment[] = []): Promise<SessionSummary> {
+    // one form for the folder it works in (shared/paths.ts): on Windows, path.join's or old saved data's backslashes
+    cwd = slashPath(cwd); if (o.cwd) o = { ...o, cwd: slashPath(o.cwd) };
     // el worktree de un trabajo nuevo lo crea el juego y la conversación arranca en él; si no puede (no es un repo, git
     // falla), lo intenta Claude Code al arrancar (--worktree)
     if (o.worktree && !o.resume && !o.cwd) {
@@ -1280,7 +1283,7 @@ export class Sessions extends EventEmitter {
       // (puede estar en dos proyectos: la carpeta del repo y la del worktree donde se retomó; cuenta la más reciente)
       modified: Math.max(0, ...[...new Set([dir, s.cwd].filter(Boolean))].map(d => lastActivity(path.join(projectFolder(d!), s.sessionId + '.jsonl')) ?? 0)) || s.lastModified,
       // la que Claude Code se llevó de su worktree al repo principal sigue siendo de ese worktree (cwdBeforeRelocation)
-      branch: s.gitBranch, cwd: (s.cwd && cwdBeforeRelocation(path.join(projectFolder(s.cwd), s.sessionId + '.jsonl'))) || s.cwd, inProgress: live.get(s.sessionId),
+      branch: s.gitBranch, cwd: slashPath((s.cwd && cwdBeforeRelocation(path.join(projectFolder(s.cwd), s.sessionId + '.jsonl'))) || s.cwd), inProgress: live.get(s.sessionId),
       ...s.tag === FORK_TAG ? { fork: true } : {},
     })).sort((a, b) => b.modified - a.modified);
   }

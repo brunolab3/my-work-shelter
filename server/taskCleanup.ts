@@ -22,6 +22,7 @@ import { jiraKeys } from '../shared/board.ts';
 import type { InfoWorktree, SessionSummary } from '../shared/protocol.ts';
 import { branchKey, prsOfName } from './prReviews.ts';
 import { t } from '../shared/language.ts';
+import { samePath } from '../shared/paths.ts';
 import { placeOf, type ScheduledMessage } from '../shared/scheduled.ts';
 import { pRTask, taskKey, worktreeTask } from '../shared/tasks.ts';
 import { finalCheckpoint, isApproved, prRef, type VerificationPlan } from '../shared/verification.ts';
@@ -209,7 +210,7 @@ export class TasksCleanup {
         this.ctx.ask(room.id, task, w, what, async () => {
           // sigue siendo un worktree de la sala (puede haber pasado un rato)
           const list = await this.ctx.git(room.path, ['worktree', 'list', '--porcelain']);
-          if (!list.split('\n').includes('worktree ' + w.path)) return undefined;
+          if (!list.split('\n').some(l => l.startsWith('worktree ') && samePath(l.slice(9), w.path))) return undefined;
           // con una conversación abierta en él (p. ej. la de preguntarle qué queda), se quita en cuanto se cierre
           if ((await leftovers(this.ctx.git, w, task.prs, this.ctx.sessions())).some(x => x.type === 'conversation')) {
             if (!this.approved.includes(approved)) { this.approved.push(approved); this.save(); }

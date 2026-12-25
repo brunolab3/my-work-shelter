@@ -26,6 +26,7 @@ import { claimVisitors, restoreIntercom } from './intercom/state';
 import { openGit } from './git/window';
 import { inspectWorktree, mergeAndClean, discardWorktree, type WorktreeInfo } from './worktreeActions';
 import { afterRoom, type AfterRoom } from './openRoom';
+import { insidePath } from '@shared/paths';
 
 // el resumen del aspecto (shared/appearance.ts) sale en español: se traduce por partes
 const trSummary = (s: string) => { const k = s.indexOf(': '); return tIs(s.slice(0, k)) + ': ' + s.slice(k + 2).split(', ').map(x => tIs(x)).join(', '); };
@@ -508,7 +509,7 @@ function PanelWorktree() {
   const load = () => inspectWorktree(path).then(setInfo).catch(e => setError(e.message));
   useEffect(() => { load(); }, [path]);
   // the worktree is its room's task: the room's dweller (or, with none, its main copy) works inside and merges
-  const inside = live.use(e => Object.values(e.sessions).some((s: any) => s.state !== 'closed' && (s.cwd === path || s.cwd?.startsWith(path + '/'))));
+  const inside = live.use(e => Object.values(e.sessions).some((s: any) => s.state !== 'closed' && insidePath(s.cwd, path)));
   const main = roomPlace(roomId), free = juego.use(e => interlocutor(main, e));
   // la copia holográfica habla por su propio intercomunicador (también de lo que hace dentro)
   const copy = juego.use(e => e.copies.find(c => c.id === worktreePlace(path)));

@@ -6,6 +6,7 @@ import type { InfoRepo, InfoWorktree, SessionSummary } from '@shared/protocol';
 import { t, tIs } from '@shared/language';
 import type { DwellerState, DwellerSummary } from './gameState';
 import { worktreePlace, roomPlace, pathWorktree, copyCaption, stateOf } from './copies';
+import { insidePath, samePath } from '@shared/paths';
 
 export const MAX_COPIES_BY_ROOM = 30;   // high on purpose: holograms are intangible, if they don't fit they overlap
 
@@ -16,7 +17,7 @@ export const sessionUrgency = (s: SessionSummary) => s.state === 'waiting' ? 0 :
 export const mostUrgent = (l: SessionSummary[]) => l.filter(s => s.state !== 'closed').sort((a, b) => sessionUrgency(a) - sessionUrgency(b) || b.updated - a.updated)[0];
 
 /** The open conversation a worktree's copy shows: the most urgent working inside it */
-export const sessionIn = (path: string, sessions: SessionSummary[]) => mostUrgent(sessions.filter(s => s.cwd === path || s.cwd?.startsWith(path + '/')));
+export const sessionIn = (path: string, sessions: SessionSummary[]) => mostUrgent(sessions.filter(s => insidePath(s.cwd, path)));
 
 /** Every worktree (not main) with its room: git's, then those a conversation (in a known room) has just made */
 export function talkerWorktrees<R extends { id: string }>(rooms: R[], repos: Record<string, InfoRepo>, sessions: SessionSummary[]): { w: InfoWorktree; room: R }[] {
@@ -24,7 +25,7 @@ export function talkerWorktrees<R extends { id: string }>(rooms: R[], repos: Rec
   for (const r of rooms) for (const w of repos[r.id]?.worktrees ?? []) if (!w.main) out.push({ w, room: r });
   for (const s of sessions) {
     if (s.state === 'closed') continue;
-    const path = pathWorktree(s.cwd, out.map(x => x.w)); if (!path || out.some(x => x.w.path === path)) continue;
+    const path = pathWorktree(s.cwd, out.map(x => x.w)); if (!path || out.some(x => samePath(x.w.path, path))) continue;
     const room = rooms.find(x => x.id === s.roomId); if (!room) continue;
     out.push({ w: { path, branch: path.split('/').pop() ?? '', main: false, changes: 0, advanced: 0, room: s.roomId }, room });
   }

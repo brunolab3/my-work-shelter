@@ -83,4 +83,22 @@ describe('talkers (what the world and the plain client publish)', () => {
     expect(copyCaption({ ...review(5), review: { key: 'acme/web#5', title: 'Fix', repos: ['acme/web'] } })).toBe('web#5 · Fix');
     expect(copyTask({ path: '/rv/reviewer-web', review: { key: 'reviewer:web', title: 'Web', repos: ['acme/web'] } })).toBeUndefined();
   });
+
+  it("on Windows a conversation in a worktree is its hologram's, whatever form its cwd comes in (backslashes, a drive letter's case)", () => {
+    const win = { ...state, rooms: [{ id: 'r1', name: 'Repo', path: 'C:/work-shelter' }, state.rooms[1]] };
+    const repos: any = { r1: { worktrees: [{ path: 'C:/work-shelter', main: true }, wt('C:/work-shelter/.claude/worktrees/shelter-shelter-link--p1ud', 'r1'), wt('C:/work-shelter/.claude/worktrees/shelter-windows-local-links--mrk1', 'r1')] } };
+    const sessions: any = {
+      main: s('main', 'r1', 'C:\\work-shelter', 'idle'),
+      link: s('link', 'r1', 'C:\\work-shelter\\.claude\\worktrees\\shelter-shelter-link--p1ud', 'waiting', { pending: { title: 'OK?' } }),
+      local: s('local', 'r1', 'c:\\work-shelter\\.claude\\worktrees\\shelter-windows-local-links--mrk1\\server', 'working'),
+      fresh: s('fresh', 'r1', 'C:\\work-shelter\\.claude\\worktrees\\shelter-new--zz00', 'working'),
+    };
+    const { dwellers, copies } = talkers(win, repos, sessions);
+    expect(dwellers.find(h => h.id === 'a')).toMatchObject({ sessionId: 'main' });
+    expect(copies.map(c => [c.id, c.sessionId])).toEqual([
+      ['wt:C:/work-shelter/.claude/worktrees/shelter-shelter-link--p1ud', 'link'],
+      ['wt:C:/work-shelter/.claude/worktrees/shelter-windows-local-links--mrk1', 'local'],
+      ['wt:C:/work-shelter/.claude/worktrees/shelter-new--zz00', 'fresh'],
+    ]);
+  });
 });

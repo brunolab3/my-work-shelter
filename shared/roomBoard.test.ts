@@ -60,4 +60,9 @@ describe('boardRows', () => {
     expect(rows[1].session).toBe('working');
     expect(rows[0].session).toBeUndefined();
   });
+  it("on Windows a conversation's backslashed cwd is in git's worktree, not on the main copy", () => {
+    const main = { path: 'C:/r/web-app', branch: 'main', main: true, changes: 0, advanced: 0 }, a = { path: 'C:/r/web-app/.claude/worktrees/ABC-101', branch: 'ABC-101-x', main: false, changes: 0, advanced: 0 };
+    const rows = boardRows('web-app', 'C:\\r\\web-app', [main, a], [sess('C:\\r\\web-app\\.claude\\worktrees\\ABC-101\\src', 'waiting'), sess('C:\\r\\web-app\\.claude\\worktrees\\shelter-ABC-9', 'working')], []);
+    expect(rows.map(r => [r.path, r.session])).toEqual([['C:/r/web-app', undefined], [a.path, 'waiting'], ['C:/r/web-app/.claude/worktrees/shelter-ABC-9', 'working']]);
+  });
 });

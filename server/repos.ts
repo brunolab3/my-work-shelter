@@ -8,6 +8,7 @@ import { isCloneOfExample } from './examples.ts';
 import { originOf } from './githubClone.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { t } from '../shared/language.ts';
+import { slashPath } from '../shared/paths.ts';
 
 // git's output, or null when the call failed (an error, a lock, its timeout on a loaded machine): told apart from an
 // empty answer where a failure must not wipe what was known
@@ -77,7 +78,7 @@ function parseWorktreeList(out: string): InfoWorktree[] {
   const list: InfoWorktree[] = [];
   let current: Partial<InfoWorktree> | null = null;
   for (const l of out.split('\n')) {
-    if (l.startsWith('worktree ')) { if (current?.path) list.push(current as InfoWorktree); current = { path: l.slice(9), branch: '', main: list.length === 0, changes: 0, advanced: 0 }; }
+    if (l.startsWith('worktree ')) { if (current?.path) list.push(current as InfoWorktree); current = { path: slashPath(l.slice(9)), branch: '', main: list.length === 0, changes: 0, advanced: 0 }; }
     else if (l.startsWith('branch ') && current) current.branch = l.slice(7).replace('refs/heads/', '');
     else if (l === 'detached' && current) current.branch = t('server.noBranch');
   }
@@ -120,14 +121,14 @@ export async function worktrees(filePath: string): Promise<InfoWorktree[]> {
 }
 
 export async function infoRepo(rawPath: string): Promise<InfoRepo> {
-  const filePath = expand(rawPath);
+  const filePath = slashPath(expand(rawPath));
   const example = isCloneOfExample(filePath) ? { example: true } : {};
   if (!existsSync(filePath)) return { path: filePath, exists: false, isGit: false, changes: 0, type: 'unknown', worktrees: [], ...example };
   const isGit = existsSync(path.join(filePath, '.git'));
   const info: InfoRepo = { path: filePath, exists: true, isGit, changes: 0, type: projectType(filePath), worktrees: [], ...example };
   if (!isGit) {
     // ¿carpeta con varios repos dentro? → ala con sala de coordinación
-    try { info.subrepos = readdirSync(filePath).filter(n => !n.startsWith('.') && existsSync(path.join(filePath, n, '.git'))).map(n => path.join(filePath, n)); } catch {}
+    try { info.subrepos = readdirSync(filePath).filter(n => !n.startsWith('.') && existsSync(path.join(filePath, n, '.git'))).map(n => slashPath(path.join(filePath, n))); } catch {}
     return info;
   }
   const [branch, state, last, wts] = await Promise.all([

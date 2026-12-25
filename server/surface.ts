@@ -13,6 +13,7 @@ import { DATA } from './state.ts';
 import { SOCKET_TERMINALS } from './terminals.ts';
 import { openInDesktop, outsideOpen, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { t, setLanguage, isLanguage } from '../shared/language.ts';
+import { slashPath } from '../shared/paths.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.SHELTER_PUERTO || 3778);
@@ -84,7 +85,7 @@ function askOnServer(name: string, data: Record<string, unknown>) {
 const placeOfOpen = (a: Open) => a.label ?? path.basename(a.cwd);
 interface Open { claudeId: string; cwd: string; title?: string; label?: string; state?: string; permissions?: string }
 function openInDisc(): Open[] {
-  try { const l = JSON.parse(readFileSync(path.join(DATA, 'open-sessions.json'), 'utf8')); return Array.isArray(l) ? l.filter(x => x && typeof x.claudeId === 'string' && typeof x.cwd === 'string') : []; } catch { return []; }
+  try { const l = JSON.parse(readFileSync(path.join(DATA, 'open-sessions.json'), 'utf8')); return Array.isArray(l) ? l.filter(x => x && typeof x.claudeId === 'string' && typeof x.cwd === 'string').map(x => ({ ...x, cwd: slashPath(x.cwd) })) : []; } catch { return []; }
 }
 function liveTerminals(): Promise<{ id: string; cwd: string; program?: string; fuera: number }[]> {
   return new Promise(ok => {

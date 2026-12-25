@@ -16,6 +16,7 @@ import { t } from '../shared/language.ts';
 import { checkWhen, describeWhen, due, forTarget, holdWeekend, isLate, finalWindowStart, mergePart, messagesText, ofConversation, packText, sameSender, turnDue, windowNext, MAX_PER_CONVERSATION, MAX_DAYS, NEXT_WINDOW, AFTER_TURN, type PackPart, type ScheduledMessage, type ScheduledTarget, type UsageWindow } from '../shared/scheduled.ts';
 import type { MessageOrigin, SessionSummary } from '../shared/protocol.ts';
 import { taskKey } from '../shared/tasks.ts';
+import { slashPath } from '../shared/paths.ts';
 
 const MAX_TOTAL = 300, MAX_TEXT = 20_000;
 // el error de una fecha pedida (checkWhen), con las claves escritas enteras (shared/language.test.ts las busca)
@@ -88,7 +89,7 @@ export class Scheduled {
       target = { type: 'room', room: room.id, ...(key ? { key } : {}) };
     } else {
       if (!s) return { ok: false, text: t('tool.schedule.noConversation') };
-      target = { type: 'conversation', roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId, cwd: path.resolve(s.worktree ?? s.cwd), title: s.title };
+      target = { type: 'conversation', roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId, cwd: slashPath(path.resolve(s.worktree ?? s.cwd)), title: s.title };
     }
     // to a room, at the same time as one of its own still pending for that place: joins it
     const d = target.type === 'room' ? target : undefined;
@@ -122,7 +123,7 @@ export class Scheduled {
     if (!cut.length) return cut;
     const now = this.now();
     for (const s of cut) {
-      const c = { roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId, cwd: path.resolve(s.worktree ?? s.cwd), title: s.title };
+      const c = { roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId, cwd: slashPath(path.resolve(s.worktree ?? s.cwd)), title: s.title };
       this.items.push({ id: randomUUID().slice(0, 8), created: now, when: now, requested: new Date(now).toISOString(), message: t(asked(s) ? 'prompt.cutTurnAsked' : 'prompt.cutTurn'),
         origin: { roomId: s.roomId, sessionId: s.id, claudeId: s.claudeId }, target: { type: 'conversation', ...c }, from: { kind: 'game' }, cut: { permissions: s.permissionMode } });
     }
@@ -386,6 +387,8 @@ export const summary = (s: string) => { const r = s.trim().replace(/\s+/g, ' ');
 function withoutDweller(x: ScheduledMessage & { from?: { dweller?: unknown }; messages?: { dweller?: unknown } }): ScheduledMessage {
   if (x.from) delete x.from.dweller;
   if (x.messages) delete x.messages.dweller;
+  // a conversation's folder in one form (shared/paths.ts), also those saved with Windows' backslashes
+  if (x.target.type === 'conversation') x.target.cwd = slashPath(x.target.cwd);
   return x;
 }
 function valid(x: any): x is ScheduledMessage {

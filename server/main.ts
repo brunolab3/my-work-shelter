@@ -79,6 +79,7 @@ import { SlackRemote } from './slackBot.ts';
 import { REMOTE_DELAY_MS, label, type RemoteDeps } from './remoteBot.ts';
 import { sanitizeLook, TYPES_STOCK } from '../shared/appearance.ts';
 import { t } from '../shared/language.ts';
+import { insidePath, samePath, slashPath, worktreeRootOf } from '../shared/paths.ts';
 import { planLimits } from './planLimits.ts';
 import { runningThings, stopDwellerProcess } from './runningThings.ts';
 import { Reaper } from './processReaper.ts';
@@ -117,7 +118,7 @@ process.on('uncaughtException', e => console.error('Error no capturado (el refug
 for (const f of [process.stdout, process.stderr]) f.on('error', () => {});
 process.on('unhandledRejection', e => console.error('Promesa rechazada sin capturar (el refugio sigue):', e));
 
-const insideOf = (filePath: string, dir: string) => filePath === dir || filePath.startsWith(dir + path.sep);
+const insideOf = insidePath;
 const store = new Store();
 if (store.state.language) setLanguage(store.state.language);
 ensurePlayer(store);
@@ -130,7 +131,7 @@ function pathRoom(filePath: string): string | undefined {
   let best: { id: string; length: number } | undefined;
   for (const s of store.state.rooms) {
     const candidates = [folderOf(s), ...(s.path ? (repos[s.id]?.worktrees ?? []).map(w => w.path) : [])];
-    for (const c of candidates) if ((filePath === c || filePath.startsWith(c + path.sep)) && c.length > (best?.length ?? 0)) best = { id: s.id, length: c.length };
+    for (const c of candidates) if (insidePath(filePath, c) && c.length > (best?.length ?? 0)) best = { id: s.id, length: c.length };
   }
   return best?.id;
 }
@@ -157,7 +158,7 @@ function placeOf(s: { roomId: string; cwd: string; worktree?: string }) {
 const ctxAssignment = (wing: string): CtxAssignment => ({
   rooms: () => store.state.rooms.filter(s => s.type === 'repo' && s.path).map(s => ({
     id: s.id, name: s.name, path: s.path!, branch: repos[s.id]?.branch,
-    inIsWing: s.path!.startsWith(wing + path.sep),
+    inIsWing: insidePath(s.path, wing) && !samePath(s.path, wing),
   })),
   pathRoom,
   start: async (roomId, prompt) => {
@@ -304,7 +305,7 @@ const ctxRooms: CtxRooms = {
   worktreeOfSession: async (roomId, sid) => {
     const s = store.state.rooms.find(x => x.id === roomId), sess = sessions.list().find(x => x.id === sid), cwd = sess && (sess.worktree ?? sess.cwd);
     if (!s || !cwd) return undefined;
-    const list = await worktreeList(folderOf(s)), w = list.find(w => !w.main && (cwd === w.path || cwd.startsWith(w.path + path.sep)));
+    const list = await worktreeList(folderOf(s)), w = list.find(w => !w.main && insidePath(cwd, w.path));
     return w && { path: w.path, branch: w.branch, local: await hasBranch(w.path, 'local'), main: list.find(x => x.main)?.path ?? folderOf(s) };
   },
   cleanup: { request: p => worktreeCleanup.request(p) },
@@ -348,7 +349,7 @@ const clones = new Clones(undefined, c => { if (c.state !== 'done') return; cons
 const ghConnected = async (): Promise<{ gh?: (args: string[]) => Promise<string> }> => { const c = await connectionGitHub(); return c.real ? { gh: async args => (await import('./git.ts')).gh(args, c.token, 30_000) } : {}; };
 const dictations = new Dictations(DATA);
 dictations.stage();
-const terminals = new Terminals(cwd => !!pathRoom(cwd) || store.state.rooms.some(s => { const c = folderOf(s); return cwd === c || cwd.startsWith(c + path.sep); }), () => [...clients].map(outputOf));
+const terminals = new Terminals(cwd => !!pathRoom(cwd) || store.state.rooms.some(s => insidePath(cwd, folderOf(s))), () => [...clients].map(outputOf));
 const integrations = new Integrations(store, (m) => broadcast(m));
 
 // mando a distancia por Slack (remoteBot.ts, slackBot.ts): las peticiones de aprobación, para responderlas sin salir del
@@ -387,10 +388,15 @@ sessions.on('session', s => {
   const wt = s.state !== 'closed' ? pathWorktree(s.cwd) : undefined;
   if (wt && !worktreeRoom()[wt]) { worktreeRoom()[wt] = s.roomId; store.save(); refreshReposSoon(); }
 });
-function worktreeRoom(): Record<string, string> { const a = store.state.settings as any; return (a.worktreeRoom ??= {}); }
+// keyed by the worktree's path in one form (shared/paths.ts): keys saved before with Windows' backslashes are rewritten
+function worktreeRoom(): Record<string, string> {
+  const a = store.state.settings as any, owners: Record<string, string> = (a.worktreeRoom ??= {});
+  for (const k of Object.keys(owners)) { const n = slashPath(k); if (n !== k) { owners[n] ??= owners[k]; delete owners[k]; } }
+  return owners;
+}
 function pathWorktree(cwd: string) {
-  for (const info of Object.values(repos)) for (const w of info.worktrees) if (!w.main && (cwd === w.path || cwd.startsWith(w.path + path.sep))) return w.path;
-  return /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(cwd)?.[1];
+  for (const info of Object.values(repos)) for (const w of info.worktrees) if (!w.main && insidePath(cwd, w.path)) return w.path;
+  return worktreeRootOf(cwd);
 }
 let timerRepos: NodeJS.Timeout | null = null;
 function refreshReposSoon() { if (timerRepos) return; timerRepos = setTimeout(() => { timerRepos = null; refreshRepos().catch(() => {}); }, 400); }
@@ -581,7 +587,7 @@ function removeRoom(sr: { id: string; path?: string }) {
 function closeRoom(sr: { id: string; path?: string }) {
   for (const sess of sessions.list()) if (sess.roomId === sr.id) sessions.close(sess.id);
   // las terminales abiertas dentro de su carpeta se cierran con ella (no quedan shells invisibles)
-  if (sr.path) for (const t of terminals.openSessions()) if (t.cwd === sr.path || t.cwd.startsWith(sr.path + path.sep)) terminals.close(t.id);
+  if (sr.path) for (const t of terminals.openSessions()) if (insidePath(t.cwd, sr.path)) terminals.close(t.id);
   controlRemoto.shutDown(sr.id);
 }
 // La raíz de repos recién elegida (bienvenida o cámara acorazada): entra cada repo de git de primer nivel (y las alas,
@@ -593,10 +599,11 @@ async function takeRoot() {
   const e = store.state, root = reposRoot(e);
   if (root === os.homedir() || root === path.parse(root).root || !existsSync(root)) return;
   const busy = (id: string) => sessions.list().some(s => s.roomId === id && ['starting', 'working', 'waiting'].includes(s.state));
-  const outside = e.rooms.filter(s => (s.type === 'repo' || s.type === 'coordination') && s.id !== PLANNING_ROOM && s.path && !s.path.startsWith(root + path.sep) && !busy(s.id));
+  const outside = e.rooms.filter(s => (s.type === 'repo' || s.type === 'coordination') && s.id !== PLANNING_ROOM && s.path && !(insidePath(s.path, root) && !samePath(s.path, root)) && !busy(s.id));
   for (const sr of outside) { removeRoom(sr); await throwCloneOfExample(sr.path); }
   // las ocultas de fuera de la nueva raíz se olvidan (como las retiradas); las de dentro siguen sin volver
-  if (e.hidden?.some(o => !o.room.path?.startsWith(root + path.sep))) store.change(x => { x.hidden = x.hidden?.filter(o => o.room.path?.startsWith(root + path.sep)); });
+  const under = (p?: string) => insidePath(p, root) && !samePath(p, root);
+  if (e.hidden?.some(o => !under(o.room.path))) store.change(x => { x.hidden = x.hidden?.filter(o => under(o.room.path)); });
   for (const c of suggestions(e.reposRoot, takenFolders(e))) {
     if (c.group || !c.isGit && ((await infoRepo(c.path)).subrepos?.length ?? 0) < 2) continue;
     try { await addRoom(c.path); } catch (err) { console.error(`No pude meter ${c.path} en el refugio:`, (err as Error).message); }
@@ -614,7 +621,7 @@ async function refreshRepos() {
   const owners = worktreeRoom();
   if (dropStaleWorktreeRooms(owners, store.state.rooms.map(r => r.id), existsSync)) store.save();
   for (const info of Object.values(repos)) for (const w of info.worktrees) {
-    const s = sessions.list().find(x => x.state !== 'closed' && (x.cwd === w.path || x.cwd.startsWith(w.path + path.sep)));
+    const s = sessions.list().find(x => x.state !== 'closed' && insidePath(x.cwd, w.path));
     w.busy = s?.roomId;
     // the client draws it as its room's dweller; a review's hologram keeps the look reviewCopies gave it
     if (!w.main && !w.review) w.room = owners[w.path] ?? s?.roomId;
@@ -634,7 +641,7 @@ function visitors(wts?: Map<string, string[]>): Visitor[] {
     if (!s.path || s.type === 'bridge') continue;
     const dirs = [s.path, ...(wts?.get(s.id) ?? (repos[s.id]?.worktrees ?? []).filter(w => !w.main).map(w => w.path))];
     // las abiertas ahora (aunque estén quietas) y las que han escrito hace poco (Claude Code sin ficha de sesión)
-    for (const dir of dirs) for (const tr of [...live.filter(v => v.cwd === dir), ...recentTranscripts(dir)]) {
+    for (const dir of dirs) for (const tr of [...live.filter(v => samePath(v.cwd, dir)), ...recentTranscripts(dir)]) {
       // una abierta fuera ahora mismo es visitante aunque el refugio la llevara antes (salió a la superficie, se retomó
       // en la app de Claude): solo no lo es la que el refugio tiene abierta ahora
       const outside = 'cwd' in tr;
@@ -1384,12 +1391,12 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
       const filePath = path.resolve(expand(String(d.path || '')));
       if (filePath === path.parse(filePath).root || filePath === os.homedir()) throw new Error(t('server.thatFolderIsTooBroad'));
       if (!existsSync(filePath) || !statSync(filePath).isDirectory()) throw new Error(t('server.thatFolderDoesNotExist'));
-      if (filePath === sr.path) throw new Error(t('server.thatIsAlreadyThisRoom'));
-      if (takenFolders(e).includes(filePath)) throw new Error(t('server.thatFolderAlreadyHasA'));
+      if (samePath(filePath, sr.path)) throw new Error(t('server.thatIsAlreadyThisRoom'));
+      if (takenFolders(e).some(p => samePath(p, filePath))) throw new Error(t('server.thatFolderAlreadyHasA'));
       if (sessions.list().some(s => s.roomId === sr.id && ['starting', 'working', 'waiting'].includes(s.state))) throw new Error(t('server.someoneIsWorkingInThat2'));
       for (const sess of sessions.list()) if (sess.roomId === sr.id) sessions.close(sess.id);
       const previous = sr.path;
-      if (previous) for (const t of terminals.openSessions()) if (t.cwd === previous || t.cwd.startsWith(previous + path.sep)) terminals.close(t.id);
+      if (previous) for (const t of terminals.openSessions()) if (insidePath(t.cwd, previous)) terminals.close(t.id);
       controlRemoto.shutDown(sr.id);
       const type = projectType(filePath);
       const info = await infoRepo(filePath);

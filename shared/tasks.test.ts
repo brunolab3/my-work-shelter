@@ -215,5 +215,7 @@ describe('sessionPlace', () => {
     expect(sessionPlace({ cwd: '/r/web/.claude/worktrees/shelter-abc-12-fix/src' })).toEqual({ kind: 'task', key: 'ABC-12', worktree: '/r/web/.claude/worktrees/shelter-abc-12-fix' });
     expect(sessionPlace({ cwd: '/r/web', worktree: '/r/web/.claude/worktrees/shelter-place-on-session--cay7' })).toEqual({ kind: 'task', key: 'place-on-session', worktree: '/r/web/.claude/worktrees/shelter-place-on-session--cay7' });
     expect(sessionPlace({ cwd: '/r/web/.claude/worktrees/scratch' })).toEqual({ kind: 'task', worktree: '/r/web/.claude/worktrees/scratch' });
+    expect(sessionPlace({ cwd: 'C:\\r\\web\\.claude\\worktrees\\shelter-abc-12-fix\\src' })).toEqual({ kind: 'task', key: 'ABC-12', worktree: 'C:/r/web/.claude/worktrees/shelter-abc-12-fix' });
+    expect(placeLabel('Web', { cwd: 'C:\\r\\web\\.claude\\worktrees\\scratch' })).toBe('Web · scratch');
   });
 });

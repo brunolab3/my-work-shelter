@@ -3,6 +3,7 @@
 import { branchTask, byPRNumber, textKey } from './tasks.ts';
 import type { PRAiReview } from './compareReview.ts';
 import { blockersBetween } from './deploy.ts';
+import { insidePath, slashPath } from './paths.ts';
 import type { HistoryElement } from './protocol.ts';
 
 export type ReviewColumn = 'review' | 'changes' | 'approved';
@@ -66,8 +67,7 @@ export function groupReviews(prs: ReviewPR[], started: Record<string, string> = 
  *  its folder); none for other rooms' conversations */
 export function reviewOfSession(reviews: Review[], s: { roomId: string; cwd: string; worktree?: string }): { review: Review; pr: ReviewPRCard } | undefined {
   if (s.roomId !== 'review') return undefined;
-  const dir = (s.worktree ?? s.cwd).replace(/\/+$/, '');
-  const review = reviews.find(r => r.folder && (dir === r.folder.replace(/\/+$/, '') || dir.startsWith(r.folder.replace(/\/+$/, '') + '/')));
+  const review = reviews.find(r => insidePath(s.worktree ?? s.cwd, r.folder));
   return review?.prs[0] ? { review, pr: review.prs[0] } : undefined;
 }
 
@@ -228,8 +228,8 @@ export const inDiff = (hunks: { newStart: number; newCount: number }[] | undefin
 /** A comment's file as the repo names it: a path in the review's folder (absolute, or `./x`) made relative to it */
 export function repoPath(file: string, folder: string): string {
   const real = (p: string) => p.replace(/^\/private(?=\/)/, '');   // macOS: /var and /tmp are /private/…
-  const f = real(file.replace(/^\.\//, '')), dir = real(folder.replace(/\/+$/, '')) + '/';
-  return f.startsWith(dir) ? f.slice(dir.length) : f;
+  const f = real(slashPath(file.replace(/^\.[\\/]/, ''))), dir = real(slashPath(folder));
+  return f !== dir && insidePath(f, dir) ? f.slice(dir.length + (dir.endsWith('/') ? 0 : 1)) : f;
 }
 
 /** The PR's series when it is stacked: the PRs it waits for and those waiting for it, by the pre-flight's blockers

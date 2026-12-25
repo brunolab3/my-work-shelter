@@ -7,6 +7,7 @@ import type { Store } from './state.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { stopInFolder } from './sessionProcesses.ts';
 import { t } from '../shared/language.ts';
+import { insidePath, samePath } from '../shared/paths.ts';
 import { RemoveError, removeWorktree } from './worktreeRemove.ts';
 
 function git(cwd: string, args: string[], timeout = 15000): Promise<string> {
@@ -16,14 +17,14 @@ function git(cwd: string, args: string[], timeout = 15000): Promise<string> {
 interface Ctx { sessions: Sessions; repos: Record<string, InfoRepo>; pathRoom: (r: string) => string | undefined; store: Store; terminals?: { openSessions(): { id: string; cwd: string }[] } }
 
 export function busy(path: string, ctx: Ctx) {
-  return ctx.sessions.list().some(s => s.state !== 'closed' && (s.cwd === path || s.cwd.startsWith(path + '/') || s.cwd.startsWith(path + '\\')));
+  return ctx.sessions.list().some(s => s.state !== 'closed' && insidePath(s.cwd, path));
 }
 
 export async function actionWorktree(name: string, d: Record<string, any>, ctx: Ctx) {
   const roomId = ctx.pathRoom(String(d.path));
   const room = ctx.store.state.rooms.find(s => s.id === roomId);
   if (!room?.path) throw new Error(t('server.thatWorktreeDoesNotBelong'));
-  const wt = ctx.repos[room.id]?.worktrees.find(w => w.path === d.path);
+  const wt = ctx.repos[room.id]?.worktrees.find(w => samePath(w.path, d.path));
   if (!wt || wt.main) throw new Error(t('server.iCannotFindThatWorktree'));
   const base = ctx.repos[room.id]?.worktrees.find(w => w.main)?.branch || 'main';
   switch (name) {
@@ -37,7 +38,7 @@ export async function actionWorktree(name: string, d: Record<string, any>, ctx: 
     }
     case 'discard': {
       if (busy(wt.path, ctx)) throw new Error(t('server.someoneIsWorkingInThere'));
-      if (ctx.terminals?.openSessions().some(t => t.cwd === wt.path || t.cwd.startsWith(wt.path + '/') || t.cwd.startsWith(wt.path + '\\'))) throw new Error(t('server.thereIsATerminalOpen'));
+      if (ctx.terminals?.openSessions().some(t => insidePath(t.cwd, wt.path))) throw new Error(t('server.thereIsATerminalOpen'));
       // Claude Code leaves the worktrees it creates locked: unlocked first; out of place in one step (worktreeRemove.ts)
       await git(room.path, ['worktree', 'unlock', wt.path]).catch(() => '');
       // what dwellers left working there (dev servers, test runs) goes with it

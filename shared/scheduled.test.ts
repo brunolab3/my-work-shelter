@@ -38,6 +38,12 @@ describe('scheduled messages by room and task', () => {
     // ABC-1 is not ABC-12, nor is a removed worktree anyone's
     expect(placeOf(msg({ type: 'conversation', roomId: 'acme', cwd: `${REPO}/.claude/worktrees/ABC-1` }), worktrees).worktree).toBeUndefined();
   });
+  it("on Windows a conversation target saved with backslashes still goes to git's worktree", () => {
+    const win = [{ path: 'C:/r/acme', main: true }, { path: 'C:/r/acme/.claude/worktrees/ABC-12', branch: 'ABC-12-x' }];
+    expect(placeOf(msg({ type: 'conversation', roomId: 'acme', cwd: 'c:\\r\\acme\\.claude\\worktrees\\ABC-12\\web' }), win)).toEqual({ roomId: 'acme', worktree: 'C:/r/acme/.claude/worktrees/ABC-12' });
+    expect(placeOf(msg({ type: 'conversation', roomId: 'acme', cwd: 'C:\\r\\acme' }), win)).toEqual({ roomId: 'acme', worktree: undefined });
+    expect(ofPlace([msg({ type: 'conversation', roomId: 'acme', cwd: 'C:\\r\\acme\\.claude\\worktrees\\ABC-12' })], 'acme', 'C:\\r\\acme\\.claude\\worktrees\\ABC-12', win)).toHaveLength(1);
+  });
   it('a room target with a key goes to the worktree of that task, if the room has one', () => {
     expect(placeOf(msg({ type: 'room', room: 'acme', key: 'ABC-12' }), worktrees)).toEqual({ roomId: 'acme', worktree: WT });
     expect(placeOf(msg({ type: 'room', room: 'acme', key: 'tidy-up' }), worktrees).worktree).toBe(`${REPO}/.claude/worktrees/shelter-tidy-up--ab12`);

@@ -12,6 +12,7 @@ import { boardRows, type PRRollup } from '@shared/roomBoard';
 import { byRoomOrder, roomOrderOf } from '@shared/roomOrder';
 import { AREAS, isArea, sectorOf, type RepoArea } from '@shared/sectors';
 import { taskColor, worktreeTask } from '@shared/tasks';
+import { insidePath } from '@shared/paths';
 import { t } from '@shared/language';
 import type { PanelId } from './slots';
 
@@ -68,7 +69,7 @@ const mostUrgent = (l: SessionSummary[]): Urgency => l.map(urgencyOf).reduce<Urg
 const trim = (p: string) => p.replace(/\/+$/, '');
 /** A task's id: its room and its worktree's folder */
 export const taskId = (roomId: string, path: string) => `${roomId}:${trim(path)}`;
-const inFolder = (s: SessionSummary, path: string) => { const p = trim(path), w = trim(s.worktree ?? s.cwd); return w === p || w.startsWith(p + '/'); };
+const inFolder = (s: SessionSummary, path: string) => insidePath(s.worktree ?? s.cwd, path);
 
 /** The rooms' groups, in their headings' order: the repo areas (frontend, backend, critical) and then the rest */
 export type Group = RepoArea | 'none';

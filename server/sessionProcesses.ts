@@ -5,6 +5,7 @@
 // call was cut) is found by the mark it still carries in its environment (`orphans`).
 import { execFile } from 'node:child_process';
 import path from 'node:path';
+import { insidePath } from '../shared/paths.ts';
 
 // set on each dweller's `claude` process (its env), so the game finds it among its own children
 export const CONVERSATION_MARK = 'WORK_SHELTER_CONVERSATION';
@@ -90,7 +91,7 @@ export function parseCwds(out: string): Map<number, string> {
 /** Of the processes carrying a conversation's mark (`marks`, any parent), those working inside `dir` and what they
  *  started; never a `claude` nor the game */
 export function inFolder(rows: PsRow[], marks: Map<number, string>, cwds: Map<number, string>, dir: string, own = process.pid, ownMark = process.env[CONVERSATION_MARK]): PsRow[] {
-  const inside = (d: string | undefined) => !!d && (d === dir || d.startsWith(dir.replace(/\/$/, '') + '/'));
+  const inside = (d: string | undefined) => insidePath(d, dir);
   const picked = new Map<number, PsRow>();
   for (const p of rows) {
     if (p.pid === own || p.pid <= 1 || CLAUDE.test(p.command) || !marks.get(p.pid) || marks.get(p.pid) === ownMark || !inside(cwds.get(p.pid))) continue;

@@ -24,6 +24,7 @@ import { SHOP } from '@shared/catalog';
 import { t } from '@shared/language';
 import type { InfoWorktree, SessionSummary } from '@shared/protocol';
 import { taskColor, hasTaskColor, assignedEpics, NO_TASK_COLOR } from '@shared/tasks';
+import { insidePath } from '@shared/paths';
 import { jiraBoard, knowTasks, taskEpic, verificationMark, versionColors } from '../ui/tasks';
 import type { DwellerState, DwellerSummary } from '../ui/gameState';
 import { worktreePlace, branchCaption, copyCaption, copyTask, pathWorktree, stateOf } from '../ui/copies';
@@ -537,7 +538,7 @@ export class Holograms {
       const detail = !shown ? '' : f.state === 'idle' ? git : f.detail.slice(0, 48);
       const author = this.r.dwellers.find(h => h.id.id === f.authorId);
       const scheduled = scheduledMark(f.room.id, f.path), pointed = (f === aimed || f === over) && f !== selected;
-      const mine = (Object.values(live.get().sessions) as SessionSummary[]).filter(s => s.cwd === f.path || s.cwd?.startsWith(f.path + '/'));
+      const mine = (Object.values(live.get().sessions) as SessionSummary[]).filter(s => insidePath(s.cwd, f.path));
       // ✉ n, and ⏳ while a PR's AI review waits for the Overseer's notes, even while it does nothing
       const queued = copyQueuedMark(mine, f.w), flagged = flaggedMark(mine);
       if (!shown && !close && !scheduled && !queued && !flagged && !['waiting', 'finished', 'error'].includes(f.state)) return [];

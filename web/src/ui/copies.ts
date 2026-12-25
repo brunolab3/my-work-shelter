@@ -8,6 +8,7 @@ import { t } from '@shared/language';
 import { juego, type DwellerState, type DwellerSummary, type StateUI } from './gameState';
 import { taskCaption, taskKey, worktreeTask } from '@shared/tasks';
 import { taskTitle } from './tasks';
+import { insidePath, worktreeRootOf } from '@shared/paths';
 
 const ROOM = 'room:', WORKTREE = 'wt:';
 /** A room's main copy as a place */
@@ -23,8 +24,8 @@ export const isPlace = (id: unknown): id is string => typeof id === 'string' && 
 /** Ruta del worktree que contiene `cwd` (de los conocidos o, recién creado por Claude Code, por la forma de su ruta). */
 export function pathWorktree(cwd: string | undefined, known: InfoWorktree[]): string | undefined {
   if (!cwd) return;
-  for (const w of known) if (!w.main && (cwd === w.path || cwd.startsWith(w.path + '/'))) return w.path;
-  return /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(cwd)?.[1];
+  for (const w of known) if (!w.main && insidePath(cwd, w.path)) return w.path;
+  return worktreeRootOf(cwd);
 }
 
 export const worktreesKnown = (): InfoWorktree[] => Object.values(live.get().repos ?? {}).flatMap(r => r?.worktrees ?? []).filter(w => !w.main);

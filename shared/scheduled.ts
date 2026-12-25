@@ -4,6 +4,7 @@
 // (para que una fecha mal puesta salte a la vista). Todo en la hora local del Mac.
 import { language, t } from './language.ts';
 import { taskWorktreeOf } from './tasks.ts';
+import { insidePath, samePath } from './paths.ts';
 import type { MessageOrigin } from './protocol.ts';
 
 /** A dónde va: a la propia conversación que lo programó (se retoma por su `claudeId`) o, como send_to_room, a una sala */
@@ -144,13 +145,12 @@ export function placeOf(x: ScheduledMessage, worktrees: { path: string; branch?:
     const worktree = d.key ? taskWorktreeOf(ws, d.key)?.path : undefined;
     return { roomId: d.room, ...(worktree ? { worktree } : d.key ? { task: d.key } : {}) };
   }
-  const cwd = d.cwd.replace(/\/+$/, '');
-  return { roomId: d.roomId, worktree: ws.find(w => { const r = w.path.replace(/\/+$/, ''); return cwd === r || cwd.startsWith(r + '/'); })?.path };
+  return { roomId: d.roomId, worktree: ws.find(w => insidePath(d.cwd, w.path))?.path };
 }
 /** The ones shown on a room's dweller (`worktree` undefined) or on one of its worktrees' holograms, soonest first; with
  *  `task`, those for that task's hologram still to come */
 export const ofPlace = (list: ScheduledMessage[], roomId: string, worktree: string | undefined, worktrees: { path: string; branch?: string; main?: boolean }[], task?: string) =>
-  list.filter(x => { const p = placeOf(x, worktrees); return p.roomId === roomId && p.worktree === worktree && p.task === task; }).sort((a, b) => a.when - b.when);
+  list.filter(x => { const p = placeOf(x, worktrees); return p.roomId === roomId && (p.worktree === worktree || samePath(p.worktree, worktree)) && p.task === task; }).sort((a, b) => a.when - b.when);
 
 /** A room's general list split by place: its main copy first (with those whose worktree is gone), then each of its
  *  `worktrees` that has some, in that order, then each task whose hologram is still to come (`task`), soonest first;

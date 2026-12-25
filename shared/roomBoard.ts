@@ -4,6 +4,7 @@
 import type { InfoWorktree, SessionState } from './protocol.ts';
 import type { PRBoard } from './board.ts';
 import { worktreeTask, worktreePRs } from './tasks.ts';
+import { insidePath, worktreeRootOf } from './paths.ts';
 
 /** What the conversations open in a copy are doing, the most urgent first */
 export type SessionMark = 'waiting' | 'error' | 'working' | 'ready' | 'open';
@@ -47,9 +48,9 @@ export function prRollup(prs: Pick<PRBoard, 'state' | 'checks' | 'review' | 'con
   return prs.some(p => p.state === 'merged') ? 'merged' : 'closed';
 }
 
-const inside = (cwd: string | undefined, path: string) => !!cwd && (cwd === path || cwd.startsWith(path + '/') || cwd.startsWith(path + '\\'));
+const inside = insidePath;
 // a worktree a session has just created, before git lists it (as the holograms do: web/src/ui/copies.ts)
-const freshWorktree = (cwd: string) => /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(cwd)?.[1];
+const freshWorktree = worktreeRootOf;
 
 /** The rows of a room's board: its main copy first, then its worktrees in git's order (they don't reshuffle). */
 export function boardRows(roomId: string, folder: string, worktrees: InfoWorktree[], sessions: BoardSession[], prs: PRBoard[]): BoardRow[] {
