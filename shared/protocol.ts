@@ -188,6 +188,7 @@ export type ClientMessage =
   | { t: 'seatConnect'; host: string; port?: number; request: string }
   | { t: 'takeoverAnswer'; id: string; accept: boolean; ssh?: string }
   | { t: 'seatLeave' }
+  | { t: 'seatCopies'; on: boolean }
   | { t: 'closeSession'; sessionId: string }
   | { t: 'read'; sessionId: string }
   | { t: 'inUse'; sessions: string[] }   // las que el Supervisor está viendo o tienen algo suyo escrito: no se cierran solas

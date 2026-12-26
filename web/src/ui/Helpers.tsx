@@ -50,6 +50,7 @@ export function HelpersPanel() {
                   {(use.fiveHour !== undefined || use.week !== undefined) && <> · {t('helpers.usage', { five: pct(use.fiveHour), week: pct(use.week) })}</>}
                   {h.memory && <> · {t('helpers.memory', { free: formatMb(h.memory.free / 1048576) })}</>}
                   {!h.connected && h.reason && <> · {t(`seats.why.${h.reason}`)}</>}
+                  {h.copiesOff && <> · {t('seats.copiesOffThere')}</>}
                 </span>
                 {h.platform === 'win32' && <div className="dim helper-repos notice-console">{t('seats.windowsWorker')}</div>}
                 <SshAccess seat={h.id} port={s.port} />
@@ -73,6 +74,10 @@ export function HelpersPanel() {
         </ul>
       </>}
       {!!s?.rejoins?.length && <LastRejoin r={s.rejoins[0]} />}
+      {(!!s?.helpers.length || !!s?.worker) && <p className="dim" title={t('seats.copiesHint')}>
+        {t('seats.copies')}: <button className={'chip' + (s.copies !== false ? ' on' : '')} data-testid="copies-on" onClick={() => client.send({ t: 'seatCopies', on: true })}>{t('seats.copiesOn')}</button>
+        <button className={'chip' + (s.copies === false ? ' on' : '')} data-testid="copies-off" onClick={() => { if (window.confirm(t('seats.copiesOffConfirm'))) client.send({ t: 'seatCopies', on: false }); }}>{t('seats.copiesOff')}</button>
+      </p>}
       {!you && !s?.worker && <Connect />}
       {!you && !s?.worker && !s?.helpers.length && <LetConnect until={s?.offer?.until} />}
       <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>←→</kbd>{t('menu.change')} <kbd>Esc</kbd>{t('menu.back')}</Keys>

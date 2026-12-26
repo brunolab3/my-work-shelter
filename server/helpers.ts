@@ -19,6 +19,7 @@ import { FrameLink, Inbox, Outbox, type Frame } from './linkFrames.ts';
 import { seatServer } from './seatLink.ts';
 import { Pieces, RelayWs, pieceFrames } from './seatRelay.ts';
 import type { Change, Entry, Rejoin, StateLog } from './seatBackup.ts';
+import type { SeatCopies } from './seatCopies.ts';
 import type { Paired } from './seatPairing.ts';
 import { movedList, reasonOf, type Moved } from './seatSplit.ts';
 import { eraseSecret, readSecret, saveSecret } from './integrations/keychain.ts';
@@ -67,6 +68,8 @@ export interface HubOptions {
   // the shared state (server/seatBackup.ts): its change log, kept as each worker's backup, and a split worker's journal
   // replayed onto it on rejoin (told to the Overseer once, `rejoined`)
   sync?: StateLog;
+  // copies of conversations (server/seatCopies.ts): the master keeps each worker's and forwards them to the others
+  copies?: SeatCopies;
   rejoined?(helper: string, name: string, r: Rejoin): void;
   // test hooks
   helloMs?: number; keyRetryMs?: number; awayNoticeMs?: number; requestMs?: number; pingMs?: number; deadMs?: number;
@@ -86,6 +89,8 @@ interface Live {
   // the shared state: its backup as the hello said, a journal still to come (catch-up waits for it), its pieces, and how
   // many conversations it continued while split
   backup?: { shelter?: string; sseq: number }; journalDue?: boolean; syncPieces?: Pieces; moved?: number;
+  // its copies switch is off
+  copiesOff?: boolean;
   inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
 }
 
@@ -229,7 +234,7 @@ export class HelperHub {
     // what it continued of ours while split: its to drive from now on (recorded, its task placed there)
     for (const m of movedList(f.moved)) this.adopt(who.id, m);
     const taken = this.taken[who.id] ?? [];
-    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name(), taken, now: Date.now() });
+    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name(), taken, now: Date.now(), ...this.o.copies ? { copies: this.o.copies.on } : {} });
     if (taken.length) { delete this.taken[who.id]; this.save(); }
     const roster = this.o.roster?.();
     if (roster) link.write({ t: 'roster', list: roster });
@@ -246,6 +251,8 @@ export class HelperHub {
     // the conversations it has now (each follows as a `session` frame): ones it no longer has are gone (it restarted)
     const ids = new Set((Array.isArray(f.ids) ? f.ids : []).filter((x: unknown): x is string => typeof x === 'string'));
     for (const s of this.o.sessions.onMachine(who.id)) if (!ids.has(s.id)) this.o.sessions.mirrorRemoved(s.id);
+    l.copiesOff = f.copies === false;
+    this.o.copies?.up(who.id, link, f.copies !== false);
     this.o.sessions.machineAway(who.id, false);
     if (back) this.o.log?.(`helpers: ${who.name} connected`);
     this.changed();
@@ -265,6 +272,7 @@ export class HelperHub {
     const l = this.live.get(id);
     if (!l || l.link !== link) return;
     l.link = undefined; l.since = undefined; l.reason ??= 'unreachable';
+    this.o.copies?.down(id);
     // its relayed pages go with the link (the worker reopens them on its own shelter)
     this.closePages(id);
     for (const [k, r] of this.requests) if (r.helper === id) { clearTimeout(r.timer); this.requests.delete(k); r.ko(new Error(this.awayText(id))); }
@@ -311,6 +319,7 @@ export class HelperHub {
       case 'cli': this.relayed(id, link, f); break;
       case 'resync': if (this.o.sync) { l.backup = { shelter: typeof f.shelter === 'string' ? f.shelter : undefined, sseq: Number(f.sseq) || 0 }; this.catchUp(id); } break;
       case 'journal': this.journal(id, f); break;
+      case 'copyOffer': case 'copyAck': case 'copyData': this.o.copies?.frame(id, f, x => link.write(x)); break;
     }
   }
 
@@ -354,6 +363,9 @@ export class HelperHub {
   }
   /** The shared state's log, once every store is ready (server/main.ts) */
   useSync(log: StateLog) { this.o.sync = log; }
+  useCopies(c: SeatCopies) { this.o.copies = c; }
+  /** The copies switch changed here: each worker's link is cut and redials, so both sides agree from the next hello */
+  relink() { for (const l of this.live.values()) l.link?.close(); }
   /** The master's state changed: every worker connected and caught up hears it (one away catches up at its hello) */
   changes(list: Change[]) {
     if (!list.length || !this.o.sync) return;
@@ -478,6 +490,8 @@ export class HelperHub {
     if (l?.link) { l.link.write({ t: 'bye' }); const link = l.link; l.link = undefined; setTimeout(() => link.close(), 200).unref(); }
     if (l) { clearTimeout(l.awayTimer); clearTimeout(l.ackTimer); }
     this.live.delete(id);
+    // its copies go with it
+    this.o.copies?.down(id); this.o.copies?.store.eraseOwner(id);
     for (const s of this.o.sessions.onMachine(id)) { this.o.sessions.mirrorRemoved(s.id); this.dropClients(s.id); }
     // its tasks may start elsewhere now, and nothing of its conversations stays recorded
     for (const [k, m] of Object.entries(this.placements)) if (m === id) delete this.placements[k];
@@ -595,10 +609,10 @@ export class HelperHub {
 
   helpersStatus(): HelpersStatus {
     return {
-      listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve, rejoins: this.rejoinList,
+      listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve, rejoins: this.rejoinList, copies: this.o.copies?.on,
       helpers: this.saved.map((h): HelperInfo => {
         const l = this.live.get(h.id);
-        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, reason: l?.link ? undefined : l?.reason, platform: l?.platform, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
+        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, reason: l?.link ? undefined : l?.reason, platform: l?.platform, ...l?.copiesOff ? { copiesOff: true } : {}, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
       }),
     };
   }

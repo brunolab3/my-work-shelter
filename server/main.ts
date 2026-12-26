@@ -69,6 +69,7 @@ import { productionHost, productionHostsOf, stagingHost, stagingHostsOf } from '
 import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms, sanitize, ensureFolders } from './state.ts';
 import { StateLog, type Doc } from './seatBackup.ts';
 import { WorkerSync, shelterIn, shelterOut, rejoinCounts } from './seatDocs.ts';
+import { SeatCopies, conversationFiles, type CopyMeta } from './seatCopies.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
 import { gameAction, ensurePlayer, growCrops, taskReward } from './game.ts';
@@ -420,8 +421,20 @@ const workerSync = new WorkerSync({
     },
   },
 });
+// copies of conversations (server/seatCopies.ts): what this seat runs goes to its peers (a worker's: the master's it runs;
+// the master's: its own), and it keeps theirs; the master forwards each worker's to the others
+const copyMeta = (s: SessionSummary, owner: string): CopyMeta => ({ sid: s.id, owner, claudeId: s.claudeId!, cwd: s.cwd, worktree: s.worktree ? path.basename(s.worktree) : undefined, repo: repos[s.roomId]?.github ?? store.state.rooms.find(r => r.id === s.roomId)?.repo, roomId: s.roomId, title: s.title, state: s.state, updated: s.updated, closedAt: s.state === 'closed' ? s.updated : undefined });
+const copyable = (s: SessionSummary) => !!s.claudeId && !s.machine && (worker ? worker.owns(s.id) : true);
+const filesOf = (s: SessionSummary) => conversationFiles(copyMeta(s, worker?.seatId ?? ''), transcriptFile(s.claudeId!, s.cwd));
+const copies = new SeatCopies({
+  dir: DATA, forward: () => !worker,
+  local: () => sessions.list().filter(copyable).map(filesOf),
+  localOne: sid => { const s = sessions.list().find(x => x.id === sid); return s && copyable(s) ? filesOf(s) : undefined; },
+});
+helperHub.useCopies(copies);
+sessions.on('session', (r: SessionSummary) => { if (['finished', 'idle', 'waiting', 'closed'].includes(r.state)) copies.changed(r.id); });
 const startSeat = (): HelperLink | undefined => startWorker({
-  sync: workerSync,
+  sync: workerSync, copies,
   onRejoined: r => console.log(`worker: rejoined (${r.applied} applied, ${r.overridden} overridden)`),
   data: DATA, sessions, reposRoot: () => reposRoot(store.state), usage: () => planLimits.get(), log: text => console.log(text),
   notice: (level, text) => broadcast({ t: 'notice', level, text }), onChange: () => broadcast({ t: 'helpers', helpers: helpersNow() }),
@@ -432,6 +445,7 @@ let worker: HelperLink | undefined = startSeat();
 function leaveSeat() {
   worker?.quit(); worker = undefined;
   workerSync.leave();
+  copies.store.eraseAll();
   forgetSeat(DATA);
   broadcast({ t: 'helpers', helpers: helpersNow() });
 }
@@ -2176,6 +2190,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       break;
     }
     // from a worker's own screen relayed here: the master removes that seat; from a worker's screen while split: it forgets its seat
+    case 'seatCopies': copies.set(m.on === true); helperHub.relink(); worker?.relink(); broadcast({ t: 'helpers', helpers: helpersNow() }); break;
     case 'seatLeave':
       if (ws instanceof RelayWs) { const n = helperHub.nameOf(ws.seat); helperHub.remove(ws.seat); broadcast({ t: 'notice', level: 'info', text: t('seats.left', { name: n }) }); }
       else if (worker) leaveSeat();

@@ -21,6 +21,7 @@ import { dialSeat } from './seatLink.ts';
 import { PageRelay, Pieces, pieceFrames, type PageSocket } from './seatRelay.ts';
 import { clockOffset, type Change } from './seatBackup.ts';
 import type { WorkerSync } from './seatDocs.ts';
+import type { SeatCopies } from './seatCopies.ts';
 import { readSecret, saveSecret } from './integrations/keychain.ts';
 import { seatKeyAccount } from './seatConnect.ts';
 import { SeatCache, movedList, reasonOf, taskWorktreeHere, wentOn, type Moved } from './seatSplit.ts';
@@ -75,6 +76,8 @@ export interface HelperLinkOptions {
   owned?: { load(): string[]; save(ids: string[]): void };
   // the shared state (server/seatDocs.ts): the backup of the master's, this shelter's stores kept equal to it, the journal
   sync?: WorkerSync;
+  // copies of conversations (server/seatCopies.ts): what it runs goes to the master, and it keeps the shelter's
+  copies?: SeatCopies;
   onRejoined?(r: { applied: number; overridden: number; both: number }): void;
   statusMs?: number; retryMs?: number; maxRetryMs?: number; pingMs?: number; deadMs?: number;
 }
@@ -119,6 +122,8 @@ export class HelperLink {
   private syncPieces = new Pieces();
   private helloAt = 0;
   master?: string;
+  // this worker's seat id (startWorker): the owner of the copies it sends
+  seatId = '';
   // split mode: the master's conversations as last seen, and what was continued here (startWorker)
   seat?: SeatCache;
   // set after construction by startWorker (the tunnel it stops is made later); else the options' onBye
@@ -165,6 +170,8 @@ export class HelperLink {
     this.requests.clear();
   }
   get connected() { return this.up; }
+  /** The copies switch changed here: the link is cut and redials, so both sides agree from the next hello */
+  relink() { this.link?.close(); }
   /** The GitHub repos with a clone on this computer (by their origin), as the master's rooms are matched to them */
   clones() { return this.o.repos(); }
   owns(sessionId: string) { return this.owned.has(sessionId); }
@@ -183,13 +190,14 @@ export class HelperLink {
         if (this.link !== link) return;
         const was = this.up, reason = this.downReason ?? 'unreachable';
         this.link = undefined; this.up = false; this.downReason = undefined;
+        this.o.copies?.down('');
         this.pages.closeAll();
         if (was) { this.o.log?.(`helper: the master is away (${reason})`); this.o.onDown?.(reason); }
       },
     });
     this.link = link; this.up = false;
     this.helloAt = Date.now();
-    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.mine().map(s => s.id), moved: this.o.moved?.() ?? [], ...this.o.sync ? { backup: this.o.sync.hello() } : {} });
+    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.mine().map(s => s.id), moved: this.o.moved?.() ?? [], ...this.o.sync ? { backup: this.o.sync.hello() } : {}, ...this.o.copies ? { copies: this.o.copies.on } : {} });
   }
 
   private frame(link: FrameLink, f: Frame) {
@@ -216,6 +224,7 @@ export class HelperLink {
       }
       for (const s of this.mine()) link.write({ t: 'session', s: fit(s) });
       this.up = true; this.dial.up();
+      this.o.copies?.up('', link, f.copies !== false);
       for (const w of this.waiters.splice(0)) w();
       this.o.log?.(`helper: connected to ${this.master}`);
       this.o.onUp?.(this.master);
@@ -228,6 +237,7 @@ export class HelperLink {
     if (f.t === 'down') { this.downReason = reasonOf(f.reason); return; }
     if (f.t === 'roster') return void this.o.onRoster?.(f.list);
     if (f.t === 'change' || f.t === 'snapshot' || f.t === 'fresh' || f.t === 'rejoined') return void this.shared(link, f);
+    if (f.t === 'copyOffer' || f.t === 'copyAck' || f.t === 'copyData') return void this.o.copies?.frame('', f, x => link.write(x));
     if (!this.inbox.accept(f)) return;
     if (typeof f.seq === 'number') this.ackSoon();
     if (f.t === 'op') return void this.op(f).catch(e => this.o.log?.(`helper op ${String(f.op)}: ${(e as Error).message}`));
@@ -492,7 +502,7 @@ export function tunnelArgs(c: HelperConfig): string[] {
 /** A shelter that is a worker (server/main.ts, with DATOS/helper.json or SHELTER_SEAT_ID): the link to its master over
  *  this shelter's own sessions, its clones scanned for the master's rooms, and the SSH tunnel if it goes through one.
  *  Undefined without a seat. The rest (its reaper, its memory threshold, its trusted folders, its page) is the shelter's */
-export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void; keyRetryMs?: number; sync?: WorkerSync; onRejoined?(r: { applied: number; overridden: number; both: number }): void }): HelperLink | undefined {
+export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void; keyRetryMs?: number; sync?: WorkerSync; copies?: SeatCopies; onRejoined?(r: { applied: number; overridden: number; both: number }): void }): HelperLink | undefined {
   const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
   if (!c.seat && !c.psk) return undefined;
@@ -537,13 +547,14 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
     onRoster: list => { seat.roster(list); o.onChange?.(); },
     onUp: master => { seat.joined(master); o.onChange?.(); },
     // split: this shelter carries on alone; its pages reopen on it, so the notice waits for them a moment
-    sync: o.sync, onRejoined: o.onRejoined,
+    sync: o.sync, copies: o.copies, onRejoined: o.onRejoined,
     onDown: reason => { seat.split(reason); o.sync?.split(); o.onChange?.(); setTimeout(() => o.notice?.('warning', t('seats.split', { name: link.master ?? '?', why: t(`seats.why.${reason}`) })), 3000).unref(); },
     moved: () => seat.pending,
     owned: { load: () => seat.owned, save: ids => seat.setOwned(ids) },
     onWelcome: taken => { seat.told(); void closeTaken(o.sessions, taken, link, o.notice); },
   });
   link.seat = seat;
+  link.seatId = c.seat;
   // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;
   link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); o.onRemoved?.(); };

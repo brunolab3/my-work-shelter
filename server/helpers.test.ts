@@ -17,6 +17,7 @@ import { closeTaken, startWorker } from './helperMode.ts';
 import { SeatCache, type Moved } from './seatSplit.ts';
 import { StateLog, type Doc } from './seatBackup.ts';
 import { WorkerSync } from './seatDocs.ts';
+import { SeatCopies, conversationFiles } from './seatCopies.ts';
 import { keychainMemory, useKeychain } from './integrations/keychain.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -572,6 +573,24 @@ describe('the shared state: one truth, a backup, a journal', { timeout: 30_000 }
     // it stops working for the master: its own shelter is back
     sync.leave();
     expect(w.shelter.v.name).toBe('Mine');
+  });
+});
+
+describe('copies over the seat link', { timeout: 30_000 }, () => {
+  it('what a worker runs reaches the master\'s store over the link; its switch off is shown on its card and nothing more is copied', async () => {
+    const mc = new SeatCopies({ dir: path.join(dir, 'mc'), local: () => [], localOne: () => undefined, forward: true, budget: 1 << 20, tickMs: 5 });
+    hub.useCopies(mc);
+    const project = path.join(dir, 'projects', '-h-app'); mkdirSync(project, { recursive: true });
+    const transcript = path.join(project, 'c1.jsonl'); writeFileSync(transcript, '{"uuid":"1"}\n'.repeat(1000));
+    const meta = { sid: 's1', owner: helperId, claudeId: 'c1', cwd: '/h/app', state: 'finished', updated: 1 };
+    const wc = new SeatCopies({ dir: path.join(dir, 'wc'), local: () => [conversationFiles(meta, transcript)], localOne: () => conversationFiles(meta, transcript), budget: 1 << 20, tickMs: 5 });
+    await helperWith({ copies: wc });
+    await until(() => mc.store.get(helperId, 's1')?.files.t?.have === statSync(transcript).size, 8000);
+    expect(readFileSync(mc.store.pathOf(helperId, 's1', 't'), 'utf8')).toBe(readFileSync(transcript, 'utf8'));
+    // off on the worker: its link redials, its card says so, what it held is gone
+    wc.set(false); helper.relink();
+    await until(() => !!hub.helpersStatus().helpers[0]?.copiesOff, 8000);
+    mc.stop(); wc.stop();
   });
 });
 

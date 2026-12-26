@@ -24,6 +24,8 @@ export interface HelperInfo {
   reason?: DownReason;
   // its operating system (process.platform): a Windows worker is partial (README's Requirements)
   platform?: string;
+  // its switch for copies of conversations is off (server/seatCopies.ts): nothing is copied to or from it
+  copiesOff?: boolean;
 }
 
 /** A conversation of the other shelter as last seen, for «not in this shelter» (plans/2026-12-26-shared-shelter-seats.md,
@@ -69,6 +71,8 @@ export interface HelpersStatus {
   offer?: { until: number; port: number };
   // the last rejoins, newest first
   rejoins?: RejoinReport[];
+  // this seat keeps (and sends) copies of the shelter's conversations (server/seatCopies.ts)
+  copies?: boolean;
 }
 
 /** Where a conversation runs, on the master's list: a helper's id and name (no mark: the master itself) */
@@ -81,12 +85,12 @@ export const DEFAULT_RESERVE = 20;
 
 /** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */
 // `journal`/`resync` and `change`/`snapshot`/`fresh`/`rejoined`: the shared state's backup (server/seatBackup.ts)
-export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli', 'down', 'journal', 'resync'] as const;
-export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli', 'down', 'roster', 'change', 'snapshot', 'fresh', 'rejoined'] as const;
+export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli', 'down', 'journal', 'resync', 'copyOffer', 'copyAck', 'copyData'] as const;
+export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli', 'down', 'roster', 'change', 'snapshot', 'fresh', 'rejoined', 'copyOffer', 'copyAck', 'copyData'] as const;
 // high-volume types: a busy helper with several conversations
 // `cli`: the worker's page relayed to the master (server/seatRelay.ts), a whole client's traffic
-export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600, cli: 20_000, journal: 2000, resync: 60 };
-export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600, cli: 20_000, change: 2000, snapshot: 2000, fresh: 60 };
+export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600, cli: 20_000, journal: 2000, resync: 60, copyOffer: 2000, copyAck: 2000, copyData: 400 };
+export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600, cli: 20_000, change: 2000, snapshot: 2000, fresh: 60, copyOffer: 2000, copyAck: 2000, copyData: 400 };
 
 /** What the master asks a helper to do to one of its conversations (all but start, which is a request) */
 export const SESSION_OPS = ['send', 'deliver', 'respond', 'interrupt', 'close', 'read', 'mode', 'model', 'effort'] as const;

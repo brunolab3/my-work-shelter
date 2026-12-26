@@ -49,6 +49,8 @@ export class FrameLink {
   }
 
   get open() { return !this.closed; }
+  /** Bytes written and not yet sent: background traffic (copies) waits while live frames queue */
+  get backlog() { return (this.socket as net.Socket).writableLength ?? 0; }
 
   private end() {
     if (this.closed) return;
