@@ -22,6 +22,8 @@ export interface HelperInfo {
   conversations: number;
   // why it is away, if it said (closed, restarting)
   reason?: DownReason;
+  // its operating system (process.platform): a Windows worker is partial (README's Requirements)
+  platform?: string;
 }
 
 /** A conversation of the other shelter as last seen, for «not in this shelter» (plans/2026-12-26-shared-shelter-seats.md,
@@ -53,12 +55,16 @@ export interface HelpersStatus {
   helpers: HelperInfo[];
   // this shelter is a worker of another one
   worker?: WorkerStatus;
+  // «Let another shelter connect» is on until then (ms), on this port
+  offer?: { until: number; port: number };
 }
 
 /** Where a conversation runs, on the master's list: a helper's id and name (no mark: the master itself) */
 export interface Machine { id: string; name: string; away?: boolean }
 
 export const HELPER_PORT = 3780;
+// a worker-to-be's pairing listener (TCP) and discovery beacon (UDP), while «Let another shelter connect» is on
+export const PAIRING_PORT = 3779;
 export const DEFAULT_RESERVE = 20;
 
 /** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */

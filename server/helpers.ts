@@ -72,6 +72,7 @@ interface Live {
   repos: HelperRepo[]; usage?: PlanLimits; memory?: { free: number; total: number };
   // why it went away, if it said (a `down` frame before the cut)
   reason?: DownReason;
+  platform?: string;
   pages?: Map<string, RelayWs>; pieces?: Pieces;
   inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
 }
@@ -203,6 +204,7 @@ export class HelperHub {
     if (f.usage && typeof f.usage === 'object') l.usage = f.usage as PlanLimits;
     const m = f.memory as any;
     if (m && Number.isFinite(m.free) && Number.isFinite(m.total)) l.memory = { free: m.free, total: m.total };
+    if (typeof f.platform === 'string' && /^[a-z0-9]{1,16}$/.test(f.platform)) l.platform = f.platform;
   }
 
   private down(id: string, link: FrameLink) {
@@ -481,7 +483,7 @@ export class HelperHub {
       listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve,
       helpers: this.saved.map((h): HelperInfo => {
         const l = this.live.get(h.id);
-        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, reason: l?.link ? undefined : l?.reason, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
+        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, reason: l?.link ? undefined : l?.reason, platform: l?.platform, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
       }),
     };
   }

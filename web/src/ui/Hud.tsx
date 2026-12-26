@@ -13,7 +13,7 @@ import { MAC } from './windows';
 import { openLink, openNotice } from './Browsers';
 import { useKeys } from './device';
 import { RunningThings } from './RunningThings';
-import { HelperLight } from './Helpers';
+import { HelperLight, TakeoverDialog } from './Helpers';
 import { useFitBar } from './fitBar';
 import { useClickPopover } from './clickPopover';
 import { keyboard } from '../ui-core/keyboard';
@@ -119,6 +119,7 @@ export function Hud({ plain = false }: { plain?: boolean }) {
     </div>
     {e.demo && <span className="mark-demo" title={t('panels.unconfiguredIntegrationsTheyShowSimulated')}>DEMO</span>}
     {restarting && <Restarting />}
+    <TakeoverDialog />
     <MeetingAlert ev={next} now={now} />
     </>
   );

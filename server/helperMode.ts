@@ -109,8 +109,10 @@ export class HelperLink {
   master?: string;
   // split mode: the master's conversations as last seen, and what was continued here (startWorker)
   seat?: SeatCache;
-  // set after construction by runHelper (the tunnel it stops is made later); else the options' onBye
+  // set after construction by startWorker (the tunnel it stops is made later); else the options' onBye
   onBye?: () => void;
+  /** Stops the link and its tunnel for good (leaving the master) */
+  quit = () => this.stop();
 
   constructor(private o: HelperLinkOptions) {
     this.dial = new Redial({ connect: o.connect, onSocket: s => this.socket(s), retryMs: o.retryMs, maxRetryMs: o.maxRetryMs });
@@ -146,7 +148,7 @@ export class HelperLink {
   /** One of this shelter's pages, shown the master's shelter: false while not joined (it stays on this one) */
   relay(ws: PageSocket): boolean { if (!this.up) return false; this.pages.add(ws); return true; }
 
-  private status() { return { repos: this.o.repos(), usage: this.o.usage(), memory: { free: os.freemem(), total: os.totalmem() } }; }
+  private status() { return { repos: this.o.repos(), usage: this.o.usage(), memory: { free: os.freemem(), total: os.totalmem() }, platform: process.platform }; }
 
   private socket(s: Duplex) {
     const link: FrameLink = new FrameLink(s, {
@@ -430,7 +432,7 @@ export function tunnelArgs(c: HelperConfig): string[] {
 /** A shelter that is a worker (server/main.ts, with DATOS/helper.json or SHELTER_SEAT_ID): the link to its master over
  *  this shelter's own sessions, its clones scanned for the master's rooms, and the SSH tunnel if it goes through one.
  *  Undefined without a seat. The rest (its reaper, its memory threshold, its trusted folders, its page) is the shelter's */
-export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void }): HelperLink | undefined {
+export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void }): HelperLink | undefined {
   const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
   if (!c.seat && !c.psk) return undefined;
@@ -457,7 +459,8 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
   link.seat = seat;
   // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;
-  link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); };
+  link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); o.onRemoved?.(); };
+  link.quit = () => { tunnel?.stop(); link.stop(); };
   if (c.master) {
     tunnel = new SshTunnel(tunnelArgs(c), { log: o.log, onStart: () => setTimeout(() => { void scanned.then(() => link.start()); }, 1500) });
     tunnel.start();

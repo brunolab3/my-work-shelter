@@ -20,8 +20,9 @@ const ROSTER_MAX = 100, ROSTER_BYTES = 40_000;
 // a conversation «went on» after the move if it changed later than this past what the mover saw
 const SAME_MS = 2000;
 
-/** One conversation continued in another shelter: `seen` is its `updated` when it was moved */
-export interface Moved { from: string; to: string; at: number; seen: number }
+/** One conversation continued in another shelter: `seen` is its `updated` when it was moved; its repo and task, for
+ *  when the original is gone on the other side (that shelter closed and didn't keep it) */
+export interface Moved { from: string; to: string; at: number; seen: number; repo?: string; key?: string }
 
 const cut = (s: string | undefined, n: number) => (s && s.length > n ? s.slice(0, n) + '…' : s || undefined);
 
@@ -40,7 +41,7 @@ const sessionList = (v: unknown): ElsewhereSession[] => (Array.isArray(v) ? v : 
   room: str(s.room, 80), worktree: typeof s.worktree === 'string' && /^[\w.-]{1,80}$/.test(s.worktree) ? s.worktree : undefined, key: str(s.key, 80), last: str(s.last, 600),
 }] : [])).slice(0, ROSTER_MAX);
 const str = (v: unknown, n: number) => (typeof v === 'string' ? cut(v, n) : undefined);
-export const movedList = (v: unknown): Moved[] => (Array.isArray(v) ? v : []).flatMap((m: any) => (m && typeof m.from === 'string' && typeof m.to === 'string' && m.from.length <= 64 && m.to.length <= 64 ? [{ from: m.from, to: m.to, at: Number(m.at) || 0, seen: Number(m.seen) || 0 }] : [])).slice(0, 200);
+export const movedList = (v: unknown): Moved[] => (Array.isArray(v) ? v : []).flatMap((m: any) => (m && typeof m.from === 'string' && typeof m.to === 'string' && m.from.length <= 64 && m.to.length <= 64 ? [{ from: m.from, to: m.to, at: Number(m.at) || 0, seen: Number(m.seen) || 0, ...typeof m.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(m.repo) ? { repo: m.repo } : {}, ...typeof m.key === 'string' && m.key.length <= 80 ? { key: m.key } : {} }] : [])).slice(0, 200);
 
 /** Did the original go on after it was moved (both ran): then it is not closed, and the Overseer is told */
 export const wentOn = (updated: number, seen: number) => updated > seen + SAME_MS;

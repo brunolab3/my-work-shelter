@@ -7,9 +7,9 @@
 import net from 'node:net';
 import { createHash, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, type KeyObject } from 'node:crypto';
 import { FrameLink, type Frame } from './linkFrames.ts';
-import { machineName } from '../shared/helpers.ts';
+import { PAIRING_PORT, machineName } from '../shared/helpers.ts';
 
-export const PAIRING_PORT = 3779;
+export { PAIRING_PORT };
 // how long a takeover may wait for the worker's Overseer
 const ANSWER_MS = 3 * 60_000;
 

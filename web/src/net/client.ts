@@ -35,6 +35,9 @@ export interface LiveData {
   verifications: Record<string, VerificationSummary>;   // each task's production verification (server/verifications.ts)
   planLimits: PlanLimits;                // the Claude plan's usage windows (server/planLimits.ts)
   helpers?: HelpersStatus;               // helper machines (server/helpers.ts): light, panel, picker, marks
+  takeover?: { id: string; name: string; from: string; code: string } | null;   // a master asks to take this shelter over
+  seatCode?: { host: string; code: string };   // the code to compare while connecting a worker
+  seatYou?: { seat: string; name: string };    // this page is that worker's screen, relayed to its master
   reviews: ReviewBoard;                  // the Review room's PRs (server/reviewRoom.ts)
 }
 
@@ -141,6 +144,9 @@ class Client {
       case 'reviews': live.set({ reviews: m.board }); break;
       case 'limits': live.set({ planLimits: m.limits }); break;
       case 'helpers': live.set({ helpers: m.helpers }); break;
+      case 'takeover': live.set({ takeover: m.req }); break;
+      case 'seatCode': live.set({ seatCode: { host: m.host, code: m.code } }); break;
+      case 'seatYou': live.set({ seatYou: { seat: m.seat, name: m.name } }); break;
       case 'notifications': live.set({ notifications: m.list }); break;
       case 'events': live.set({ events: m.list }); break;
       case 'integration': live.set(e => ({ integrations: { ...e.integrations, [m.id]: m.state } })); break;

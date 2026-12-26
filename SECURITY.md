@@ -62,7 +62,12 @@ It is designed as a local application for a single person on their Mac:
   (`server/seatPairing.ts`): the master asks the worker's pairing listener (open only while «Let another shelter
   connect» is on); both run X25519 and show a 6-digit code derived from both public keys and nonces, so a relay in the
   middle shows a different code on each screen; nothing is kept until the worker's Overseer accepts, and the key itself
-  never crosses the network. Over SSH instead of the local network: the helper's key in the master's
+  never crosses the network. «Let another shelter connect» is off by default and turns itself off after 10 minutes or
+  once a takeover is accepted (`server/seatConnect.ts`); while on, the pairing listener (TCP 3779) and a discovery
+  beacon (UDP 3779, answering a probe with the shelter's name and port only) are open on every interface, and a request
+  blocks every screen of that shelter until its Overseer answers. A shelter with helpers can't be taken over, and a
+  worker can't open it. Accepted, the seat's key goes into `DATOS/helper.json`, written fresh at 0600 (a file made by
+  hand never keeps it readable by others); «Stop working for it», from either screen, deletes it on both sides. Over SSH instead of the local network: the helper's key in the master's
   `authorized_keys` as `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen=…`
   (the line the panel shows): no command runs, a local forward only to the seat link, no remote forward (OpenSSH
   rejects a key with `permitlisten="none"`, so the only listen allowed is privileged port 1, which the user can't bind);
@@ -74,7 +79,11 @@ It is designed as a local application for a single person on their Mac:
   the conversations' text, state and questions, the Overseer's answers and messages, and the room tools' calls (run
   on the master with the same checks as a local conversation's). Attachments, files and transcripts don't. A worker
   is a full shelter and runs every gate of a local conversation (push gate, folder trust, permissions asked of the Overseer) and its work
-  comes back through GitHub with its own `git`/`gh` credentials.
+  comes back through GitHub with its own `git`/`gh` credentials. **Split mode** (`server/seatSplit.ts`): while joined
+  the master sends its workers a roster of its own conversations (title, state, room, task, the last 600 characters of
+  their last words), kept on the worker in `DATOS/seat-cache.json` (0600) to show while split. «Continue here» starts a
+  new conversation from that summary on this computer, with its files from this computer's worktree or origin: no
+  transcript or credential moves.
 - **Files**: the explorer, the git client and attachments work inside the rooms' folders.
 - **The Mac's pages and images in the game** (`/pagina/<key>/…`, `server/localPages.ts`): a linked HTML or
   Markdown page is served behind a random key for its folder, an image (linked, or embedded as a thumbnail in a reply)
@@ -166,9 +175,11 @@ What it **doesn't** cover, by design or because nobody has solved it:
 
 - **A helper machine trusts its master, and the master its helpers**: the master's Overseer makes the helper's Claude
   Code run things on that computer, with its account (within the helper's own permission gates, which the Overseer
-  answers from the master). Anyone who controls the master, or holds a helper's SSH key and token, can do the same.
-  A helper's local processes reach the master's game through the forward of 3778 like the master's own local processes
-  do (the page carries the per-start secret), so treat a helper's user account as you treat the master's.
+  answers from the master). Anyone who controls the master, or holds a seat's key, can do the same. A worker's own
+  pages show the master's shelter with full interaction (that is the point), so anyone at the worker's screen, or a
+  process there that reads its boot token, acts on the master as its Overseer does, short of opening things on the
+  master's screen: treat a worker's user account as you treat the master's. The 6-digit code is only as good as the
+  Overseer's comparing it: accepting a takeover without comparing lets a relay on the local network in.
 
 - **Sessions are Claude Code with your permissions** (a dweller is only their picture in the game): whatever you approve runs on your Mac. The "edit without asking"
   and "skip permissions" modes do exactly that.

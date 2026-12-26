@@ -1,14 +1,15 @@
-// Helper machines (server/helpers.ts): «Helpers» in the Esc menu (add one with its seat key, shown once; remove one; each
-// machine's repos, usage and reserve for the Claude apps), the top bar's light (HelperLight, hidden with no helpers) and
+// Helper machines (server/helpers.ts): «Helpers» in the Esc menu (connect a worker: found on the network or by address,
+// with the code to compare; let another shelter connect; remove one; each machine's repos, usage and reserve for the
+// Claude apps), the blocking takeover dialog (TakeoverDialog), the top bar's light (HelperLight, hidden with no helpers) and
 // the «💻 Ideapad» mark on a conversation that runs on one (MachineMark). Split mode (server/seatSplit.ts): on a worker,
 // its master and what waits there; on the master, an away helper's conversations; each with «Continue here».
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { live, client, addNotice } from '../net/client';
 import { juego } from './gameState';
 import { Device, Keys, closePanel, useMenu } from './device';
 import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
-import { authorizedKeysLine, busiestWindow, helperLight, HELPER_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
+import { authorizedKeysLine, busiestWindow, helperLight, PAIRING_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
 import type { SessionSummary } from '@shared/protocol';
 import { formatMb } from '@shared/runningThings';
 
@@ -18,9 +19,7 @@ const back = () => { if (juego.get().panelData?.since === 'menu') { SFX.close();
 export function HelpersPanel() {
   const s = live.use(x => x.helpers);
   const all = live.use(x => x.sessions);
-  const [name, setName] = useState('');
-  const [added, setAdded] = useState<{ id: string; psk: string; name: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const you = live.use(x => x.seatYou);
   // one row per machine (the master first): its reserve for the Claude apps
   const rows = s ? [{ id: '', name: t('helpers.thisMachine', { name: s.master }), reserve: s.masterReserve }, ...s.helpers.map(h => ({ id: h.id, name: h.name, reserve: h.reserve }))] : [];
   const reserve = (id: string, r: number) => client.send({ t: 'helperReserve', id, reserve: r });
@@ -29,17 +28,10 @@ export function HelpersPanel() {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { step(i, -1); return true; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') { step(i, 1); return true; }
   }, back);
-  const add = async () => {
-    if (!name.trim()) return;
-    setBusy(true);
-    try { const r = await client.ask<{ id: string; psk: string }>({ t: 'helperAdd', name: name.trim() }); setAdded({ ...r, name: name.trim() }); setName(''); SFX.success(); }
-    catch (e) { addNotice('error', (e as Error).message); SFX.notAllowed(); }
-    finally { setBusy(false); }
-  };
-  const remove = (id: string, n: string) => { if (window.confirm(t('helpers.removeConfirm', { name: n }))) { client.send({ t: 'helperRemove', id }); if (added?.id === id) setAdded(null); } };
-  const config = added && JSON.stringify({ master: 'USER@MASTER-TAILSCALE-ADDRESS', seat: added.id, psk: added.psk, name: added.name, reposRoot: '~/repos', key: '~/.ssh/id_ed25519' }, null, 2);
+  const remove = (id: string, n: string) => { if (window.confirm(t('helpers.removeConfirm', { name: n }))) client.send({ t: 'helperRemove', id }); };
   return (
     <Device label={t('helpers.title')} width={64} onClose={back}>
+      {you && <p className="helper-seat"><b>{t('seats.thisScreen', { name: you.name, master: s?.master ?? '' })}</b> <button className="chip danger" onClick={leave}>{t('seats.leave')}</button></p>}
       {s?.worker && <WorkerSeat w={s.worker} />}
       <p className="dim">{t('helpers.intro')}</p>
       <p className="dim">{s?.listening ? t('helpers.listening', { port: s.port }) : t('helpers.notListening')}</p>
@@ -54,7 +46,9 @@ export function HelpersPanel() {
                   {h.connected ? t('helpers.connected') : t('helpers.awayMark')} · {t('helpers.repos', { n: h.repos.length })} · {t('helpers.conversations', { n: h.conversations })}
                   {use !== undefined && <> · {t('helpers.usage', { pct: Math.round(use) })}</>}
                   {h.memory && <> · {t('helpers.memory', { free: formatMb(h.memory.free / 1048576) })}</>}
+                  {!h.connected && h.reason && <> · {t(`seats.why.${h.reason}`)}</>}
                 </span>
+                {h.platform === 'win32' && <div className="dim helper-repos notice-console">{t('seats.windowsWorker')}</div>}
                 <span className="helper-actions"><button className="chip danger" onClick={() => remove(h.id, h.name)}>{t('helpers.remove')}</button></span>
                 {h.repos.length > 0 && <div className="dim helper-repos">{h.repos.join(' · ')}</div>}
                 {!h.connected && <Waiting list={Object.values(all).filter(x => x.machine?.id === h.id && x.state !== 'closed').map(toWaiting)} kind="helperContinue" />}
@@ -74,24 +68,96 @@ export function HelpersPanel() {
           ))}
         </ul>
       </>}
-      <h3>{t('helpers.add')}</h3>
-      <label className="field-workshop"><span className="lbl">{t('helpers.name')}</span><input value={name} onChange={e => setName(e.target.value)} placeholder="Ideapad" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} /></label>
-      <div className="button-bar"><button className="button-workshop" disabled={busy || !name.trim()} onClick={add}>{t('helpers.add')}</button></div>
-      {added && (
-        <div className="helper-token">
-          <p className="notice-console">{t('helpers.addDone')}</p>
-          <p>{t('helpers.token')}</p>
-          <pre className="selectable">{added.psk}</pre>
-          <p>{t('helpers.env')}</p>
-          <pre className="selectable">{`SHELTER_MODE=helper\n# DATOS/helper.json\n${config}`}</pre>
-          <p>{t('helpers.authorizedKeys')}</p>
-          <pre className="selectable">{authorizedKeysLine('ssh-ed25519 AAAA… (the helper\'s ~/.ssh/id_ed25519.pub)')}</pre>
-          <p>{t('helpers.sshLine')}</p>
-          <pre className="selectable">{`ssh -N -L ${HELPER_PORT}:127.0.0.1:${HELPER_PORT} -L 3778:127.0.0.1:3778 USER@MASTER-TAILSCALE-ADDRESS`}</pre>
-        </div>
-      )}
+      {!you && !s?.worker && <Connect />}
+      {!you && !s?.worker && !s?.helpers.length && <LetConnect until={s?.offer?.until} />}
       <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>←→</kbd>{t('menu.change')} <kbd>Esc</kbd>{t('menu.back')}</Keys>
     </Device>
+  );
+}
+
+const leave = () => { if (window.confirm(t('seats.leaveConfirm'))) client.send({ t: 'seatLeave' }); };
+
+/** «Connect a worker»: shelters open on the local network, or an address (Tailscale, another network); while the other
+ *  screen decides, the code to compare. Through SSH: the worker reaches this computer with a restricted key */
+function Connect() {
+  const [found, setFound] = useState<{ name: string; host: string; port: number }[] | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [address, setAddress] = useState('');
+  const [asking, setAsking] = useState('');
+  const code = live.use(x => x.seatCode);
+  const look = async () => {
+    setLooking(true);
+    try { setFound(await client.ask<{ name: string; host: string; port: number }[]>({ t: 'seatFind' })); } catch (e) { addNotice('error', (e as Error).message); }
+    finally { setLooking(false); }
+  };
+  const connect = async (host: string, port?: number) => {
+    setAsking(host); live.set({ seatCode: undefined });
+    try { const r = await client.ask<{ name: string }>({ t: 'seatConnect', host, port }, 200_000); addNotice('info', t('seats.connected', { name: r.name })); SFX.success(); setAddress(''); }
+    catch (e) { addNotice('error', (e as Error).message); SFX.notAllowed(); }
+    finally { setAsking(''); live.set({ seatCode: undefined }); }
+  };
+  const [host, port] = address.trim().split(/:(?=\d+$)/);
+  return (
+    <>
+      <h3>{t('seats.connectTitle')}</h3>
+      <p className="dim">{t('seats.connectIntro')}</p>
+      {asking ? (
+        <p className="notice-console">{code?.host === asking ? t('seats.compare', { code: code.code }) : t('seats.asking', { host: asking })}</p>
+      ) : <>
+        <div className="button-bar"><button className="button-workshop" disabled={looking} onClick={look}>{looking ? t('seats.looking') : t('seats.look')}</button></div>
+        {found && (found.length ? (
+          <ul className="helpers-waiting">{found.map(f => <li key={f.host + f.port}>💻 <b>{f.name}</b> <span className="dim">{f.host}</span><span className="helper-actions"><button className="chip" onClick={() => connect(f.host, f.port)}>{t('seats.connect')}</button></span></li>)}</ul>
+        ) : <p className="dim">{t('seats.noneFound')}</p>)}
+        <label className="field-workshop"><span className="lbl">{t('seats.address')}</span><input value={address} onChange={e => setAddress(e.target.value)} placeholder={`100.64.0.2:${PAIRING_PORT}`} onKeyDown={e => { if (e.key === 'Enter' && host) { e.preventDefault(); connect(host, port ? Number(port) : undefined); } }} /></label>
+        <div className="button-bar"><button className="button-workshop" disabled={!host} onClick={() => connect(host, port ? Number(port) : undefined)}>{t('seats.connect')}</button></div>
+      </>}
+      <details>
+        <summary className="dim">{t('seats.throughSsh')}</summary>
+        <p className="dim">{t('helpers.authorizedKeys')}</p>
+        <pre className="selectable">{authorizedKeysLine('ssh-ed25519 AAAA… (the worker\'s ~/.ssh/id_ed25519.pub)')}</pre>
+        <p className="dim">{t('seats.sshAccept')}</p>
+      </details>
+    </>
+  );
+}
+
+/** «Let another shelter connect»: off by default, on for 10 minutes */
+function LetConnect({ until }: { until?: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { if (!until) return; const i = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(i); }, [until]);
+  const left = until ? Math.max(0, Math.round((until - Date.now()) / 1000)) : 0;
+  return (
+    <>
+      <h3>{t('seats.letTitle')}</h3>
+      <p className="dim">{t('seats.letIntro')}</p>
+      <div className="button-bar">
+        <button className={'button-workshop' + (until ? ' active' : '')} onClick={() => client.send({ t: 'seatOpen', on: !until })}>{until ? t('seats.letOff', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` }) : t('seats.letOn')}</button>
+      </div>
+    </>
+  );
+}
+
+/** A master asks to take this shelter over: the whole screen waits for the answer, with the code to compare */
+export function TakeoverDialog() {
+  const r = live.use(x => x.takeover);
+  const [ssh, setSsh] = useState('');
+  if (!r) return null;
+  const answer = (accept: boolean) => { client.send({ t: 'takeoverAnswer', id: r.id, accept, ...accept && ssh.trim() ? { ssh: ssh.trim() } : {} }); live.set({ takeover: null }); };
+  return (
+    <div className="farewell interactive takeover">
+      <div className="takeover-box">
+        <p className="plate-farewell">{t('seats.takeoverTitle', { name: r.name })}</p>
+        <p>{t('seats.takeoverFrom', { from: r.from })}</p>
+        <p className="takeover-code">{r.code}</p>
+        <p className="dim">{t('seats.takeoverCompare')}</p>
+        <p className="dim">{t('seats.takeoverMeans', { name: r.name })}</p>
+        <label className="field-workshop"><span className="lbl">{t('seats.sshTarget')}</span><input value={ssh} onChange={e => setSsh(e.target.value)} placeholder="user@100.64.0.1" /></label>
+        <div className="button-bar">
+          <button className="button-workshop" onClick={() => answer(true)}>{t('seats.accept')}</button>
+          <button className="button-workshop danger" onClick={() => answer(false)}>{t('seats.refuse')}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -102,7 +168,7 @@ const clock = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour:
 function WorkerSeat({ w }: { w: WorkerStatus }) {
   return (
     <div className="helper-seat">
-      <p><b>{t('seats.workerOf', { name: w.master })}</b> <span className="dim">{w.connected ? t('seats.joinedNow', { name: w.master }) : t('seats.splitSince', { name: w.master, why: t(`seats.why.${w.reason ?? 'unreachable'}`), time: clock(w.since) })}</span></p>
+      <p><b>{t('seats.workerOf', { name: w.master })}</b> <button className="chip danger" onClick={leave}>{t('seats.leave')}</button> <span className="dim">{w.connected ? t('seats.joinedNow', { name: w.master }) : t('seats.splitSince', { name: w.master, why: t(`seats.why.${w.reason ?? 'unreachable'}`), time: clock(w.since) })}</span></p>
       {!w.connected && <Waiting list={w.waiting} kind="seatContinue" />}
     </div>
   );

@@ -1656,5 +1656,10 @@ html.in-background *, html.in-background *::before, html.in-background *::after 
 .helpers-waiting { list-style: none; padding: 0 0 0 18px; margin: 2px 0 6px; flex-basis: 100%; }
 .helpers-waiting li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
 .helpers-waiting .helper-actions { margin-left: auto; }
+/* a master asks to take this shelter over: the whole screen waits for the answer */
+.takeover { z-index: 400001; }
+.takeover-box { max-width: calc(var(--u) * 40); text-align: center; color: var(--cream); font: 500 calc(var(--u) * 0.95) var(--t-mono); }
+.takeover-box .plate-farewell { font-size: calc(var(--u) * 1.8); }
+.takeover-code { font: 800 calc(var(--u) * 3) var(--t-mono); letter-spacing: .25em; color: var(--amber); margin: .4em 0; }
 .helper-seat { border-left: 2px solid currentColor; padding-left: 8px; margin-bottom: 8px; }
 .helper-token pre { white-space: pre-wrap; word-break: break-all; border: 1px dashed currentColor; padding: 6px 8px; margin: 4px 0 8px; user-select: text; }

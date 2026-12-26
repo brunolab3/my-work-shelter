@@ -181,6 +181,13 @@ export type ClientMessage =
   // split mode: one of the other shelter's conversations, continued here (a worker: its master's; the master: a helper's)
   | { t: 'seatContinue'; id: string; request: string }
   | { t: 'helperContinue'; id: string; request: string }
+  // the connect screen (server/seatConnect.ts): open this shelter to be taken over for a while; look for open ones on the
+  // network; take one over (by its address); answer a takeover; leave the master (from either screen)
+  | { t: 'seatOpen'; on: boolean }
+  | { t: 'seatFind'; request: string }
+  | { t: 'seatConnect'; host: string; port?: number; request: string }
+  | { t: 'takeoverAnswer'; id: string; accept: boolean; ssh?: string }
+  | { t: 'seatLeave' }
   | { t: 'closeSession'; sessionId: string }
   | { t: 'read'; sessionId: string }
   | { t: 'inUse'; sessions: string[] }   // las que el Supervisor está viendo o tienen algo suyo escrito: no se cierran solas
@@ -220,6 +227,12 @@ export type ServerMessage =
   | { t: 'visitors'; visitors: Visitor[] }
   // helper machines (server/helpers.ts): the top bar's light, the «Helpers» panel, the machine picker
   | { t: 'helpers'; helpers: import('./helpers.ts').HelpersStatus }
+  // a master asks to take this shelter over: its screen is blocked until it is answered (null: gone)
+  | { t: 'takeover'; req: { id: string; name: string; from: string; code: string } | null }
+  // the code to compare while the other screen decides (seatConnect)
+  | { t: 'seatCode'; host: string; code: string }
+  // this page is a worker's screen, relayed: which seat (its «Leave» is the master's «Remove» of it)
+  | { t: 'seatYou'; seat: string; name: string }
   | { t: 'terminalData'; id: string; data: string; repaint?: boolean }
   | { t: 'terminalState'; id: string; inPrompt: boolean; program?: string; live: boolean; outside?: number }   // fuera: terminales de tu escritorio enganchadas a esta
   | { t: 'notifications'; list: unknown[] }

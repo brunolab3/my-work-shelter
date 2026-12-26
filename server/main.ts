@@ -88,7 +88,9 @@ import { formatMb, memoryThresholdOf } from '../shared/runningThings.ts';
 import { usageSpend } from './usageSpend.ts';
 import { HelperHub, helpersDir } from './helpers.ts';
 import { filesFor, handover, rosterOf, wentOn } from './seatSplit.ts';
-import { startWorker } from './helperMode.ts';
+import { ConnectOffer, discover, forgetSeat, writeSeat } from './seatConnect.ts';
+import { requestTakeover } from './seatPairing.ts';
+import { startWorker, type HelperLink } from './helperMode.ts';
 import { RelayWs } from './seatRelay.ts';
 import { MCP } from './mcpServers.ts';
 import { HELPER_PORT } from '../shared/helpers.ts';
@@ -356,8 +358,10 @@ const sessions = new Sessions({
 // only while there is a helper in the allow-list
 // SHELTER_HELPER_PORT: another port for it (several test shelters on one computer); the helpers' forward must match
 const HELPERS_AT = Number(process.env.SHELTER_HELPER_PORT) || HELPER_PORT;
+// this computer's name among the seats (SHELTER_HELPER_NAME: another, for test shelters on one computer)
+const seatName = () => process.env.SHELTER_HELPER_NAME || os.hostname();
 const helperHub = new HelperHub({
-  dir: helpersDir(DATA), sessions, name: () => os.hostname(), port: HELPERS_AT,
+  dir: helpersDir(DATA), sessions, name: seatName, port: HELPERS_AT,
   mcp: (kind, id, sid, inWorktree) => (kind === 'rooms' ? mcpRooms(ctxRooms, id, sid, inWorktree) : undefined),
   taskOf: w => taskKey(worktreeTask({ path: w })),
   repoOf: id => repos[id]?.github,
@@ -370,7 +374,8 @@ const helperHub = new HelperHub({
   // one of this shelter's conversations a worker continued while split: closed here, unless it went on here too
   movedHere: (helper, m) => {
     const s = sessions.list().find(x => x.id === m.from && !x.machine);
-    if (!s) return undefined;
+    // gone here (this shelter closed meanwhile): the room of its repo
+    if (!s) { const room = m.repo ? store.state.rooms.find(r => repos[r.id]?.github?.toLowerCase() === m.repo!.toLowerCase()) : undefined; return room && { roomId: room.id, repo: m.repo, key: m.key }; }
     if (s.state !== 'closed') {
       if (wentOn(s.updated, m.seen)) broadcast({ t: 'notice', level: 'warning', text: t('seats.conflict', { title: s.title, other: helperHub.nameOf(helper) }) });
       else sessions.closeAndStop(s.id).catch(() => {});
@@ -385,12 +390,28 @@ const helperListener = () => { if (helperHub.helpersStatus().helpers.length) hel
 helperListener();
 // this shelter as a worker of another (server/helperMode.ts: DATOS/helper.json or SHELTER_SEAT_ID): the master's
 // conversations run in these sessions, and this shelter's pages show the master's shelter while joined
-const worker = startWorker({
+// (started again once a takeover is accepted on this screen, server/seatConnect.ts)
+const startSeat = (): HelperLink | undefined => startWorker({
   data: DATA, sessions, reposRoot: () => reposRoot(store.state), usage: () => planLimits.get(), log: text => console.log(text),
   notice: (level, text) => broadcast({ t: 'notice', level, text }), onChange: () => broadcast({ t: 'helpers', helpers: helpersNow() }),
+  // removed by the master: on its own again
+  onRemoved: () => leaveSeat(),
 });
-// the helpers' panel and light: this shelter's helpers, and, on a worker, its master (joined, or split with what waits there)
-function helpersNow() { return { ...helperHub.helpersStatus(), worker: worker?.workerStatus() }; }
+let worker: HelperLink | undefined = startSeat();
+function leaveSeat() {
+  worker?.quit(); worker = undefined;
+  forgetSeat(DATA);
+  broadcast({ t: 'helpers', helpers: helpersNow() });
+}
+// «Let another shelter connect» (SHELTER_PAIRING_PORT: another port, for test shelters on one computer): a takeover
+// request blocks every screen of this shelter until it is answered
+const offer = new ConnectOffer({
+  name: seatName, port: Number(process.env.SHELTER_PAIRING_PORT) || undefined,
+  onChange: () => { broadcast({ t: 'takeover', req: offer.shown() ?? null }); broadcast({ t: 'helpers', helpers: helpersNow() }); },
+});
+// the helpers' panel and light: this shelter's helpers, and, on a worker, its master (joined, or split with what waits
+// there); whether it is open to be taken over
+function helpersNow() { return { ...helperHub.helpersStatus(), worker: worker?.workerStatus(), offer: offer?.until ? { until: offer.until, port: offer.port() } : undefined }; }
 // trusted and cloned folders that no longer exist (removed worktrees, deleted clones) are dropped at startup, so the lists don't keep growing
 for (const k of ['trustedFolders', 'clonedFolders']) { const a = store.state.settings as any; if (Array.isArray(a[k])) { const live = a[k].filter((r: unknown) => typeof r === 'string' && existsSync(r)); if (live.length !== a[k].length) { a[k] = live; store.save(); } } }
 // clones from GitHub at the Main Gate: once done, the folder is a trust boundary (sessions.ts, confianza())
@@ -2004,7 +2025,7 @@ async function continueMasters(ws: WebSocket, id: string): Promise<string> {
   if (!room) throw new Error(t('seats.noRoom', { repo: s.repo ?? '—' }));
   const f = await filesFor(folderOf(room), s);
   const to = await startWork(ws, { t: 'start', roomId: room.id, prompt: handover(s, { from: st.master, why: st.reason ?? 'unreachable', files: f.from, branch: f.branch }), options: f.options });
-  worker.seat!.moved({ from: s.id, to, at: Date.now(), seen: s.updated });
+  worker.seat!.moved({ from: s.id, to, at: Date.now(), seen: s.updated, repo: s.repo, key: s.key });
   broadcast({ t: 'helpers', helpers: helpersNow() });
   return to;
 }
@@ -2040,6 +2061,8 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       send(ws, { t: 'reviews', board: reviewBoard() });
       send(ws, { t: 'limits', limits: planLimits.get() });
       send(ws, { t: 'helpers', helpers: helpersNow() });
+      send(ws, { t: 'takeover', req: offer.shown() ?? null });
+      if (ws instanceof RelayWs) send(ws, { t: 'seatYou', seat: ws.seat, name: helperHub.nameOf(ws.seat) });
       integrations.greet(ws, send);
       for (const t of terminals.openSessions()) terminals.open(t.id, t.cwd, 80, 24, outputOf(ws));
       break;
@@ -2067,6 +2090,41 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       break;
     }
     case 'helperRemove': helperHub.remove(String(m.id)); if (!helperHub.helpersStatus().helpers.length) { helperHub.stop(); broadcast({ t: 'helpers', helpers: helpersNow() }); } break;
+    // the connect screen (server/seatConnect.ts)
+    case 'seatOpen':
+      if (worker) throw new Error(t('seats.alreadyWorker'));
+      // a master stays one: its workers would have no master while it works for another
+      if (m.on && helperHub.helpersStatus().helpers.length) throw new Error(t('seats.isMaster'));
+      if (m.on) await offer.start().catch(err => { throw new Error(t('seats.openFailed', { error: (err as Error).message })); }); else offer.stop();
+      break;
+    case 'seatFind': send(ws, { t: 'response', request: m.request, data: await discover({ udpPort: Number(process.env.SHELTER_PAIRING_PORT) || undefined }) }); break;
+    case 'seatConnect': {
+      try {
+        if (worker) throw new Error(t('seats.alreadyWorker'));
+        const host = String(m.host ?? '').trim();
+        if (!/^[\w.:-]{1,253}$/.test(host)) throw new Error(t('seats.badAddress'));
+        const p = await requestTakeover({ host, port: Number(m.port) || Number(process.env.SHELTER_PAIRING_PORT) || undefined, name: seatName(), linkPort: HELPERS_AT, onCode: code => send(ws, { t: 'seatCode', host, code }) });
+        helperHub.addPaired(p);
+        helperListener();
+        send(ws, { t: 'response', request: m.request, data: { id: p.seat, name: p.name } });
+      } catch (err) { send(ws, { t: 'response', request: m.request, error: (err as Error).message === 'refused' ? t('seats.refused') : (err as Error).message }); }
+      break;
+    }
+    case 'takeoverAnswer': {
+      const ssh = typeof m.ssh === 'string' && /^[\w.@-]{1,200}$/.test(m.ssh.trim()) ? m.ssh.trim() : undefined;
+      const p = offer.answer(String(m.id), !!m.accept);
+      if (!p) break;
+      writeSeat(DATA, p, ssh);
+      worker = startSeat();
+      broadcast({ t: 'notice', level: 'info', text: t('seats.nowWorker', { name: p.name }) });
+      broadcast({ t: 'helpers', helpers: helpersNow() });
+      break;
+    }
+    // from a worker's own screen relayed here: the master removes that seat; from a worker's screen while split: it forgets its seat
+    case 'seatLeave':
+      if (ws instanceof RelayWs) { const n = helperHub.nameOf(ws.seat); helperHub.remove(ws.seat); broadcast({ t: 'notice', level: 'info', text: t('seats.left', { name: n }) }); }
+      else if (worker) leaveSeat();
+      break;
     // split mode (server/seatSplit.ts): one of the other shelter's conversations, continued here while it is down
     case 'seatContinue': case 'helperContinue':
       try { send(ws, { t: 'response', request: m.request, data: await (m.t === 'seatContinue' ? continueMasters(ws, String(m.id)) : continueHelpers(ws, String(m.id))) }); }
