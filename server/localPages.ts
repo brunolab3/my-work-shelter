@@ -61,7 +61,7 @@ const INLINE_CAP = 8 * 1024 * 1024;   // an exported image bigger than this stay
 export interface MarkdownImages { folder: string; home: string; inline?: boolean }
 export async function markdownPage(md: string, title: string, images?: MarkdownImages) {
   // a Windows path keeps its backslashes and becomes a link (shared/sessionPages.ts)
-  let body = (marked.parse(windowsLinks(md), { async: false, gfm: true }) as string)
+  let body = (marked.parse(process.platform === 'win32' ? windowsLinks(md) : md, { async: false, gfm: true }) as string)
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_, c) => `<pre class="mermaid">${c}</pre>`);
   if (images) body = await withImages(body, images);
   const diagrams = body.includes('<pre class="mermaid">') ? `<script src="${MERMAID}"></script><script>mermaid.initialize({startOnLoad:true,theme:'dark'})</script>` : '';

@@ -41,10 +41,10 @@ export function revealPath(real: string) {
   if (WINDOWS) explorer([`/select,"${real}"`], true);
   else launch(['-R', real]);
 }
-/** A folder, opened (Finder or File Explorer) */
-const openFolder = (real: string) => (WINDOWS ? explorer([real]) : launch([real]));
+/** A folder, opened (Finder or File Explorer; on Windows quoted and verbatim, like revealPath: explorer.exe splits an unquoted path at its commas) */
+const openFolder = (real: string) => (WINDOWS ? explorer([`"${real}"`], true) : launch([real]));
 /** A page, an image or a PDF in its default app (on the Mac, images and PDFs go to Preview) */
-const openDefault = (real: string, preview = false) => (WINDOWS ? explorer([real]) : launch(preview ? ['-a', 'Preview', real] : [real]));
+const openDefault = (real: string, preview = false) => (WINDOWS ? explorer([`"${real}"`], true) : launch(preview ? ['-a', 'Preview', real] : [real]));
 /** A text or code file (or a folder) in the editor; without one, the system's text editor */
 function openEditor(real: string) {
   if (WINDOWS) { const editor = editorOfWindows(); run(editor ?? path.join(windowsDir(), 'notepad.exe'), [real]); return; }

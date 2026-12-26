@@ -1,7 +1,7 @@
 // Markdown seguro para las respuestas de los habitantes (bloques de código con botón de copiar).
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { client } from '../net/client';
+import { client, live } from '../net/client';
 import { isLocalServer, openPage } from './Browsers';
 import { linkClick } from './linkOptions';
 import { t } from '@shared/language';
@@ -19,7 +19,7 @@ DOMPurify.addHook('uponSanitizeElement', (node: any, data) => {
 // (linkOptions.ts; `data-link` los web y de correo). Los que apuntan a un archivo del Mac («/Users/…/informe.html»,
 // «~/…», «file:///…», `data-local`) no son páginas del juego: los abre el servidor (acción `enlace.local`: una página
 // o una imagen en el juego, código en el editor…; server/open.ts)
-// a Windows one is «C:/…» (windowsLinks, shared/sessionPages.ts)
+// a Windows one is «C:/…» (windowsLinks, shared/sessionPages.ts; only when the server runs on Windows)
 export const isPathLocal = (href: string) => /^file:\/\//i.test(href) || /^~\//.test(href) || /^[a-z]:(?:[\\/]|%5c)/i.test(href) || (/^\/[^/]/.test(href) && !/^\/(api|ws|assets)\b/.test(href));
 DOMPurify.addHook('afterSanitizeAttributes', (node: any) => {
   if (node.tagName !== 'A' || !node.hasAttribute?.('href')) return;
@@ -40,7 +40,8 @@ const URI_ALLOWED = /^(?:(?:(?:f|ht)tps?|mailto|tel|file):|[a-z]:(?:[\\/]|%5c)|[
 
 // con `base` (la carpeta de la conversación), sus páginas con ruta relativa («tmp/informe.md») también son enlaces
 export function markdown(text: string, base?: string): string {
-  const html = marked.parse(windowsLinks(relativeLinks(text ?? '', base)), { async: false }) as string;
+  const linked = relativeLinks(text ?? '', base);
+  const html = marked.parse(live.get().windows ? windowsLinks(linked) : linked, { async: false }) as string;
   const clean = withThumbnails(DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, ALLOWED_URI_REGEXP: URI_ALLOWED }));
   // envolver los bloques de código para añadir «copiar»
   return clean.replace(/<pre><code([^>]*)>/g, '<div class="code"><button class="copy" data-copy tabindex="-1">' + t('windows.copy') + '</button><pre><code$1>').replace(/<\/code><\/pre>/g, '</code></pre></div>');

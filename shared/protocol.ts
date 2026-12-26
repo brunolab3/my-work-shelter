@@ -207,7 +207,7 @@ export type ClientMessage =
   | { t: 'action'; name: string; data?: Record<string, unknown>; request?: string };
 
 export type ServerMessage =
-  | { t: 'welcome'; versionClaude?: string; claudeOk: boolean; state: Record<string, unknown>; sessions: SessionSummary[]; repos: Record<string, InfoRepo>; demo: boolean }
+  | { t: 'welcome'; versionClaude?: string; claudeOk: boolean; windows?: boolean; state: Record<string, unknown>; sessions: SessionSummary[]; repos: Record<string, InfoRepo>; demo: boolean }
   | { t: 'session'; session: SessionSummary }
   | { t: 'sessionRemoved'; sessionId: string }
   | { t: 'entries'; sessionId: string; entries: LogInput[] }

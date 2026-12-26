@@ -1,6 +1,6 @@
 # work-shelter — instructions for agents (Claude Code and Codex)
 
-A shelter-management game that is a work interface on top of Claude Code: each repo is a room and each dweller is a real Claude Code session (Agent SDK) running with the player's own account. macOS only. Usage: `README.md`; features, where they live and their QA: `docs/map.md` (update it when you change one); security model: `SECURITY.md`.
+A shelter-management game that is a work interface on top of Claude Code: each repo is a room and each dweller is a real Claude Code session (Agent SDK) running with the player's own account. macOS; Windows partial (gaps: README's Requirements). Usage: `README.md`; features, where they live and their QA: `docs/map.md` (update it when you change one); security model: `SECURITY.md`.
 
 - Code, comments and commits in English; older comments are in Spanish: translate them only in lines you touch.
 - Visible texts and prompts to dwellers go through `t('zona.clave')` with its `{ es, en }` entry in `shared/texts/`, never hardcoded.

@@ -5,19 +5,39 @@
 import path from 'node:path';
 import os from 'node:os';
 import net from 'node:net';
-import { existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { DATA } from './state.ts';
-import { t } from '../shared/language.ts';
+import { language, t } from '../shared/language.ts';
 import type { ServerMessage } from '../shared/protocol.ts';
 
 type Listener = (m: ServerMessage) => void;
 interface Term { shell: string; cwd: string; listeners: Set<Listener>; buffer: string; suffix: string; last?: string; outside: number; inPrompt?: boolean; program?: string }
 
 // en la carpeta temporal del usuario (privada en macOS) y corta: los sockets Unix no admiten rutas largas
-const SOCKET_NAME = `work-shelter-${createHash('sha1').update(path.resolve(DATA)).digest('hex').slice(0, 10)}.sock`;
-export const SOCKET_TERMINALS = process.platform === 'win32' ? `\\\\.\\pipe\\${SOCKET_NAME}` : path.join(os.tmpdir(), SOCKET_NAME);
+const SOCKET_NAME = `work-shelter-${createHash('sha1').update(path.resolve(DATA)).digest('hex').slice(0, 10)}`;
+// on Windows a named pipe, which any local user can list and, once its host is gone, create under the same name to
+// receive what the server sends it (each terminal's whole environment): its name carries a random part, new for each
+// host and kept in DATOS (the user's own folder), so it can't be guessed before the host is up
+const PIPE_FILE = path.join(DATA, 'terminal-pipe');
+export function windowsPipe(fresh = false, file = PIPE_FILE): string {
+  let name = '';
+  if (!fresh) try { name = readFileSync(file, 'utf8').trim(); } catch { /* none yet */ }
+  if (!/^work-shelter-[0-9a-f]{10}-[0-9a-f]{32}$/.test(name)) {
+    name = `${SOCKET_NAME}-${randomBytes(16).toString('hex')}`;
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file, name, { mode: 0o600 });
+  }
+  return `\\\\.\\pipe\\${name}`;
+}
+/** Windows' shell: PowerShell 7 (pwsh) if installed, else Windows PowerShell, by their full paths */
+export function windowsShell(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string {
+  const programs = [env.ProgramFiles, env.ProgramW6432].filter(Boolean) as string[];
+  const pwsh = programs.map(p => path.win32.join(p, 'PowerShell', '7', 'pwsh.exe')).find(exists);
+  return pwsh ?? path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+/** Where the terminal host listens: a Unix socket in the user's temp folder (private on macOS), a named pipe on Windows */
+export const terminalSocket = (fresh = false) => process.platform === 'win32' ? windowsPipe(fresh) : path.join(os.tmpdir(), `${SOCKET_NAME}.sock`);
 const HOST = path.join(import.meta.dirname, 'terminalHost.ts');
 // lo que identifica a la terminal desde la que se lanzó el juego (iTerm, Terminal…) no vale dentro de la del juego
 const FOREIGN = /^(CLAUDE_CODE|CLAUDECODE$|SHELTER_|ITERM_|LC_TERMINAL|TERM_PROGRAM|TERM_SESSION_ID$|KITTY_|WEZTERM_|GHOSTTY_|VSCODE_|COLORFGBG$)/;
@@ -40,7 +60,7 @@ export class Terminals {
   // ---------------------------------------------------------------- enlace con el anfitrión
   private connect(launch: boolean, attempt: number) {
     if (this.dropped) return;
-    const s = net.connect(SOCKET_TERMINALS);
+    const s = net.connect(terminalSocket());
     let connected = false, rest = '';
     s.setEncoding('utf8');
     // el anfitrión sabe quién es cada conexión por su primera línea
@@ -69,7 +89,7 @@ export class Terminals {
     });
   }
   private launch() {
-    const p = spawn(process.execPath, [...process.execArgv.filter(a => !a.startsWith('--inspect')), HOST, SOCKET_TERMINALS], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(HOST), env: process.env });
+    const p = spawn(process.execPath, [...process.execArgv.filter(a => !a.startsWith('--inspect')), HOST, terminalSocket(true)], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(HOST), env: process.env });
     p.unref();
   }
   private op(m: Record<string, unknown>) { const l = JSON.stringify(m) + '\n'; if (this.s) this.s.write(l); else this.queue.push(l); }
@@ -110,8 +130,8 @@ export class Terminals {
     if (!existsSync(dir) || !this.allowed(dir)) { send({ t: 'terminalState', id, inPrompt: true, live: false }); send({ t: 'notice', level: 'error', text: t('server.iCannotOpenATerminal', { dir }) }); return; }
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !FOREIGN.test(k)) env[k] = v;
-    env.TERM = 'xterm-256color'; env.COLORTERM = 'truecolor'; env.LANG = env.LANG || 'es_ES.UTF-8';
-    const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/zsh';
+    env.TERM = 'xterm-256color'; env.COLORTERM = 'truecolor'; env.LANG = env.LANG || (language() === 'es' ? 'es_ES.UTF-8' : 'en_US.UTF-8');
+    const shell = process.platform === 'win32' ? windowsShell() : process.env.SHELL || '/bin/zsh';
     this.t.set(id, { shell: path.basename(shell), cwd: dir, listeners: new Set([send]), buffer: '', suffix: '', outside: 0 });
     this.op({ op: 'abrir', id, cwd: dir, cols: Math.max(20, cols), filas: Math.max(5, rows), shell, env });
     setTimeout(() => this.state(id, true), 300);

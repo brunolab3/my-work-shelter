@@ -59,7 +59,7 @@ import { captureRoom } from './roomCapture.ts';
 import { baseStock } from '../shared/decor.ts';
 import { readSecret } from './integrations/keychain.ts';
 import { Dictations } from './voice.ts';
-import { Terminals, SOCKET_TERMINALS } from './terminals.ts';
+import { Terminals, terminalSocket } from './terminals.ts';
 import { raisedSessionLimit } from './sessionLimit.ts';
 import { openInDesktop, openInAppClaude, outsideOpen, closeOutside, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { tonesForRepeated } from '../shared/recruits.ts';
@@ -520,7 +520,7 @@ async function upload(d: Record<string, any>, idsSes: string[]) {
   // primero las terminales (al momento); las conversaciones que trabajan tardan un poco en pararse
   const terms: ItemDesktop[] = [];
   if (idsTerm.length && !terminals.outsideAccepts()) notices.push(t('server.oldTerminalsCannotGoOut'));
-  else for (const id of idsTerm) { const term = terminals.openSessions().find(x => x.id === id); if (term) terms.push({ title: t('server.surface.terminalTitle', { folder: roomOf(term.cwd) }), command: hookCommand(SHELTER, SOCKET_TERMINALS, id) }); }
+  else for (const id of idsTerm) { const term = terminals.openSessions().find(x => x.id === id); if (term) terms.push({ title: t('server.surface.terminalTitle', { folder: roomOf(term.cwd) }), command: hookCommand(SHELTER, terminalSocket(), id) }); }
   let app = '';
   const open = async (items: ItemDesktop[], windowNew: boolean) => { try { app = await openInDesktop(items, { windowNew }); return true; } catch (e) { notices.push((e as Error).message); return false; } };
   if (terms.length) await open(terms, !!d.windowNew);
@@ -1969,7 +1969,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
   const e = store.state;
   switch (m.t) {
     case 'hello':
-      send(ws, { t: 'welcome', versionClaude: sessions.version, claudeOk: !!sessions.claude, state: e as any, sessions: sessions.list(), repos, demo: Object.values(e.integrations).length > 0 && Object.values(e.integrations).every(i => i.mode === 'demo') });
+      send(ws, { t: 'welcome', versionClaude: sessions.version, claudeOk: !!sessions.claude, windows: process.platform === 'win32', state: e as any, sessions: sessions.list(), repos, demo: Object.values(e.integrations).length > 0 && Object.values(e.integrations).every(i => i.mode === 'demo') });
       send(ws, { t: 'visitors', visitors: visitors() });
       send(ws, { t: 'scheduled', list: scheduled.list() });
       send(ws, { t: 'verifications', states: verificationSummaries() });

@@ -16,6 +16,8 @@ export interface LiveData {
   attempts: number;
   restarting: boolean;                     // el servidor se está reiniciando: al volver, se recarga la página
   claudeOk: boolean;
+  // the server runs on Windows: replies' «C:\…» paths are its files (markdown.ts, windowsLinks)
+  windows?: boolean;
   versionClaude?: string;
   state: any | null;                       // EstadoRefugio del servidor
   sessions: Record<string, SessionSummary>;
@@ -120,7 +122,7 @@ class Client {
     switch (m.t) {
       case 'welcome': {
         const sessions: Record<string, SessionSummary> = {}; for (const s of m.sessions) sessions[s.id] = s;
-        live.set({ claudeOk: m.claudeOk, versionClaude: m.versionClaude, state: shownState(m.state), sessions, repos: m.repos });
+        live.set({ claudeOk: m.claudeOk, windows: !!m.windows, versionClaude: m.versionClaude, state: shownState(m.state), sessions, repos: m.repos });
         // tras un corte, los cuadernos abiertos se vuelven a pedir enteros (lo que llegó durante el corte no se pierde)
         wholeLogs.clear();
         for (const id of Object.keys(live.get().entries)) if (sessions[id]) loadLog(id); else dropLog(id);

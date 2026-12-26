@@ -150,7 +150,13 @@ export interface RoomsResolver {
 // Claude Code's binary: CLAUDE_BIN, else the login shell's PATH (as in a terminal), else where its installers leave it.
 // Looked up once at start: under load a login shell can take seconds, and a timeout there would say Claude Code is
 // missing until the next restart (the conversation's start page hidden), so the usual places back it up
-export const claudePlaces = () => [...(process.platform === 'win32' ? [path.join(os.homedir(), '.local/bin/claude.exe')] : []), path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+// On Windows also npm's global install (%APPDATA%\npm): its package's own binary, or its cli.js, which the Agent SDK runs
+// with node (the claude.cmd shim beside them would need cmd.exe)
+export const windowsClaudePlaces = (env: NodeJS.ProcessEnv = process.env, home = os.homedir()) => {
+  const npm = env.APPDATA ? path.win32.join(env.APPDATA, 'npm', 'node_modules', '@anthropic-ai', 'claude-code') : undefined;
+  return [path.win32.join(home, '.local', 'bin', 'claude.exe'), ...npm ? [path.win32.join(npm, 'bin', 'claude.exe'), path.win32.join(npm, 'cli.js')] : []];
+};
+export const claudePlaces = () => [...(process.platform === 'win32' ? windowsClaudePlaces() : []), path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
 const shellClaude = () => { if (process.platform === 'win32') return undefined; try { return execFileSync('/bin/zsh', ['-lc', 'command -v claude'], { encoding: 'utf8', timeout: 15000 }).trim() || undefined; } catch { return undefined; } };
 export function pathClaude(shell = shellClaude, places = claudePlaces()): string | undefined {
   if (process.env.CLAUDE_BIN && existsSync(process.env.CLAUDE_BIN)) return process.env.CLAUDE_BIN;
@@ -260,7 +266,8 @@ export function cwdMove(home: string, ownWorktree: boolean, at: { cwd: string; w
   if ([h + '/.claude', h + '/.claude/worktrees'].some(d => samePath(to, d))) return undefined;
   return insidePath(to, h) ? { cwd: slashPath(home) } : undefined;
 }
-const real = (p: string) => { try { return slashPath(realpathSync.native(p)); } catch { return slashPath(path.resolve(p)); } };
+// a Windows path is already absolute wherever the game runs (path.resolve on a Mac would put the cwd in front of it)
+const real = (p: string) => { try { return slashPath(realpathSync.native(p)); } catch { return slashPath(/^[A-Za-z]:[\\/]/.test(p) ? p : path.resolve(p)); } };
 
 /** The `home` of a resumed conversation (cwdMove): where it was started, from its transcript, when it is now in a
  *  worktree of that folder (it moved there with a `cd` before a restart); else the folder it is resumed in */

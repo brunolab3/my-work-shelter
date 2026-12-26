@@ -10,7 +10,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import WebSocket from 'ws';
 import { DATA } from './state.ts';
-import { SOCKET_TERMINALS } from './terminals.ts';
+import { terminalSocket } from './terminals.ts';
 import { openInDesktop, outsideOpen, hookCommand, resumeCommand, type ItemDesktop } from './desktop.ts';
 import { t, setLanguage, isLanguage } from '../shared/language.ts';
 import { slashPath } from '../shared/paths.ts';
@@ -89,7 +89,7 @@ function openInDisc(): Open[] {
 }
 function liveTerminals(): Promise<{ id: string; cwd: string; program?: string; fuera: number }[]> {
   return new Promise(ok => {
-    const s = net.connect(SOCKET_TERMINALS);
+    const s = net.connect(terminalSocket());
     let rest = '';
     s.setEncoding('utf8');
     s.on('connect', () => s.write(JSON.stringify({ op: 'lista' }) + '\n'));
@@ -118,7 +118,7 @@ async function surface(onlyList: boolean) {
     return;
   }
   const items: ItemDesktop[] = [
-    ...terms.map(x => ({ title: t('server.surface.terminalTitle', { folder: path.basename(x.cwd) }), command: hookCommand(path.join(ROOT, 'shelter'), SOCKET_TERMINALS, x.id) })),
+    ...terms.map(x => ({ title: t('server.surface.terminalTitle', { folder: path.basename(x.cwd) }), command: hookCommand(path.join(ROOT, 'shelter'), terminalSocket(), x.id) })),
     ...conv.map(a => ({ title: `${placeOfOpen(a)} · ${a.title ?? t('server.surface.conversation')}`, command: resumeCommand({ claudeId: a.claudeId, cwd: a.cwd, permissions: a.permissions }) })),
   ];
   if (!items.length) { console.log(t('server.surface.closedNothingLeft')); return; }
@@ -128,7 +128,7 @@ async function surface(onlyList: boolean) {
 
 if (orden === 'enganchar') {
   if (!args[0] || args[0].startsWith('--')) { console.error(t('server.surface.usageHook')); process.exit(2); }
-  attach(args[0], option('--socket') ?? SOCKET_TERMINALS);
+  attach(args[0], option('--socket') ?? terminalSocket());
 } else if (orden === 'surface') {
   surface(args.includes('--lista')).then(() => process.exit(0), e => { console.error((e as Error).message); process.exit(1); });
 } else { console.error(t('server.surface.usage')); process.exit(2); }

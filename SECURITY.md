@@ -76,7 +76,14 @@ It is designed as a local application for a single person on their Mac:
   `file://server/…`: opening it would make Windows reach that server and offer it your sign-in), a device path or an
   alternate data stream (`a.exe:b.html`), also after links and junctions are resolved; outside the game it opens with no
   shell (each program started by its path with its arguments): File Explorer for folders and to show a file, the default
-  app only for pages, images and PDFs, and Cursor or VS Code by their `.exe` (else Notepad) for text (`server/open.ts`).
+  app only for pages, images and PDFs, and Cursor or VS Code by their `.exe` (else Notepad) for text (`server/open.ts`;
+  paths always quoted and passed verbatim, since File Explorer splits an unquoted one at its commas).
+- **Windows (partial support)**: the server's 0600 on `DATOS/token` means nothing there, so `shelter.ps1` cuts the data
+  folder's inherited permissions and leaves it to the user and SYSTEM (`icacls`), and warns when the game's folder is
+  outside the user's profile (folders under `C:\` are writable by other accounts by default). The portable Node it may
+  download goes to `%LOCALAPPDATA%` and runs only if it matches the official SHA-256 sum. The terminal host's named
+  pipe, which any local account can list, has a random name, new for each host and kept in `DATOS/terminal-pipe`
+  (`server/terminals.ts`), so nobody can create it first and receive the terminals' environment.
 - **Stopping processes** (`server/processReaper.ts`, `server/sessionProcesses.ts`): besides a conversation closed by
   the Overseer and the chip's Stop, the game stops on its own only processes that carry a dweller conversation's mark
   in their environment (`WORK_SHELTER_CONVERSATION`, set on each dweller's `claude` and inherited by what it runs) and

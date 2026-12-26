@@ -37,7 +37,7 @@ doesn't try to be:
 - **It's meant to be changed by an agent.** [`AGENTS.md`](AGENTS.md) (the rules) and [`docs/map.md`](docs/map.md) (every feature) describe it for Claude Code and
   Codex, and the shelter itself has a room, the **Command Bridge**, whose dweller works on the game's repo: you ask it
   for a change from inside and apply it without closing anything.
-- **The choices are debatable.** macOS only, shelter aesthetics, read-only integrations… They're choices of this
+- **The choices are debatable.** macOS first (Windows partial), shelter aesthetics, read-only integrations… They're choices of this
   version, not principles of the project (except the privacy and security ones, which are worth keeping: see below).
 
 ### No pull requests or issues
@@ -93,6 +93,10 @@ Some tips:
 ## Requirements
 
 - macOS (Apple Silicon or Intel). Voice dictation needs macOS 26; everything else, any recent macOS.
+- Windows 10/11: partial (from source, `shelter.ps1`). Not there yet: stopping what dwellers leave running (the
+  process reaper and stopping what works inside a worktree before removing it read `ps` and `lsof`, so a dev server
+  can outlive its conversation and keep a worktree's files locked), the keychain (secrets), opening files with the
+  Mac's `open` in a few places, the Trash and attachment thumbnails (`sips`).
 - [Claude Code](https://docs.claude.com/claude-code) installed and signed in (`claude` and then `/login` in a
   terminal). Sessions consume your plan's limits, as if you worked in the terminal.
 - Optional: [`gh`](https://cli.github.com) signed in (pull requests, PR reviews, contributions and GitHub
@@ -145,6 +149,9 @@ git clone https://github.com/brunolab3/my-work-shelter.git work-shelter && cd wo
 ./shelter                 # prepares whatever's missing and opens the game (Ctrl+C here closes everything)
 ./shelter instalar-app    # or creates the Applications app pointing at this folder (--sin-dock to leave the Dock alone)
 ```
+
+On Windows, keep it under your user folder and run `powershell -ExecutionPolicy Bypass -File shelter.ps1`
+(`-NoWindow` to leave the server running without the window).
 
 The app opens the game from the folder it was installed from, so your changes show without reinstalling: the game's
 own Command Bridge applies them ("Apply the game's changes" or "Restart the game"). The icon is
