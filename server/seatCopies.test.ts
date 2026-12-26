@@ -84,6 +84,18 @@ describe('copies on every seat', { timeout: 20_000 }, () => {
     expect(master.store.get('bbbbbbbbbbbb', 'sf')).toBeUndefined();
   });
 
+  it('the work\'s bundle travels with the copy as work.bundle, its Work in the meta', async () => {
+    const m = conversation(tmp(), '', 's7', 'c7');
+    const bundle = path.join(tmp(), 's7.bundle'); writeFileSync(bundle, 'bundle bytes');
+    const work = { head: 'a'.repeat(40), branch: 'worktree-ABC-7', bundled: true, at: 5 };
+    const s = seats([{ id: 'master', forward: true, local: () => [conversationFiles({ ...m.meta, work }, m.transcript, undefined, bundle)] }, { id: 'w1', local: () => [] }]);
+    s.join('w1', 'aaaaaaaaaaaa', 'master', '');
+    const w1 = s.all.get('w1')!;
+    await until(() => w1.store.get('', 's7')?.files.b?.have === 12);
+    expect(readFileSync(path.join(w1.store.get('', 's7')!.dir, 'work.bundle'), 'utf8')).toBe('bundle bytes');
+    expect(w1.store.get('', 's7')!.meta.work).toMatchObject({ head: 'a'.repeat(40), bundled: true });
+  });
+
   it('over the per-conversation limit: not copied, marked so', () => {
     const m = conversation(tmp(), '', 's3', 'c3');
     appendFileSync(m.transcript, 'y'.repeat(5000));

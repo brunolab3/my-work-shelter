@@ -70,6 +70,7 @@ import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomI
 import { StateLog, type Doc } from './seatBackup.ts';
 import { WorkerSync, shelterIn, shelterOut, rejoinCounts } from './seatDocs.ts';
 import { SeatCopies, conversationFiles, type CopyMeta } from './seatCopies.ts';
+import { takeSnapshot, type Work } from './seatSnapshot.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
 import { gameAction, ensurePlayer, growCrops, taskReward } from './game.ts';
@@ -423,16 +424,38 @@ const workerSync = new WorkerSync({
 });
 // copies of conversations (server/seatCopies.ts): what this seat runs goes to its peers (a worker's: the master's it runs;
 // the master's: its own), and it keeps theirs; the master forwards each worker's to the others
-const copyMeta = (s: SessionSummary, owner: string): CopyMeta => ({ sid: s.id, owner, claudeId: s.claudeId!, cwd: s.cwd, worktree: s.worktree ? path.basename(s.worktree) : undefined, repo: repos[s.roomId]?.github ?? store.state.rooms.find(r => r.id === s.roomId)?.repo, roomId: s.roomId, title: s.title, state: s.state, updated: s.updated, closedAt: s.state === 'closed' ? s.updated : undefined });
+// each conversation's worktree, snapshotted after its turns for its copies (server/seatSnapshot.ts): one at a time, at
+// most once a minute each, only while there is a peer to copy to
+const works = new Map<string, { work: Work; at: number }>();
+const snapshotDir = path.join(DATA, 'seat-snapshots');
+const bundleOf = (sid: string) => path.join(snapshotDir, sid + '.bundle');
+let snapping: Promise<void> = Promise.resolve();
+function afterTurn(s: SessionSummary) {
+  if (!copies.linked || !copyable(s)) return;
+  const had = works.get(s.id);
+  if (!s.worktree || s.state === 'closed' || (had && Date.now() - had.at < 60_000)) { copies.changed(s.id); return; }
+  snapping = snapping.then(async () => {
+    const work = await takeSnapshot(s.worktree!, bundleOf(s.id), s.id).catch(e => { console.log(`copies: the snapshot of ${s.title}: ${(e as Error).message}`); return undefined; });
+    if (work) works.set(s.id, { work, at: Date.now() });
+  }).finally(() => copies.changed(s.id));
+}
+sessions.on('removed', (sid: string) => { works.delete(sid); rmSync(bundleOf(sid), { force: true }); });
+const copyMeta = (s: SessionSummary, owner: string): CopyMeta => ({ work: works.get(s.id)?.work, sid: s.id, owner, claudeId: s.claudeId!, cwd: s.cwd, worktree: s.worktree ? path.basename(s.worktree) : undefined, repo: repos[s.roomId]?.github ?? store.state.rooms.find(r => r.id === s.roomId)?.repo, roomId: s.roomId, title: s.title, state: s.state, updated: s.updated, closedAt: s.state === 'closed' ? s.updated : undefined });
 const copyable = (s: SessionSummary) => !!s.claudeId && !s.machine && (worker ? worker.owns(s.id) : true);
-const filesOf = (s: SessionSummary) => conversationFiles(copyMeta(s, worker?.seatId ?? ''), transcriptFile(s.claudeId!, s.cwd));
+const filesOf = (s: SessionSummary) => conversationFiles(copyMeta(s, worker?.seatId ?? ''), transcriptFile(s.claudeId!, s.cwd), undefined, bundleOf(s.id));
 const copies = new SeatCopies({
   dir: DATA, forward: () => !worker,
   local: () => sessions.list().filter(copyable).map(filesOf),
   localOne: sid => { const s = sessions.list().find(x => x.id === sid); return s && copyable(s) ? filesOf(s) : undefined; },
 });
 helperHub.useCopies(copies);
-sessions.on('session', (r: SessionSummary) => { if (['finished', 'idle', 'waiting', 'closed'].includes(r.state)) copies.changed(r.id); });
+// (a turn ends once: the state is remembered so the snapshot isn't taken again for every later summary)
+const turnState = new Map<string, string>();
+sessions.on('session', (r: SessionSummary) => {
+  const was = turnState.get(r.id); turnState.set(r.id, r.state);
+  if (was !== r.state && ['finished', 'idle', 'waiting', 'closed'].includes(r.state)) afterTurn(r);
+});
+sessions.on('removed', (sid: string) => turnState.delete(sid));
 const startSeat = (): HelperLink | undefined => startWorker({
   sync: workerSync, copies,
   onRejoined: r => console.log(`worker: rejoined (${r.applied} applied, ${r.overridden} overridden)`),

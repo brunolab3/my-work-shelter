@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync, lstatSync } from 'node:fs';
 import type { Frame } from './linkFrames.ts';
+import { BUNDLE_MAX, workOf, type Work } from './seatSnapshot.ts';
 
 /** What a copy says about its conversation */
 export interface CopyMeta {
@@ -29,6 +30,8 @@ export interface CopyMeta {
   closedAt?: number;
   // over the per-conversation limit: no longer copied (Continue here falls back to the handover)
   over?: boolean;
+  // its worktree's state as last snapshotted (server/seatSnapshot.ts): the bundle is file `b`
+  work?: Work;
 }
 
 export const LIMITS = { conversation: 50 * 1024 * 1024, store: 2 * 1024 * 1024 * 1024, keepMs: 14 * 86_400_000 };
@@ -101,7 +104,7 @@ export class CopyStore {
     const have = c.files[file].have;
     if (off !== 0 && off !== have) return { t: 'copyAck', owner, sid, file, have };
     const bytes = Buffer.from(f.d, 'base64');
-    if (off + bytes.length > this.limits.conversation) { c.meta.over = true; this.saveMeta(owner, sid, c.meta, c.files); return { t: 'copyAck', owner, sid, file, have: Number.MAX_SAFE_INTEGER }; }
+    if (off + bytes.length > (file === 'b' ? BUNDLE_MAX : this.limits.conversation)) { c.meta.over = true; this.saveMeta(owner, sid, c.meta, c.files); return { t: 'copyAck', owner, sid, file, have: Number.MAX_SAFE_INTEGER }; }
     const p = this.pathOf(owner, sid, file);
     mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
     // never through a link someone put there
@@ -137,7 +140,7 @@ function metaOf(v: any, owner: string, sid: string): CopyMeta | undefined {
   const s = (x: unknown, n: number) => (typeof x === 'string' ? x.slice(0, n) : undefined);
   return {
     sid, owner, claudeId: v.claudeId, cwd: v.cwd.slice(0, 1000), worktree: s(v.worktree, 120), repo: typeof v.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(v.repo) ? v.repo : undefined,
-    roomId: s(v.roomId, 120), title: s(v.title, 200), state: s(v.state, 20) ?? 'closed', updated: Number(v.updated) || 0, closedAt: Number(v.closedAt) || undefined, over: v.over === true || undefined,
+    roomId: s(v.roomId, 120), title: s(v.title, 200), state: s(v.state, 20) ?? 'closed', updated: Number(v.updated) || 0, closedAt: Number(v.closedAt) || undefined, over: v.over === true || undefined, work: workOf(v.work),
   };
 }
 
@@ -194,9 +197,11 @@ export class CopyOut {
 }
 
 /** A conversation's transcript and sidecar files on this computer, as copies to offer */
-export function conversationFiles(meta: CopyMeta, transcript: string | undefined, limit = LIMITS.conversation): CopyFile[] {
+export function conversationFiles(meta: CopyMeta, transcript: string | undefined, limit = LIMITS.conversation, bundle?: string): CopyFile[] {
   if (!transcript) return [];
   const out: CopyFile[] = [{ owner: meta.owner, sid: meta.sid, file: 't', path: transcript, meta }];
+  // its work's bundle, when its last snapshot made one (it has its own limit: server/seatSnapshot.ts)
+  const work = meta.work?.bundled && bundle && existsSync(bundle) ? [{ owner: meta.owner, sid: meta.sid, file: 'b', path: bundle, meta }] : [];
   const side = path.join(path.dirname(transcript), meta.claudeId);
   const walk = (d: string, rel: string[], depth: number) => {
     if (depth > 5 || out.length > 500) return;
@@ -209,8 +214,8 @@ export function conversationFiles(meta: CopyMeta, transcript: string | undefined
   };
   walk(side, [], 0);
   const total = out.reduce((n, f) => { try { return n + statSync(f.path).size; } catch { return n; } }, 0);
-  if (total > limit) return [{ ...out[0], meta: { ...meta, over: true } }];
-  return out;
+  if (total > limit) return [{ ...out[0], meta: { ...meta, over: true } }, ...work];
+  return [...out, ...work];
 }
 
 /** A seat's copies: what it keeps of others', and what it sends to each peer (the master forwards each worker's to the rest) */
@@ -292,6 +297,8 @@ export class SeatCopies {
       for (const [id, out] of this.peers) if (id !== owner) for (const x of this.heldFiles(owner, sid)) if (x.file === file) out.offer(x);
     }
   }
+  /** It has a peer to copy to now */
+  get linked() { return this.on && this.peers.size > 0; }
   /** Everything offered has reached every peer (tests, QA) */
   get idle() { return [...this.peers.values()].every(p => p.idle); }
   stop() { clearInterval(this.sweeper); for (const p of this.peers.values()) p.stop(); this.peers.clear(); for (const t of this.soon.values()) clearTimeout(t); }
