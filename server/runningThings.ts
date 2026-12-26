@@ -2,10 +2,12 @@
 // and age, the environments of the server's children to tell each dweller's `claude` by its mark (sessionProcesses.ts),
 // and of the processes reparented to PID 1 to tell what dwellers left behind (`orphans`), and one `lsof` of the local
 // ports listening. When the client asks (the popover open) and once a minute for the reaper and the memory notice
-// (processReaper.ts); all asynchronous, so the game's loop never waits. A stop is only for what a dweller started.
+// (processReaper.ts); all asynchronous, so the game's loop never waits. A stop is only for what a dweller started. On
+// Windows the processes, marks and ports come from one snapshot of its own (windowsProcesses.ts), in the same rows.
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { descendants, markedChildren, orphans, ps, stopProcesses, type PsRow } from './sessionProcesses.ts';
+import { windowsSnapshot } from './windowsProcesses.ts';
 import { parseEtime, type DevServer, type DwellerProcess, type GamePart, type GameProcess, type ProcessInfo, type RunningSnapshot } from '../shared/runningThings.ts';
 
 export interface ProcRow extends PsRow { mb: number; ageS: number }
@@ -45,10 +47,15 @@ export interface GroupContext {
   dwellers: Map<number, string>;
   /** the marks of the processes reparented to PID 1 (pid → conversation id), for what dwellers left behind */
   orphanMarks?: Map<number, string>;
+  /** the rows are Windows' */
+  windows?: boolean;
 }
 
 // the macOS services that listen on local ports (AirPlay, sharing...) are not anyone's dev server
 const SYSTEM = /^\/(System|usr\/libexec|usr\/sbin)\//;
+// nor Windows' (its folder, or a process of another account or elevated, whose command line can't be read: `[name]`)
+const SYSTEM_WINDOWS = /^("?[A-Za-z]:\\Windows\\|\[)/i;
+const WINDOWS = process.platform === 'win32';
 const appPart = (command: string): GamePart => /--type=renderer\b/.test(command) ? 'renderer' : /--type=gpu-process\b/.test(command) ? 'gpu' : 'helper';
 const bySize = <T extends { mb: number }>(l: T[]) => l.sort((a, b) => b.mb - a.mb);
 
@@ -92,7 +99,7 @@ export function groupRunning(rows: ProcRow[], listeners: Map<number, number[]>, 
   if (ctx.app) for (const p of descendants(rows, ctx.app, ctx.server)) addGame(byPid.get(p.pid), appPart(p.command));
   const host = ctx.terminalHost;
   if (host) for (const p of rows) if (p.command.includes(host)) addGame(p, 'terminals');
-  for (const p of descendants(rows, ctx.server, -1)) if (!taken.has(p.pid) && p.ppid === ctx.server && !/^(\S*\/)?(ps|lsof) /.test(p.command)) addGame(byPid.get(p.pid), 'helper');
+  for (const p of descendants(rows, ctx.server, -1)) if (!taken.has(p.pid) && p.ppid === ctx.server && !(ctx.windows ? /^"?[A-Za-z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe"? .*-EncodedCommand /i : /^(\S*\/)?(ps|lsof) /).test(p.command)) addGame(byPid.get(p.pid), 'helper');
 
   // what dwellers left behind (never the game's own): each root with what it started, as a dweller's tree
   const leftovers: DwellerProcess[] = [];
@@ -108,7 +115,7 @@ export function groupRunning(rows: ProcRow[], listeners: Map<number, number[]>, 
   const devServers: DevServer[] = [];
   for (const [pid] of listeners) {
     const p = byPid.get(pid);
-    if (!p || (taken.has(pid) && !owner.has(pid)) || SYSTEM.test(p.command)) continue;
+    if (!p || (taken.has(pid) && !owner.has(pid)) || (ctx.windows ? SYSTEM_WINDOWS : SYSTEM).test(p.command)) continue;
     const parent = byPid.get(p.ppid);
     devServers.push({ ...info(p), ...(owner.has(pid) ? { sessionId: owner.get(pid) } : {}), ...(parent && parent.pid > 1 ? { parent: { pid: parent.pid, command: parent.command } } : {}) });
   }
@@ -139,6 +146,11 @@ export function dwellersOf(rows: PsRow[], own: number, marks: Map<number, string
 }
 
 async function read(own: number, byClaudeId?: (claudeId: string) => string | undefined) {
+  if (WINDOWS) {
+    const snap = await windowsSnapshot();
+    const orphanMarks = new Map([...snap.marks].filter(([pid]) => snap.rows.find(p => p.pid === pid)?.ppid === 1));
+    return { rows: snap.rows, listeners: snap.listeners, dwellers: dwellersOf(snap.rows, own, snap.marks, byClaudeId), orphanMarks };
+  }
   const [rows, listeners] = await Promise.all([ps(PS_ARGS).then(parseProcs), lsof().then(parseListeners)]);
   const mine = rows.filter(p => p.ppid === own).map(p => p.pid), loose = rows.filter(p => p.ppid === 1).map(p => p.pid);
   const marks = mine.length + loose.length ? markedChildren(await ps(['-wwEo', 'pid=,command=', '-p', [...mine, ...loose].join(',')])) : new Map<number, string>();
@@ -146,12 +158,13 @@ async function read(own: number, byClaudeId?: (claudeId: string) => string | und
   return { rows, listeners, dwellers: dwellersOf(rows, own, marks, byClaudeId), orphanMarks };
 }
 
-/** The app's main process: when launched by it (SHELTER_DESDE_APP), the server's topmost ancestor under launchd */
-function appPid(rows: ProcRow[], own: number): number | undefined {
-  if (!process.env.SHELTER_DESDE_APP) return undefined;
+/** The app's main process: when launched by it (SHELTER_DESDE_APP), the server's topmost ancestor under launchd (on
+ *  Windows, below the system's own: File Explorer, the shell that started it) */
+export function appPid(rows: PsRow[], own: number, windows = WINDOWS, fromApp = !!process.env.SHELTER_DESDE_APP): number | undefined {
+  if (!fromApp) return undefined;
   const byPid = new Map(rows.map(p => [p.pid, p]));
-  let top: ProcRow | undefined;
-  for (let p = byPid.get(byPid.get(own)?.ppid ?? 0); p && p.pid > 1; p = byPid.get(p.ppid)) top = p;
+  let top: PsRow | undefined;
+  for (let p = byPid.get(byPid.get(own)?.ppid ?? 0); p && p.pid > 1 && !(windows && SYSTEM_WINDOWS.test(p.command)); p = byPid.get(p.ppid)) top = p;
   return top?.pid;
 }
 
@@ -159,7 +172,7 @@ const TERMINAL_HOST = path.join(import.meta.dirname, 'terminalHost.ts');
 let pending: Promise<RunningSnapshot> | null = null;
 /** One snapshot now; asked again while one is being read, it gets that one */
 export function runningThings(byClaudeId?: (claudeId: string) => string | undefined, own = process.pid): Promise<RunningSnapshot> {
-  return pending ??= read(own, byClaudeId).then(({ rows, listeners, dwellers, orphanMarks }) => groupRunning(rows, listeners, { server: own, app: appPid(rows, own), terminalHost: TERMINAL_HOST, dwellers, orphanMarks })).finally(() => { pending = null; });
+  return pending ??= read(own, byClaudeId).then(({ rows, listeners, dwellers, orphanMarks }) => groupRunning(rows, listeners, { server: own, app: appPid(rows, own), terminalHost: TERMINAL_HOST, dwellers, orphanMarks, windows: WINDOWS })).finally(() => { pending = null; });
 }
 
 /** What stopping `pid` stops: it and its descendants, only if a dweller's `claude` started it or it is what one left
