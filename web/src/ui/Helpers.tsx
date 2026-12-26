@@ -9,7 +9,7 @@ import { juego } from './gameState';
 import { Device, Keys, closePanel, useMenu } from './device';
 import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
-import { busiestWindow, helperLight, PAIRING_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
+import { helperLight, windowsUse, PAIRING_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
 import type { SessionSummary } from '@shared/protocol';
 import { authorizedKeysFile, authorizedKeysLine, windowsAdminKeysScript } from '@shared/authorizedKeys';
 import { formatMb } from '@shared/runningThings';
@@ -21,6 +21,7 @@ export function HelpersPanel() {
   const s = live.use(x => x.helpers);
   const all = live.use(x => x.sessions);
   const you = live.use(x => x.seatYou);
+  const mine = windowsUse(live.use(x => x.planLimits));
   // one row per machine (the master first): its reserve for the Claude apps
   const rows = s ? [{ id: '', name: t('helpers.thisMachine', { name: s.master }), reserve: s.masterReserve }, ...s.helpers.map(h => ({ id: h.id, name: h.name, reserve: h.reserve }))] : [];
   const reserve = (id: string, r: number) => client.send({ t: 'helperReserve', id, reserve: r });
@@ -36,16 +37,17 @@ export function HelpersPanel() {
       {s?.worker && <WorkerSeat w={s.worker} />}
       <p className="dim">{t('helpers.intro')}</p>
       <p className="dim">{s?.listening ? t('helpers.listening', { port: s.port }) : t('helpers.notListening')}</p>
+      {!!s?.helpers.length && <p className="dim">{t('helpers.thisMachine', { name: s.master })} · {t('helpers.usage', { five: pct(mine.fiveHour), week: pct(mine.week) })}</p>}
       {!s?.helpers.length ? <p className="dim">{t('helpers.none')}</p> : (
         <ul className="helpers-list">
           {s.helpers.map(h => {
-            const use = busiestWindow(h.usage);
+            const use = windowsUse(h.usage);
             return (
               <li key={h.id}>
                 <span className={'pilot ' + (h.connected ? 'finished' : 'waiting')} /> <b>💻 {h.name}</b>{' '}
                 <span className="dim">
                   {h.connected ? t('helpers.connected') : t('helpers.awayMark')} · {t('helpers.repos', { n: h.repos.length })} · {t('helpers.conversations', { n: h.conversations })}
-                  {use !== undefined && <> · {t('helpers.usage', { pct: Math.round(use) })}</>}
+                  {(use.fiveHour !== undefined || use.week !== undefined) && <> · {t('helpers.usage', { five: pct(use.fiveHour), week: pct(use.week) })}</>}
                   {h.memory && <> · {t('helpers.memory', { free: formatMb(h.memory.free / 1048576) })}</>}
                   {!h.connected && h.reason && <> · {t(`seats.why.${h.reason}`)}</>}
                 </span>
@@ -185,6 +187,7 @@ function SshAccess({ seat, port }: { seat: string; port: number }) {
 }
 
 const toWaiting = (x: SessionSummary): ElsewhereSession => ({ id: x.id, title: x.title, state: x.state, updated: x.updated, last: x.lastText });
+const pct = (n?: number) => (n === undefined ? '—' : `${Math.round(n)} %`);
 const clock = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
 
 /** On a worker: its master, joined or split since when and why, and the master's conversations waiting there */

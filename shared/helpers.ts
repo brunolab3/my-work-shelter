@@ -1,7 +1,7 @@
 // Helper machines (plans/2026-12-25-shelter-link.md, phase 2): the master shelter's view of the computers that run
 // conversations for it, shared by the server (server/helpers.ts, server/helperMode.ts) and the client (the top bar's
 // light, the «Helpers» panel, the machine picker and mark).
-import type { PlanLimits } from './planLimits.ts';
+import type { PlanLimit, PlanLimits } from './planLimits.ts';
 
 /** A clone on a helper: its GitHub repo (`owner/name`, how rooms are matched) and its folder there */
 export interface HelperRepo { repo: string; path: string }
@@ -97,25 +97,51 @@ export function helperLight(s: HelpersStatus | undefined): 'none' | 'up' | 'part
   return n === h.length ? 'up' : n ? 'partial' : 'away';
 }
 
-/** The window of the helper's usage that is fullest, in %, or undefined */
-export function busiestWindow(u: PlanLimits | undefined): number | undefined {
-  const v = Object.values(u ?? {}).map(l => l.utilization).filter((x): x is number => typeof x === 'number');
+/** The window of the helper's usage that is fullest, in %, or undefined (a window past its reset counts as 0) */
+export function busiestWindow(u: PlanLimits | undefined, now = Date.now()): number | undefined {
+  const v = Object.values(u ?? {}).map(l => usedNow(l, now)).filter((x): x is number => typeof x === 'number');
   return v.length ? Math.max(...v) : undefined;
 }
+// a window's use now: 0 once its reset time has passed (the number is from before it)
+const usedNow = (l: PlanLimit | undefined, now: number) => (typeof l?.utilization !== 'number' ? undefined : l.resetsAt != null && l.resetsAt <= now ? 0 : l.utilization);
 
-/** Where a new conversation in a repo goes by default (plans/2026-12-26-shared-shelter-seats.md, «Ownership and
- *  placement»): the machine with the most room left in its fullest plan window after its reserve, then the most free
- *  memory, then the fewest conversations; '' is the master, which wins a tie. A machine whose usage isn't known yet
- *  counts as half used. The «Where» row starts on it and the Overseer can pick another */
-export function autoPlace(s: HelpersStatus | undefined, repo: string | undefined, masterUsage: PlanLimits | undefined): string {
-  const room = (u: PlanLimits | undefined, reserve: number) => 100 - (busiestWindow(u) ?? 50) - reserve;
-  let best = { id: '', room: room(masterUsage, s?.masterReserve ?? DEFAULT_RESERVE), free: -1, n: Infinity };
-  for (const h of helpersWithRepo(s, repo)) {
-    const c = { id: h.id, room: room(h.usage, h.reserve), free: h.memory?.free ?? 0, n: h.conversations };
-    if (c.room > best.room || (c.room === best.room && best.id && (c.free > best.free || (c.free === best.free && c.n < best.n)))) best = c;
-  }
-  return best.id;
+/** The 5-hour and weekly use, in %, as the connect screen shows them (undefined: not known yet) */
+export function windowsUse(u: PlanLimits | undefined, now = Date.now()): { fiveHour?: number; week?: number } {
+  return { fiveHour: usedNow(u?.five_hour, now), week: usedNow(u?.seven_day, now) };
 }
+
+/** Why a machine was picked: its room left in the stricter window, then (a tie) more free memory or fewer conversations */
+export interface Pick { id: string; left: number; window: 'five_hour' | 'seven_day'; by: 'usage' | 'memory' | 'conversations' | 'tie' }
+
+// a window not known yet counts as half used, so a machine can't win on a window it hasn't reported
+const UNKNOWN = 50;
+/** Where a new conversation in a repo goes by default (plans/2026-12-27-seats-copies-and-rooms.md, «Load balancing»):
+ *  the machine with the most room left after its reserve in the stricter of its 5-hour and weekly windows (any other
+ *  window it reports counts too: stricter, never looser), then the less used of the two together, then the most free
+ *  memory, then the fewest conversations; '' is the master, which wins a tie. The «Where» row starts on it, says why,
+ *  and the Overseer can pick another */
+export function autoPick(s: HelpersStatus | undefined, repo: string | undefined, masterUsage: PlanLimits | undefined, now = Date.now()): Pick {
+  const measure = (u: PlanLimits | undefined, reserve: number) => {
+    const w = windowsUse(u, now), five = w.fiveHour ?? UNKNOWN, week = w.week ?? UNKNOWN;
+    const strict = Math.max(five, week, busiestWindow(u, now) ?? 0);
+    return { room: 100 - reserve - strict, both: five + week, window: (week > five ? 'seven_day' : 'five_hour') as Pick['window'] };
+  };
+  const m = measure(masterUsage, s?.masterReserve ?? DEFAULT_RESERVE);
+  let best = { id: '', ...m, free: -1, n: Infinity }, by: Pick['by'] = 'usage', rivals = 0;
+  for (const h of helpersWithRepo(s, repo)) {
+    rivals++;
+    const c = { id: h.id, ...measure(h.usage, h.reserve), free: h.memory?.free ?? 0, n: h.conversations };
+    const why: Pick['by'] | undefined = c.room !== best.room ? (c.room > best.room ? 'usage' : undefined)
+      : c.both !== best.both ? (c.both < best.both ? 'usage' : undefined)
+      : !best.id ? undefined
+      : c.free !== best.free ? (c.free > best.free ? 'memory' : undefined)
+      : c.n < best.n ? 'conversations' : undefined;
+    if (why) { best = c; by = why; }
+    else if (c.room === best.room && c.both === best.both && !best.id) by = 'tie';
+  }
+  return { id: best.id, left: Math.max(0, Math.round(best.room)), window: best.window, by: rivals ? by : 'usage' };
+}
+export const autoPlace = (s: HelpersStatus | undefined, repo: string | undefined, masterUsage: PlanLimits | undefined, now = Date.now()) => autoPick(s, repo, masterUsage, now).id;
 
 /** A clean machine name: no control characters, at most 40 */
 export const machineName = (v: unknown, fallback = 'Helper') => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || fallback;

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LogInput, HistoryElement, Visitor } from '@shared/protocol';
 import { MODELS, EFFORTS, PERMISSION_MODES } from '@shared/protocol';
 import { chromeAllowed } from '@shared/chrome';
-import { autoPlace, helpersWithRepo } from '@shared/helpers';
+import { autoPick, helpersWithRepo } from '@shared/helpers';
 import { t, tIs, trBio } from '@shared/language';
 import { juego, type DwellerSummary } from '../gameState';
 import { live, client, addNotice, loadHistory } from '../../net/client';
@@ -215,7 +215,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   const masterUsage = live.use(e => e.planLimits);
   const [machine, setMachine] = useState<string | undefined>(undefined);
   const machines = where.length ? [{ id: '', name: helpers!.master }, ...where.map(m => ({ id: m.id, name: m.name }))] : [];
-  const picked = machine ?? autoPlace(helpers, repo, masterUsage);
+  const auto = autoPick(helpers, repo, masterUsage), picked = machine ?? auto.id;
   const onMachine = machines.some(m => m.id === picked) ? picked : '';
   const [row, setRow] = useState(0); // 0 text, 1 model, 2 effort, 3 permissions, 4 worktree, 5 Chrome, 6 where
   const [transcript, setTranscript] = useState<LogInput[] | null>(null);
@@ -335,6 +335,7 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
         {machines.length > 0 && <div className={'row-chips' + (row === 6 ? ' active' : '')} onClick={() => setRow(6)} title={t('helpers.whereHint')}>
           <span className="lbl">{t('helpers.where')}</span>
           {machines.map(m => <button key={m.id || 'master'} className={'chip' + (m.id === onMachine ? ' on' : '')} data-testid={`machine-${m.id || 'master'}`} onClick={() => setMachine(m.id)}>{m.id ? '💻 ' : ''}{m.name}</button>)}
+          {machine === undefined && <span className="dim" data-testid="where-why">{t(`helpers.why.${auto.by}`, { name: machines.find(m => m.id === auto.id)?.name ?? '', left: auto.left, window: t(auto.window === 'seven_day' ? 'helpers.window.sevenDay' : 'helpers.window.fiveHour') })}</span>}
         </div>}
         {error && <p className="notice-console">{error}</p>}
         <ComposerHelp send={t('windows.start')} shortcuts={t('windows.shortcutsNewHint', { cmd: CMD })} sendLater={sendLater} armed={esc.armed && t('windows.againGoBackAndDelete')} />
