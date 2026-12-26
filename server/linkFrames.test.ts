@@ -55,6 +55,33 @@ describe('FrameLink', () => {
     mine.close();
   });
 
+  it('numbered frames are never rate-dropped (their resend would be taken as seen)', async () => {
+    const got: Frame[] = [];
+    const port = await listen(s => { new FrameLink(s, { types: ['b'], rates: { b: 3 }, onFrame: f => got.push(f) }); });
+    const c = net.connect(port, '127.0.0.1');
+    await new Promise(r => c.once('connect', r));
+    const mine = new FrameLink(c, { types: [], onFrame: () => {} });
+    for (let i = 1; i <= 10; i++) mine.write({ t: 'b', seq: i });
+    await until(() => got.length === 10);
+    expect(got.map(f => f.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    mine.close();
+  });
+
+  it('a character split across two chunks arrives whole, and a long line in many chunks too', async () => {
+    const got: Frame[] = [];
+    const port = await listen(s => { new FrameLink(s, { types: ['a'], onFrame: f => got.push(f) }); });
+    const c = net.connect(port, '127.0.0.1');
+    c.setNoDelay(true);
+    await new Promise(r => c.once('connect', r));
+    const bytes = Buffer.from(JSON.stringify({ t: 'a', x: 'año 😀 ' + 'é'.repeat(3000) }) + '\n');
+    const cut = bytes.indexOf(Buffer.from('😀')) + 2;   // inside the emoji's four bytes
+    c.write(bytes.subarray(0, cut)); await wait(30);
+    for (let i = cut; i < bytes.length; i += 1000) { c.write(bytes.subarray(i, i + 1000)); await wait(5); }
+    await until(() => got.length === 1);
+    expect(got[0].x).toBe('año 😀 ' + 'é'.repeat(3000));
+    c.destroy();
+  });
+
   it('pings keep a link alive and a silent one is cut', async () => {
     let closes = 0;
     const port = await listen(s => { new FrameLink(s, { types: [], onFrame: () => {}, pingMs: 30, deadMs: 120, onClose: () => { closes++; } }); });

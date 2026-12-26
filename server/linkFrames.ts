@@ -7,6 +7,7 @@
 import type { Duplex } from 'node:stream';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 
 export interface Frame { t: string; seq?: number; [k: string]: unknown }
 
@@ -28,6 +29,8 @@ export interface FrameLinkOptions {
 /** One link over one socket: framing, caps, rates and pings. Closing it destroys the socket */
 export class FrameLink {
   private buf = '';
+  // a character split across two chunks is decoded whole
+  private decoder = new StringDecoder('utf8');
   private last = Date.now();
   private rates = new Map<string, number[]>();
   private pinger: NodeJS.Timeout;
@@ -58,8 +61,15 @@ export class FrameLink {
 
   private received(d: Buffer) {
     if (this.closed) return;
-    this.buf += d.toString('utf8');
+    const text = this.decoder.write(d);
     this.last = Date.now();
+    // a chunk with no newline only grows the line: no rescan of what came before
+    if (!text.includes('\n')) {
+      this.buf += text;
+      if (Buffer.byteLength(this.buf) > MAX_FRAME) { this.o.log?.('link: frame too big, cut'); this.close(); }
+      return;
+    }
+    this.buf += text;
     let i: number;
     while ((i = this.buf.indexOf('\n')) >= 0) {
       const line = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1);
@@ -77,7 +87,9 @@ export class FrameLink {
     if (f.t === 'pong') return;
     if (!this.o.types.includes(f.t)) return;
     const now = Date.now(), r = (this.rates.get(f.t) ?? []).filter(x => now - x < RATE_WINDOW);
-    if (r.length >= (this.o.rates?.[f.t] ?? RATE)) { this.rates.set(f.t, r); return; }
+    // a numbered frame is never dropped (the receiver's count would pass it and its resend be taken as seen): only the
+    // unnumbered ones are limited; the other end is authenticated, so a flood of numbered ones is a bug, not an attack
+    if (r.length >= (this.o.rates?.[f.t] ?? RATE) && typeof f.seq !== 'number') { this.rates.set(f.t, r); return; }
     r.push(now); this.rates.set(f.t, r);
     try { this.o.onFrame(f); } catch (e) { this.o.log?.(`link frame ${f.t}: ${(e as Error).message}`); }
   }

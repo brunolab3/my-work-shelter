@@ -114,6 +114,26 @@ describe('the helper link', { timeout: 30_000 }, () => {
     expect(helperLight(st)).toBe('up');
   });
 
+  it('a helper with many long conversations still connects: its hello names them and each follows in its own frame', async () => {
+    helper.stop();
+    await until(() => !hub.connected(helperId));
+    for (let i = 0; i < 40; i++) fake.s.set(`long-${i}`, { id: `long-${i}`, roomId: 'app', cwd: '/h/app', state: 'idle', title: 't', lastText: 'z'.repeat(3000), updated: i } as any);
+    const again = new HelperLink({ token, name: 'ideapad-host', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialLocal(tunnel.port), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
+    again.start();
+    await until(() => hub.connected(helperId) && master.list().filter(s => s.id.startsWith('long-')).length === 40);
+    again.stop();
+  });
+
+  it('connections with no hello yet are capped', async () => {
+    const socks = await Promise.all(Array.from({ length: 6 }, () => new Promise<{ closed: boolean }>(ok => {
+      const s = net.connect(port, '127.0.0.1'), st = { closed: false };
+      s.on('error', () => {}); s.on('close', () => { st.closed = true; }); s.once('connect', () => ok(st));
+      setTimeout(() => s.destroy(), 1500);
+    })));
+    await wait(200);
+    expect(socks.filter(s => s.closed).length).toBe(2);
+  });
+
   it('a conversation started on the helper is mirrored with its machine; what the Overseer does goes there', async () => {
     const r = await hub.startOn(helperId, { id: 'conv-1', roomId: 'app', repo: 'acme/app', prompt: 'fix it', options: { worktree: 'ABC-7-fix--a1b2', permissions: 'auto', cwd: '/master/path' } as WorkOptions, key: 'ABC-7' });
     expect(r.id).toBe('conv-1');
@@ -231,6 +251,8 @@ describe('helper pieces', () => {
     const big = { t: 'session', s: { lastText: 'x'.repeat(200_000), pending: { input: [{ type: 'code', text: 'y'.repeat(90_000) }] } } };
     expect(JSON.stringify(fit(big)).length).toBeLessThan(MAX_FRAME);
     expect(fit({ a: 'short' })).toEqual({ a: 'short' });
+    // bytes, not characters: 40 000 «é» are 80 KB though under 64 K characters
+    expect(Buffer.byteLength(JSON.stringify(fit({ t: 'session', s: { lastText: 'é'.repeat(40_000) } })))).toBeLessThan(MAX_FRAME);
   });
 
   it('config from the environment, the ssh line and the authorized_keys restriction', () => {

@@ -60,14 +60,18 @@ export interface HelperLinkOptions {
   statusMs?: number; retryMs?: number; maxRetryMs?: number; pingMs?: number; deadMs?: number;
 }
 
+// the conversations a hello names (36-character ids: well inside a frame)
+const HELLO_IDS = 500;
 // a frame must fit in MAX_FRAME: long strings are cut (from 16 000 characters down), never the frame
 const ROOM = MAX_FRAME - 2048;
 export function fit<T>(x: T): T {
-  if (JSON.stringify(x).length < ROOM) return x;
+  // bytes, as the link counts them (an accented or CJK text is up to three times its length)
+  const size = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+  if (size(x) < ROOM) return x;
   for (const n of [16_000, 4000, 1000, 200]) {
     const cut = (v: unknown): unknown => typeof v === 'string' ? (v.length > n ? v.slice(0, n) + '…' : v) : Array.isArray(v) ? v.map(cut) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, cut(w)])) : v;
     const y = cut(x) as T;
-    if (JSON.stringify(y).length < ROOM) return y;
+    if (size(y) < ROOM) return y;
   }
   return x;
 }
@@ -87,6 +91,8 @@ export class HelperLink {
   private statusTimer?: NodeJS.Timeout;
   private stopped = true;
   master?: string;
+  // set after construction by runHelper (the tunnel it stops is made later); else the options' onBye
+  onBye?: () => void;
 
   constructor(private o: HelperLinkOptions) {
     this.dial = new Redial({ connect: o.connect, onSocket: s => this.socket(s), retryMs: o.retryMs, maxRetryMs: o.maxRetryMs });
@@ -130,7 +136,7 @@ export class HelperLink {
       },
     });
     this.link = link; this.up = false;
-    link.write({ t: 'hello', token: this.o.token, name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), sessions: this.o.sessions.list().map(fit) });
+    link.write({ t: 'hello', token: this.o.token, name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.o.sessions.list().slice(-HELLO_IDS).map(s => s.id) });
   }
 
   private frame(link: FrameLink, f: Frame) {
@@ -140,6 +146,8 @@ export class HelperLink {
       this.master = machineName(f.master, 'Master');
       // what the master hasn't seen of ours
       for (const x of this.outbox.since(Number(f.seen) || 0)) link.write(x);
+      // its conversations as they are now, one frame each (the hello only names them, so it never outgrows a frame)
+      for (const s of this.o.sessions.list().slice(-HELLO_IDS)) link.write({ t: 'session', s: fit(s) });
       this.up = true; this.dial.up();
       for (const w of this.waiters.splice(0)) w();
       this.o.log?.(`helper: connected to ${this.master}`);
@@ -147,7 +155,7 @@ export class HelperLink {
       return;
     }
     if (!this.up) return;
-    if (f.t === 'bye') { this.o.log?.('helper: removed by the master'); this.stop(); this.o.onBye?.(); return; }
+    if (f.t === 'bye') { this.o.log?.('helper: removed by the master'); this.stop(); (this.onBye ?? this.o.onBye)?.(); return; }
     if (f.t === 'ack') return void this.outbox.ack(Number(f.seen) || 0);
     if (!this.inbox.accept(f)) return;
     if (typeof f.seq === 'number') this.ackSoon();
@@ -401,9 +409,12 @@ export async function runHelper(data: string): Promise<void> {
     trust: p => { trusted = [...new Set([...trusted, slashPath(path.resolve(p))])]; mkdirSync(data, { recursive: true }); writeFileSync(trustFile + '.tmp', JSON.stringify(trusted)); renameSync(trustFile + '.tmp', trustFile); },
   });
   sessions.on('limit', (i: any) => planLimits.fromEvent(i));
-  link = new HelperLink({ token: c.token, name: c.name, sessions, repos: () => repos, usage: () => planLimits.get(), connect: dialLocal(c.linkPort), log, onBye: () => { log(t('helpers.removedHere')); } });
+  link = new HelperLink({ token: c.token, name: c.name, sessions, repos: () => repos, usage: () => planLimits.get(), connect: dialLocal(c.linkPort), log });
+  // removed by the master: the link stops, and so does the tunnel (it would relaunch it with a revoked token)
+  let tunnel: SshTunnel | undefined;
+  link.onBye = () => { tunnel?.stop(); log(t('helpers.removedHere')); };
   if (c.master) {
-    const tunnel = new SshTunnel(tunnelArgs(c), { log, onStart: () => setTimeout(() => link.start(), 1500) });
+    tunnel = new SshTunnel(tunnelArgs(c), { log, onStart: () => setTimeout(() => link.start(), 1500) });
     tunnel.start();
   } else link.start();   // a forward made by hand (QA, or another tunnel): just dial the local port
   log(`helper: ${c.name}, ${repos.length} repos under ${c.reposRoot}, ${c.master ? `master ${c.master} through ssh` : `link on 127.0.0.1:${c.linkPort}`}`);

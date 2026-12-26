@@ -73,6 +73,7 @@ export class HelperHub {
   private server?: net.Server;
   private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout; helper: string }>();
   private clients = new Map<string, Client>();
+  private unknown = 0;
   private file: string;
 
   constructor(private o: HubOptions) {
@@ -117,19 +118,24 @@ export class HelperHub {
   port() { const a = this.server?.address(); return a && typeof a === 'object' ? a.port : this.o.port ?? HELPER_PORT; }
 
   private accepted(s: net.Socket) {
-    let helper: string | undefined;
+    // at most a few connections still without a hello: the listener is local, but nothing local may pile them up
+    if (this.unknown >= MAX_UNKNOWN) { s.destroy(); return; }
+    this.unknown++;
+    let helper: string | undefined, counted = true;
+    const known = () => { if (counted) { counted = false; this.unknown--; } };
     const link: FrameLink = new FrameLink(s, {
       types: FROM_HELPER, rates: HELPER_RATES, pingMs: this.o.pingMs, deadMs: this.o.deadMs, log: this.o.log,
       onFrame: f => {
         if (!helper) {
           if (f.t !== 'hello') return link.close();
           helper = this.hello(link, f);
+          known();
           if (!helper) link.close();
           return;
         }
         this.frame(helper, link, f);
       },
-      onClose: () => { clearTimeout(timer); if (helper) this.down(helper, link); },
+      onClose: () => { clearTimeout(timer); known(); if (helper) this.down(helper, link); },
     });
     // no hello in time: dropped
     const timer = setTimeout(() => { if (!helper) link.close(); }, this.o.helloMs ?? 10_000);
@@ -156,11 +162,8 @@ export class HelperHub {
     // what it hasn't seen of ours: all of it if it is another process of ours it saw before (we restarted)
     const theirs = f.seen && typeof f.seen === 'object' ? f.seen as { epoch?: unknown; n?: unknown } : {};
     for (const x of l.outbox.since(theirs.epoch === l.outbox.epoch ? Number(theirs.n) || 0 : 0)) link.write(x);
-    // its conversations as they are now: new ones mirrored, ones it no longer has gone (it restarted)
-    const now = Array.isArray(f.sessions) ? f.sessions.filter((s: any) => s && typeof s.id === 'string') as SessionSummary[] : [];
-    const machine: Machine = { id: who.id, name: who.name };
-    for (const s of now) this.mirror(who.id, machine, s);
-    const ids = new Set(now.map(s => s.id));
+    // the conversations it has now (each follows as a `session` frame): ones it no longer has are gone (it restarted)
+    const ids = new Set((Array.isArray(f.ids) ? f.ids : []).filter((x: unknown): x is string => typeof x === 'string'));
     for (const s of this.o.sessions.onMachine(who.id)) if (!ids.has(s.id)) this.o.sessions.mirrorRemoved(s.id);
     this.o.sessions.machineAway(who.id, false);
     if (back) this.o.log?.(`helpers: ${who.name} connected`);
@@ -368,6 +371,7 @@ export class HelperHub {
   }
 }
 
+const MAX_UNKNOWN = 4;
 const reserveOf = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : DEFAULT_RESERVE; };
 
 /** The DATOS folder's place for the helpers' list (server/state.ts: DATA) */
