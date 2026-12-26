@@ -313,10 +313,13 @@ const ctxRooms: CtxRooms = {
   worktreeOfSession: async (roomId, sid) => {
     const s = store.state.rooms.find(x => x.id === roomId), sess = sessions.list().find(x => x.id === sid), cwd = sess && (sess.worktree ?? sess.cwd);
     if (!s || !cwd) return undefined;
+    // on a helper machine: its worktree's folder name carries the task (for routing); its paths are never matched here
+    if (sess.machine) { const w = worktreeRootOf(cwd); return w ? { path: w, branch: '', local: false, main: '' } : undefined; }
     const list = await worktreeList(folderOf(s)), w = list.find(w => !w.main && insidePath(cwd, w.path));
     return w && { path: w.path, branch: w.branch, local: await hasBranch(w.path, 'local'), main: list.find(x => x.main)?.path ?? folderOf(s) };
   },
   cleanup: { request: p => worktreeCleanup.request(p) },
+  machineOf: sid => sessions.list().find(x => x.id === sid)?.machine?.name,
 };
 // failed tools' full outputs, on disk while their session lives (server/toolOutputs.ts)
 const toolOutputs = new ToolOutputs(path.join(DATA, 'outputs'));

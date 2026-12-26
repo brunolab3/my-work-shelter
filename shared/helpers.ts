@@ -73,6 +73,20 @@ export function busiestWindow(u: PlanLimits | undefined): number | undefined {
   return v.length ? Math.max(...v) : undefined;
 }
 
+/** Where a new conversation in a repo goes by default (plans/2026-12-26-shared-shelter-seats.md, «Ownership and
+ *  placement»): the machine with the most room left in its fullest plan window after its reserve, then the most free
+ *  memory, then the fewest conversations; '' is the master, which wins a tie. A machine whose usage isn't known yet
+ *  counts as half used. The «Where» row starts on it and the Overseer can pick another */
+export function autoPlace(s: HelpersStatus | undefined, repo: string | undefined, masterUsage: PlanLimits | undefined): string {
+  const room = (u: PlanLimits | undefined, reserve: number) => 100 - (busiestWindow(u) ?? 50) - reserve;
+  let best = { id: '', room: room(masterUsage, s?.masterReserve ?? DEFAULT_RESERVE), free: -1, n: Infinity };
+  for (const h of helpersWithRepo(s, repo)) {
+    const c = { id: h.id, room: room(h.usage, h.reserve), free: h.memory?.free ?? 0, n: h.conversations };
+    if (c.room > best.room || (c.room === best.room && best.id && (c.free > best.free || (c.free === best.free && c.n < best.n)))) best = c;
+  }
+  return best.id;
+}
+
 /** A clean machine name: no control characters, at most 40 */
 export const machineName = (v: unknown, fallback = 'Helper') => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || fallback;
 

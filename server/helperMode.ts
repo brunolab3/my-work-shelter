@@ -233,6 +233,9 @@ export class HelperLink {
   }
 
   private async startHere(a: Record<string, any>): Promise<SessionSummary> {
+    // the same start again (the master lost the answer in a cut): the conversation it already started
+    const had = this.o.sessions.list().find(s => s.id === String(a.id));
+    if (had) return had;
     const repo = String(a.repo ?? '').toLowerCase();
     const clone = this.o.repos().find(r => r.repo.toLowerCase() === repo);
     if (!clone) throw new Error(t('helpers.noClone', { name: this.o.name, repo: a.repo }));
@@ -246,8 +249,8 @@ export class HelperLink {
     };
     // the task's worktree here, if it has one already: it carries on there instead of in a new one
     const key = typeof options.worktree === 'string' ? taskKey(worktreeTask({ path: options.worktree })) : undefined;
-    const had = key ? taskWorktreeHere(clone.path, key) : undefined;
-    if (had) { options.cwd = had; delete options.worktree; }
+    const there = key ? taskWorktreeHere(clone.path, key) : undefined;
+    if (there) { options.cwd = there; delete options.worktree; }
     return this.o.sessions.start(String(a.roomId), clone.path, String(a.prompt ?? ''), options, [], String(a.id));
   }
 

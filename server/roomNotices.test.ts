@@ -468,6 +468,16 @@ describe('mensajes entre salas', () => {
     expect(x.fresh).toHaveLength(2);
   });
 
+  it('request_worktree_cleanup from a conversation on a helper machine never touches this computer\'s worktree of the same path', async () => {
+    const x = ctx();
+    x.c.worktreeOfSession = async () => ({ path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true, main: '/repos/app-web' });
+    x.c.machineOf = sess => (sess === 'holo-a' ? 'Ideapad' : undefined);
+    const r = await requestCleanup(x.c, 'express', 'holo-a', 'merged');
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('Ideapad');
+    expect(x.fresh).toEqual([]);
+  });
+
   it('request_worktree_cleanup: the game writes the request from the sender\'s worktree and sends it through its room\'s cleanup thread', async () => {
     const x = ctx();
     x.c.worktreeOfSession = async (_room, sess) => sess === 'holo-a' ? { path: '/repos/app-web/.claude/worktrees/a', branch: 'worktree-a', local: true, main: '/repos/app-web' }

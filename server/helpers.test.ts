@@ -67,12 +67,13 @@ class Tunnel {
 let tunnel: Tunnel;
 let dir: string, port: number, master: Sessions, hub: HelperHub, fake: FakeSessions, helper: HelperLink, helperId: string, psk: string;
 const sent: unknown[] = [];
+const toolRooms: string[] = [];
 const notices: string[] = [];
 
 function makeHub() {
   return new HelperHub({
     dir, port, host: '127.0.0.1', sessions: master, name: () => 'MS-01',
-    mcp: kind => (kind === 'rooms' ? createSdkMcpServer({ name: 'rooms', version: '1.0.0', tools: [tool('send_to_room', 'Send a message to a room', { room: z.string(), message: z.string() }, async a => { sent.push(a); return { content: [{ type: 'text', text: `sent to ${a.room}` }] }; })] }) : undefined),
+    mcp: (kind, roomId) => (kind === 'rooms' ? (toolRooms.push(roomId), createSdkMcpServer({ name: 'rooms', version: '1.0.0', tools: [tool('send_to_room', 'Send a message to a room', { room: z.string(), message: z.string() }, async a => { sent.push(a); return { content: [{ type: 'text', text: `sent to ${a.room}` }] }; })] })) : undefined),
     taskOf: w => taskKey(worktreeTask({ path: w })), repoOf: () => 'acme/app',
     notice: (_l, text) => notices.push(text), awayNoticeMs: 100, pingMs: 50, deadMs: 400,
   });
@@ -121,9 +122,10 @@ describe('the helper link', { timeout: 30_000 }, () => {
   });
 
   it('a helper with many long conversations still connects: its hello names them and each follows in its own frame', async () => {
+    for (let i = 0; i < 40; i++) await hub.startOn(helperId, { id: `long-${i}`, roomId: 'app', repo: 'acme/app', prompt: `p${i}`, options: {} });
     helper.stop();
     await until(() => !hub.connected(helperId));
-    for (let i = 0; i < 40; i++) fake.s.set(`long-${i}`, { id: `long-${i}`, roomId: 'app', cwd: '/h/app', state: 'idle', title: 't', lastText: 'z'.repeat(3000), updated: i } as any);
+    for (const [id, r] of fake.s) fake.s.set(id, { ...r, lastText: 'z'.repeat(3000) });
     const again = new HelperLink({ name: 'ideapad-host', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
     again.start();
     await until(() => hub.connected(helperId) && master.list().filter(s => s.id.startsWith('long-')).length === 40);
@@ -212,6 +214,56 @@ describe('the helper link', { timeout: 30_000 }, () => {
     await other.instance.connect(a2);
     const c2 = new Client({ name: 't', version: '1' }); await c2.connect(b2);
     expect((await c2.listTools()).tools).toEqual([]);
+  });
+
+  it('the room is the master\'s word: a helper reporting another room gets neither its mark nor its tools', async () => {
+    await hub.startOn(helperId, { id: 'conv-8', roomId: 'app', repo: 'acme/app', prompt: 'go', options: {} });
+    fake.update('conv-8', { roomId: 'bridge', state: 'idle' });
+    await until(() => master.list().find(s => s.id === 'conv-8')?.state === 'idle');
+    expect(master.list().find(s => s.id === 'conv-8')?.roomId).toBe('app');
+    const mine = helper.toolProxy('rooms', 'rooms', 'conv-8', false);
+    const [a0, b0] = InMemoryTransport.createLinkedPair();
+    await mine.instance.connect(a0);
+    const c0 = new Client({ name: 't', version: '1' }); await c0.connect(b0);
+    await c0.listTools();
+    expect(toolRooms.at(-1)).toBe('app');
+    // a conversation the master never started there (the helper's own) isn't mirrored and has no tools
+    fake.s.set('own-1', { id: 'own-1', roomId: 'bridge', cwd: '/h/app', state: 'idle', unread: false, title: 'mine', pendingCount: 0, helpers: [], tools: 0, turns: 0, created: 1, updated: 1 } as SessionSummary);
+    fake.emit('session', fake.s.get('own-1'));
+    await wait(200);
+    expect(master.list().some(s => s.id === 'own-1')).toBe(false);
+    const proxy = helper.toolProxy('rooms', 'rooms', 'own-1', false);
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await proxy.instance.connect(a);
+    const c = new Client({ name: 't', version: '1' }); await c.connect(b);
+    expect((await c.listTools()).tools).toEqual([]);
+  });
+
+  it('a start whose answer was lost: asked again it is the same conversation, started once', async () => {
+    const realRequest = hub.request.bind(hub);
+    let first = true;
+    // the first answer never arrives (the link dropped after the helper started it)
+    (hub as any).request = (h: string, op: string, args: Record<string, unknown>) => {
+      if (op === 'start' && first) { first = false; return realRequest(h, op, args).then(() => { throw new Error('cut'); }); }
+      return realRequest(h, op, args);
+    };
+    const a = { roomId: 'app', repo: 'acme/app', prompt: 'build it', options: { worktree: 'abc-3-x--q1w2' } as WorkOptions, key: 'ABC-3' };
+    await expect(hub.startOn(helperId, { id: 'try-1', ...a })).rejects.toThrow('cut');
+    const r = await hub.startOn(helperId, { id: 'try-2', ...a });
+    expect(r.id).toBe('try-1');
+    expect(fake.ops('start').length).toBe(1);
+    expect(hub.placement('acme/app', 'ABC-3')).toBe(helperId);
+    // a start the helper fails isn't placed there
+    fake.start = async () => { throw new Error('no claude here'); };
+    await expect(hub.startOn(helperId, { id: 'try-3', ...a, prompt: 'other', key: 'ABC-5', options: { worktree: 'abc-5-z--t5y6' } as WorkOptions })).rejects.toThrow('no claude here');
+    expect(hub.placement('acme/app', 'ABC-5')).toBeUndefined();
+  });
+
+  it('removing a helper forgets its placements: its tasks can start elsewhere', async () => {
+    await hub.startOn(helperId, { id: 'conv-9', roomId: 'app', repo: 'acme/app', prompt: 'go', options: { worktree: 'abc-4-y--e3r4' } as WorkOptions, key: 'ABC-4' });
+    expect(hub.placement('acme/app', 'ABC-4')).toBe(helperId);
+    hub.remove(helperId);
+    expect(hub.placement('acme/app', 'ABC-4')).toBeUndefined();
   });
 
   it('a task placed on the master is never started on a helper; a task worktree on the helper is reused', () => {

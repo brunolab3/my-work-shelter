@@ -71,6 +71,12 @@ export class HelperHub {
   private saved: Saved[] = [];
   private masterReserve = DEFAULT_RESERVE;
   private placements: Record<string, string> = {};
+  // what this master started on each helper: the room is the master's word, never the helper's (it can't pick another
+  // room's tools by reporting one); kept across restarts with the placements
+  private records: Record<string, { helper: string; roomId: string }> = {};
+  // a start whose answer was lost (a cut mid-request): the same request again reuses its id, so the helper, which
+  // takes each id once, never starts it twice
+  private pendingStarts = new Map<string, { id: string; at: number }>();
   private live = new Map<string, Live>();
   private server?: tls.Server;
   private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout; helper: string }>();
@@ -84,12 +90,13 @@ export class HelperHub {
       this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{12}$/.test(h.id) && /^[0-9a-f]{64}$/.test(h.psk)).map((h: any) => ({ id: h.id, name: machineName(h.name), psk: h.psk, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
       this.masterReserve = reserveOf(j.masterReserve);
       if (j.placements && typeof j.placements === 'object') this.placements = Object.fromEntries(Object.entries(j.placements).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+      if (j.records && typeof j.records === 'object') this.records = Object.fromEntries(Object.entries(j.records).filter(([, v]: [string, any]) => v && typeof v.helper === 'string' && typeof v.roomId === 'string')) as typeof this.records;
     } catch { /* none yet */ }
   }
 
   private save() {
     mkdirSync(this.o.dir, { recursive: true, mode: 0o700 });
-    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved, masterReserve: this.masterReserve, placements: this.placements }, null, 2), { mode: 0o600 });
+    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved, masterReserve: this.masterReserve, placements: this.placements, records: this.records }, null, 2), { mode: 0o600 });
     renameSync(this.file + '.tmp', this.file);
   }
   private changed() { this.o.onChange?.(); }
@@ -207,7 +214,7 @@ export class HelperHub {
       case 'entries': if (mine(f.id)) this.o.sessions.mirrorEntries(f.id as string, f.entries as LogInput[]); break;
       case 'text': if (mine(f.id)) this.o.sessions.mirrorText(f.id as string, f.delta as string); break;
       case 'commands': if (mine(f.id)) this.o.sessions.mirrorCommands(f.id as string, f.commands as Command[]); break;
-      case 'removed': if (mine(f.id)) { this.o.sessions.mirrorRemoved(f.id as string); this.dropClients(f.id as string); } break;
+      case 'removed': if (mine(f.id)) { this.o.sessions.mirrorRemoved(f.id as string); this.dropClients(f.id as string); delete this.records[f.id as string]; this.save(); } break;
       case 'status': this.status(id, f); this.changed(); break;
       case 'res': {
         const r = this.requests.get(String(f.rid));
@@ -231,6 +238,10 @@ export class HelperHub {
   private mirror(id: string, machine: Machine, s: SessionSummary) {
     const other = this.ownerOf(s.id);
     if (other !== undefined && other !== id) return;
+    // only what this master started there, in the room it chose
+    const rec = this.records[s.id];
+    if (!rec || rec.helper !== id) return;
+    s = { ...s, roomId: rec.roomId };
     this.o.sessions.mirror({ ...machine, away: this.live.get(id)?.link ? undefined : true }, s);
     // a task's machine is recorded as soon as it works in it (if it had none): never moved after
     const key = s.worktree ? this.o.taskOf(s.worktree) : undefined, repo = this.o.repoOf(s.roomId);
@@ -248,10 +259,10 @@ export class HelperHub {
     const a = (f.args && typeof f.args === 'object' ? f.args : {}) as Record<string, unknown>;
     try {
       const sid = String(a.sid ?? ''), kind = a.kind as ToolKind;
-      const s = this.o.sessions.onMachine(id).find(x => x.id === sid);
-      if (!s) throw new Error(t('server.unknownSession'));
+      const s = this.o.sessions.onMachine(id).find(x => x.id === sid), rec = this.records[sid];
+      if (!s || rec?.helper !== id) throw new Error(t('server.unknownSession'));
       if (!TOOL_KINDS.includes(kind)) throw new Error('unknown tools');
-      const client = await this.client(kind, s, !!a.inWorktree);
+      const client = await this.client(kind, { ...s, roomId: rec.roomId }, !!a.inWorktree);
       if (f.op === 'tools') return answer(client ? (await client.listTools()).tools : []);
       if (f.op === 'call') {
         if (!client) throw new Error('no tools');
@@ -300,6 +311,10 @@ export class HelperHub {
     if (l) { clearTimeout(l.awayTimer); clearTimeout(l.ackTimer); }
     this.live.delete(id);
     for (const s of this.o.sessions.onMachine(id)) { this.o.sessions.mirrorRemoved(s.id); this.dropClients(s.id); }
+    // its tasks may start elsewhere now, and nothing of its conversations stays recorded
+    for (const [k, m] of Object.entries(this.placements)) if (m === id) delete this.placements[k];
+    for (const [k, r] of Object.entries(this.records)) if (r.helper === id) delete this.records[k];
+    for (const [k, p] of this.pendingStarts) if (k.startsWith(id + '\u0000')) this.pendingStarts.delete(k);
     this.save(); this.changed();
   }
   rename(id: string, name: string) { const h = this.saved.find(x => x.id === id); if (!h) return; h.name = machineName(name, h.name); this.save(); this.changed(); }
@@ -336,10 +351,21 @@ export class HelperHub {
     if (!this.pathOf(helper, a.repo)) throw new Error(t('helpers.noClone', { name: this.nameOf(helper), repo: a.repo }));
     const o = a.options;
     const options: WorkOptions = { model: o.model, effort: o.effort, permissions: o.permissions, worktree: o.worktree, resume: o.resume };
+    // the same start again (its answer was lost in a cut) keeps its id
+    const same = [helper, a.roomId, a.repo, a.key ?? '', String(options.worktree ?? ''), a.prompt].join('\u0000'), now = Date.now();
+    for (const [k, p] of this.pendingStarts) if (now - p.at > START_RETRY_MS) this.pendingStarts.delete(k);
+    const id = this.pendingStarts.get(same)?.id ?? a.id;
+    this.pendingStarts.set(same, { id, at: now });
+    this.records[id] = { helper, roomId: a.roomId };
+    const ids = Object.keys(this.records);
+    if (ids.length > 2000) for (const old of ids.slice(0, ids.length - 2000)) delete this.records[old];
+    this.save();
+    const r = await this.request<SessionSummary>(helper, 'start', { id, roomId: a.roomId, repo: a.repo, prompt: a.prompt, options });
+    this.pendingStarts.delete(same);
+    // placed once it really started there
     if (a.key) this.place(a.repo, a.key, helper);
-    const r = await this.request<SessionSummary>(helper, 'start', { id: a.id, roomId: a.roomId, repo: a.repo, prompt: a.prompt, options });
     this.mirror(helper, { id: helper, name: this.nameOf(helper) }, r);
-    return r;
+    return { ...r, roomId: a.roomId };
   }
 
   /** An action on a helper's conversation: sent now, or held until the helper is back (in order) */
@@ -374,6 +400,8 @@ export class HelperHub {
   }
 }
 
+// how long a start whose answer was lost is still the same start when asked again
+const START_RETRY_MS = 10 * 60_000;
 const reserveOf = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : DEFAULT_RESERVE; };
 
 /** The DATOS folder's place for the helpers' list (server/state.ts: DATA) */

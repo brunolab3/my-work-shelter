@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LogInput, HistoryElement, Visitor } from '@shared/protocol';
 import { MODELS, EFFORTS, PERMISSION_MODES } from '@shared/protocol';
 import { chromeAllowed } from '@shared/chrome';
-import { helpersWithRepo } from '@shared/helpers';
+import { autoPlace, helpersWithRepo } from '@shared/helpers';
 import { t, tIs, trBio } from '@shared/language';
 import { juego, type DwellerSummary } from '../gameState';
 import { live, client, addNotice, loadHistory } from '../../net/client';
@@ -211,9 +211,12 @@ export function New({ h, p, resume, goBack }: { h: DwellerSummary; p: TabCom; re
   const repo = live.use(e => e.repos[h.room]?.github);
   const helpers = live.use(e => e.helpers);
   const where = resume || workIn || !ofProject ? [] : helpersWithRepo(helpers, repo);
-  const [machine, setMachine] = useState('');
+  // until the Overseer picks one, the machine with the most plan left (autoPlace)
+  const masterUsage = live.use(e => e.planLimits);
+  const [machine, setMachine] = useState<string | undefined>(undefined);
   const machines = where.length ? [{ id: '', name: helpers!.master }, ...where.map(m => ({ id: m.id, name: m.name }))] : [];
-  const onMachine = machines.some(m => m.id === machine) ? machine : '';
+  const picked = machine ?? autoPlace(helpers, repo, masterUsage);
+  const onMachine = machines.some(m => m.id === picked) ? picked : '';
   const [row, setRow] = useState(0); // 0 text, 1 model, 2 effort, 3 permissions, 4 worktree, 5 Chrome, 6 where
   const [transcript, setTranscript] = useState<LogInput[] | null>(null);
   const [error, setError] = useState('');

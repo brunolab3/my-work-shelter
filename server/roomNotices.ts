@@ -95,6 +95,8 @@ export interface CtxRooms {
   resume?(roomId: string, cwd: string, prompt: string): Promise<string | undefined>;
   // the worktree a conversation runs in (its cwd inside one), its branch, and whether the repo has a `local` branch
   worktreeOfSession?(roomId: string, sessionId: string): Promise<{ path: string; branch: string; local: boolean; main: string } | undefined>;
+  // the helper machine a conversation runs on (server/helpers.ts), if not this one: its worktree is that machine's
+  machineOf?(sessionId: string): string | undefined;
   // the game's own cleanup of a worktree, with no session (worktreeCleanup.ts); without it, the cleanup thread
   cleanup?: Pick<WorktreeCleanup, 'request'>;
 }
@@ -293,6 +295,9 @@ async function route(ctx: CtxRooms, since: string, origin: RoomInfo | undefined,
 
 // a worktree's cleanup: the game's own (worktreeCleanup.ts), which checks the worktree now and acts once this turn ends
 export async function requestCleanup(ctx: CtxRooms, since: string, fromSession: string | undefined, note?: string): Promise<{ ok: boolean; text: string }> {
+  // a worktree on a helper machine is never this one's, even with the same path
+  const machine = fromSession ? ctx.machineOf?.(fromSession) : undefined;
+  if (machine) return { ok: false, text: tr('tool.cleanup.onHelper', { machine }) };
   const wt = fromSession ? await ctx.worktreeOfSession?.(since, fromSession) : undefined;
   if (!wt) return { ok: false, text: tr('tool.cleanup.notInWorktree') };
   if (ctx.cleanup) return ctx.cleanup.request({ roomId: since, room: ctx.rooms().find(s => s.id === since)?.name ?? since, main: wt.main, path: wt.path, branch: wt.branch, local: wt.local, note: note?.trim() || undefined });

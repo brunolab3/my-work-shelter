@@ -16,9 +16,9 @@ const ANSWER_MS = 3 * 60_000;
 /** What both ends keep of a seat once paired: the PSK's identity is the seat's id */
 export interface Paired { seat: string; name: string; psk: string }
 
-const KEY_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');   // DER of an X25519 public key, before its 32 bytes
-const rawPub = (k: KeyObject) => k.export({ type: 'spki', format: 'der' }).subarray(KEY_PREFIX.length);
-const pubOf = (raw: Buffer) => createPublicKey({ key: Buffer.concat([KEY_PREFIX, raw]), format: 'der', type: 'spki' });
+// raw 32-byte X25519 public keys on the wire, through JWK (its `x` is the key itself)
+const rawPub = (k: KeyObject) => Buffer.from(k.export({ format: 'jwk' }).x!, 'base64url');
+const pubOf = (raw: Buffer) => createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: raw.toString('base64url') }, format: 'jwk' });
 const hex = (v: unknown, bytes: number) => typeof v === 'string' && new RegExp(`^[0-9a-f]{${bytes * 2}}$`).test(v) ? Buffer.from(v, 'hex') : undefined;
 
 /** The code both screens show: the master's key and nonce first */
