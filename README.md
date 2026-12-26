@@ -37,7 +37,7 @@ doesn't try to be:
 - **It's meant to be changed by an agent.** [`AGENTS.md`](AGENTS.md) (the rules) and [`docs/map.md`](docs/map.md) (every feature) describe it for Claude Code and
   Codex, and the shelter itself has a room, the **Command Bridge**, whose dweller works on the game's repo: you ask it
   for a change from inside and apply it without closing anything.
-- **The choices are debatable.** macOS first (Windows partial), shelter aesthetics, read-only integrations… They're choices of this
+- **The choices are debatable.** macOS first (Windows from source), shelter aesthetics, read-only integrations… They're choices of this
   version, not principles of the project (except the privacy and security ones, which are worth keeping: see below).
 
 ### No pull requests or issues
@@ -93,10 +93,9 @@ Some tips:
 ## Requirements
 
 - macOS (Apple Silicon or Intel). Voice dictation needs macOS 26; everything else, any recent macOS.
-- Windows 10/11: partial (from source, `shelter.ps1`). Not there yet: stopping what dwellers leave running (the
-  process reaper and stopping what works inside a worktree before removing it read `ps` and `lsof`, so a dev server
-  can outlive its conversation and keep a worktree's files locked), the keychain (secrets), opening files with the
-  Mac's `open` in a few places, the Trash and attachment thumbnails (`sips`).
+- Windows 10/11 (from source, `shelter.ps1`; not yet run on a Windows computer): like macOS, except what only the Mac
+  has (Mail and Calendar, opening conversations in iTerm or Terminal) and HEIC attachments, which go only as their
+  path. A Windows master in shared shelters needs OpenSSH Server 8.1 or later.
 - [Claude Code](https://docs.claude.com/claude-code) installed and signed in (`claude` and then `/login` in a
   terminal). Sessions consume your plan's limits, as if you worked in the terminal.
 - Optional: [`gh`](https://cli.github.com) signed in (pull requests, PR reviews, contributions and GitHub

@@ -99,12 +99,17 @@ It is designed as a local application for a single person on their Mac:
   shell (each program started by its path with its arguments): File Explorer for folders and to show a file, the default
   app only for pages, images and PDFs, and Cursor or VS Code by their `.exe` (else Notepad) for text (`server/open.ts`;
   paths always quoted and passed verbatim, since File Explorer splits an unquoted one at its commas).
-- **Windows (partial support)**: the server's 0600 on `DATOS/token` means nothing there, so `shelter.ps1` cuts the data
+- **Windows**: the server's 0600 on `DATOS/token` means nothing there, so `shelter.ps1` cuts the data
   folder's inherited permissions and leaves it to the user and SYSTEM (`icacls`), and warns when the game's folder is
   outside the user's profile (folders under `C:\` are writable by other accounts by default). The portable Node it may
   download goes to `%LOCALAPPDATA%` and runs only if it matches the official SHA-256 sum. The terminal host's named
   pipe, which any local account can list, has a random name, new for each host and kept in `DATOS/terminal-pipe`
-  (`server/terminals.ts`), so nobody can create it first and receive the terminals' environment.
+  (`server/terminals.ts`), so nobody can create it first and receive the terminals' environment. What macOS does with
+  `ps -E`, `lsof`, `security`, `trash` and `sips`, Windows does from Windows PowerShell by its path (never cmd.exe),
+  the script in `-EncodedCommand` and its data (secrets, paths) through stdin, never argv (`server/windowsPowerShell.ts`).
+  Its process snapshot reads, for the user's own processes, the command line, working folder and only the
+  conversation's mark from each environment (`server/windowsProcesses.ts`); an orphan is a process whose parent is
+  gone or started after it, since Windows reuses PIDs.
 - **Stopping processes** (`server/processReaper.ts`, `server/sessionProcesses.ts`): besides a conversation closed by
   the Overseer and the chip's Stop, the game stops on its own only processes that carry a dweller conversation's mark
   in their environment (`WORK_SHELTER_CONVERSATION`, set on each dweller's `claude` and inherited by what it runs) and
@@ -143,7 +148,8 @@ It is designed as a local application for a single person on their Mac:
   with and never opening windows of its own (login popups load inside). The «Web» browser, which shows any https site
   a reply links when you choose «Open in the game», is one of them, sandboxed the same way, in a separate session
   (`persist:web`, apart from the work sites' logins) with no permission but writing the clipboard.
-- **Secrets**: in the macOS keychain, not in the repo or in `.data/`; integrations ask for read-only permissions.
+- **Secrets**: in the macOS keychain or, on Windows, encrypted with DPAPI for the user's account (`DATOS/secrets/*.dpapi`,
+  `server/integrations/keychain.ts`), never in the repo or in plain text; integrations ask for read-only permissions.
   The borrowed sessions of `gh` (`gh auth token`) and `gws` (`gws auth export --unmasked`, for Google) are read when
   needed and never stored; their access tokens live in memory only.
 - **Slack in the career ladder's Friday digest** (`server/workLog.ts`): the Planning digest's session reads your
@@ -214,7 +220,8 @@ What it **doesn't** cover, by design or because nobody has solved it:
   Auth0…) and their redirects can lead to pages that aren't the site's, with no address bar in view.
 - **Other processes of your user** can read the keychain secrets without warning: they're stored with
   `/usr/bin/security`, so the item's trusted app is `security` itself (accepted to avoid native dependencies; that's
-  why integrations ask for minimal, read-only permissions).
+  why integrations ask for minimal, read-only permissions). The same on Windows: any process of the user's account can
+  ask DPAPI to decrypt them.
 - **The Linear key**, if you save it, goes into the environment of the Planning room's sessions, whose MCP can write to
   Linear (see `docs/integrations-usage.md`).
 - **Other macOS accounts** on the same machine haven't been considered thoroughly: if you share the Mac, assume they
