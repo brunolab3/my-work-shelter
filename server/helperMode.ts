@@ -69,6 +69,8 @@ export interface HelperLinkOptions {
   onRoster?(list: unknown): void;
   moved?(): Moved[];
   onWelcome?(taken: Moved[]): void;
+  // the conversations the master owns here, kept across a restart of this shelter (SeatCache)
+  owned?: { load(): string[]; save(ids: string[]): void };
   statusMs?: number; retryMs?: number; maxRetryMs?: number; pingMs?: number; deadMs?: number;
 }
 
@@ -116,25 +118,36 @@ export class HelperLink {
   /** Stops the link and its tunnel for good (leaving the master) */
   quit = () => this.stop();
 
+  // only the master's conversations cross, never this shelter's own (its Overseer's work stays here): state, only the
+  // newest matters and each hello carries all of them, so sent while up and never queued; the rest is reliable.
+  // Attached while started, so a link that stopped (left, removed) leaves the shared session list alone
+  private listeners: [string, (...a: any[]) => void][] = [
+    ['session', (r: SessionSummary) => { if (this.up && this.owned.has(r.id)) this.link?.write({ t: 'session', s: fit(r) }); }],
+    ['entries', (id: string, entries: LogInput[]) => { if (this.owned.has(id)) for (const e of entries) this.reliable({ t: 'entries', id, entries: [fit(e)] }); }],
+    ['text', (id: string, delta: string) => { if (this.owned.has(id)) this.text(id, delta); }],
+    ['commands', (id: string, commands: unknown) => { if (this.owned.has(id)) this.reliable({ t: 'commands', id, commands: fit(commands) }); }],
+    ['removed', (id: string) => { if (this.owned.has(id)) { this.reliable({ t: 'removed', id }); this.disown(id); } }],
+  ];
+
   constructor(private o: HelperLinkOptions) {
     this.dial = new Redial({ connect: o.connect, onSocket: s => this.socket(s), retryMs: o.retryMs, maxRetryMs: o.maxRetryMs });
-    const s = o.sessions;
-    // state: only the newest matters, and each hello carries all of them: sent while up, never queued
-    s.on('session', (r: SessionSummary) => { if (this.up) this.link?.write({ t: 'session', s: fit(r) }); });
-    s.on('entries', (id: string, entries: LogInput[]) => { for (const e of entries) this.reliable({ t: 'entries', id, entries: [fit(e)] }); });
-    s.on('text', (id: string, delta: string) => this.text(id, delta));
-    s.on('commands', (id: string, commands: unknown) => this.reliable({ t: 'commands', id, commands: fit(commands) }));
-    s.on('removed', (id: string) => this.reliable({ t: 'removed', id }));
+    for (const id of o.owned?.load() ?? []) this.owned.add(id);
   }
+  private own(id: string) { if (this.owned.has(id)) return; this.owned.add(id); this.o.owned?.save([...this.owned]); }
+  private disown(id: string) { if (this.owned.delete(id)) this.o.owned?.save([...this.owned]); }
+  /** The master's conversations here, as they are now */
+  private mine() { return this.o.sessions.list().filter(s => this.owned.has(s.id)).slice(-HELLO_IDS); }
 
   start() {
     if (!this.stopped) return;
     this.stopped = false;
+    for (const [ev, f] of this.listeners) this.o.sessions.on(ev, f);
     this.dial.start();
     this.statusTimer = setInterval(() => { if (this.up) this.link?.write({ t: 'status', ...this.status() }); }, this.o.statusMs ?? 60_000);
     this.statusTimer.unref();
   }
   stop() {
+    if (!this.stopped) for (const [ev, f] of this.listeners) this.o.sessions.off(ev, f);
     this.stopped = true;
     this.dial.stop();
     clearInterval(this.statusTimer); clearTimeout(this.textTimer); clearTimeout(this.ackTimer);
@@ -165,7 +178,7 @@ export class HelperLink {
       },
     });
     this.link = link; this.up = false;
-    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.o.sessions.list().slice(-HELLO_IDS).map(s => s.id), moved: this.o.moved?.() ?? [] });
+    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.mine().map(s => s.id), moved: this.o.moved?.() ?? [] });
   }
 
   private frame(link: FrameLink, f: Frame) {
@@ -177,11 +190,11 @@ export class HelperLink {
       for (const x of this.outbox.since(Number(f.seen) || 0)) link.write(x);
       // its conversations as they are now, one frame each (the hello only names them, so it never outgrows a frame)
       // what each side continued of the other's while split: ours are the master's to drive now, its are closed here
-      for (const m of this.o.moved?.() ?? []) this.owned.add(m.to);
+      for (const m of this.o.moved?.() ?? []) this.own(m.to);
       const taken = movedList(f.taken);
-      for (const m of taken) this.owned.delete(m.from);
+      for (const m of taken) this.disown(m.from);
       this.o.onWelcome?.(taken);
-      for (const s of this.o.sessions.list().slice(-HELLO_IDS)) link.write({ t: 'session', s: fit(s) });
+      for (const s of this.mine()) link.write({ t: 'session', s: fit(s) });
       this.up = true; this.dial.up();
       for (const w of this.waiters.splice(0)) w();
       this.o.log?.(`helper: connected to ${this.master}`);
@@ -238,7 +251,7 @@ export class HelperLink {
     const op = f.op as SessionOp, id = String(f.id ?? ''), a = (f.args && typeof f.args === 'object' ? f.args : {}) as Record<string, any>;
     if (!SESSION_OPS.includes(op)) return;
     const s = this.o.sessions;
-    if (!s.list().some(x => x.id === id)) return;
+    if (!this.owned.has(id) || !s.list().some(x => x.id === id)) return;
     const origin = originOf(a.origin);
     switch (op) {
       case 'send': s.send(id, String(a.text ?? ''), [], origin ?? { kind: 'overseer' }); break;
@@ -258,6 +271,8 @@ export class HelperLink {
     const reply = (x: Record<string, unknown>) => link.write({ t: 'res', rid: f.rid, ...x });
     try {
       const s = this.o.sessions;
+      // a request about a conversation: only the master's own here
+      if (f.op !== 'start' && !this.owned.has(String(a.id))) throw new Error(t('server.unknownSession'));
       switch (f.op) {
         case 'start': return reply({ data: fit(await this.startHere(a)) });
         case 'page': {
@@ -278,7 +293,7 @@ export class HelperLink {
   private async startHere(a: Record<string, any>): Promise<SessionSummary> {
     // the same start again (the master lost the answer in a cut): the conversation it already started
     const had = this.o.sessions.list().find(s => s.id === String(a.id));
-    if (had) return had;
+    if (had) { if (!this.owned.has(had.id)) throw new Error(t('server.unknownSession')); return had; }
     const repo = String(a.repo ?? '').toLowerCase();
     const clone = this.o.repos().find(r => r.repo.toLowerCase() === repo);
     if (!clone) throw new Error(t('helpers.noClone', { name: this.o.name, repo: a.repo }));
@@ -294,7 +309,7 @@ export class HelperLink {
     const key = typeof options.worktree === 'string' ? taskKey(worktreeTask({ path: options.worktree })) : undefined;
     const there = key ? taskWorktreeHere(clone.path, key) : undefined;
     if (there) { options.cwd = there; delete options.worktree; }
-    this.owned.add(String(a.id));
+    this.own(String(a.id));
     return this.o.sessions.start(String(a.roomId), clone.path, String(a.prompt ?? ''), options, [], String(a.id));
   }
 
@@ -404,6 +419,8 @@ export interface HelperConfig {
   memoryThreshold?: number;
   // the master's seat link port (through SSH, the forward's local end)
   linkPort: number;
+  // the master's own link port (through SSH, where the forward goes there)
+  masterPort: number;
 }
 
 /** From DATOS/helper.json and the environment (SHELTER_MASTER, SHELTER_SEAT_PSK...): the environment wins */
@@ -422,36 +439,45 @@ export function helperConfig(data: string, env = process.env): HelperConfig {
     reposRoot: path.resolve(String(env.SHELTER_HELPER_REPOS ?? f.reposRoot ?? path.join(os.homedir(), 'repos')).replace(/^~(?=$|[\\/])/, os.homedir())),
     memoryThreshold: Number.isFinite(Number(f.memoryThreshold)) ? Number(f.memoryThreshold) : undefined,
     linkPort: num(env.SHELTER_HELPER_LINK_PORT ?? f.linkPort, HELPER_PORT),
+    masterPort: num(env.SHELTER_MASTER_LINK_PORT ?? f.masterPort ?? f.linkPort, HELPER_PORT),
   };
 }
 
 /** The ssh arguments for this helper's forwards */
 export function tunnelArgs(c: HelperConfig): string[] {
-  const args = sshLine(c.master!, { key: c.key, linkPort: c.linkPort });
+  const args = sshLine(c.master!, { key: c.key, linkPort: c.linkPort, masterPort: c.masterPort });
   return c.sshPort ? ['-p', String(c.sshPort), ...args] : args;
 }
 
 /** A shelter that is a worker (server/main.ts, with DATOS/helper.json or SHELTER_SEAT_ID): the link to its master over
  *  this shelter's own sessions, its clones scanned for the master's rooms, and the SSH tunnel if it goes through one.
  *  Undefined without a seat. The rest (its reaper, its memory threshold, its trusted folders, its page) is the shelter's */
-export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void }): HelperLink | undefined {
+export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void; keyRetryMs?: number }): HelperLink | undefined {
   const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
   if (!c.seat && !c.psk) return undefined;
   if (!/^[0-9a-f]{12}$/.test(c.seat) || (c.psk && !/^[0-9a-f]{64}$/.test(c.psk))) { o.log(t('helpers.noToken')); return undefined; }
   // its key: the keychain's (DPAPI on Windows); one given by SHELTER_SEAT_PSK, or still in helper.json from before (moved
   // to the keychain and out of the file)
-  let psk = c.psk;
+  let psk = c.psk, gone = false;
   const key = (async () => {
     const file = path.join(o.data, 'helper.json');
     let j: Record<string, unknown> = {};
     try { j = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none */ }
+    // (if the keychain can't take it now, it stays in the file and is moved at the next start)
     if (typeof j.psk === 'string' && j.psk === psk) {
-      await saveSecret(seatKeyAccount(c.seat), psk);
-      delete j.psk;
-      writeFileSync(file + '.tmp', JSON.stringify(j, null, 2), { mode: 0o600 }); renameSync(file + '.tmp', file);
+      try {
+        await saveSecret(seatKeyAccount(c.seat), psk);
+        delete j.psk;
+        writeFileSync(file + '.tmp', JSON.stringify(j, null, 2), { mode: 0o600 }); renameSync(file + '.tmp', file);
+      } catch (e) { o.log(`worker: the keychain: ${(e as Error).message}`); }
     }
-    psk ||= (await readSecret(seatKeyAccount(c.seat)).catch(() => null)) ?? '';
+    // a keychain that fails (locked, DPAPI busy) is tried again, never taken as «no key»
+    for (let wait = o.keyRetryMs ?? 5000; !psk && !gone; wait = Math.min(wait * 2, 60_000)) {
+      try { psk = (await readSecret(seatKeyAccount(c.seat))) ?? ''; if (!psk) break; }
+      catch (e) { o.log(`worker: the keychain: ${(e as Error).message}; trying again`); await new Promise(r => setTimeout(r, wait).unref()); }
+    }
+    if (gone) return false;
     if (!/^[0-9a-f]{64}$/.test(psk)) { o.log(t('helpers.noToken')); return false; }
     return true;
   })().catch(e => { o.log(`worker: ${(e as Error).message}`); return false; });
@@ -473,13 +499,14 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
     // split: this shelter carries on alone; its pages reopen on it, so the notice waits for them a moment
     onDown: reason => { seat.split(reason); o.onChange?.(); setTimeout(() => o.notice?.('warning', t('seats.split', { name: link.master ?? '?', why: t(`seats.why.${reason}`) })), 3000).unref(); },
     moved: () => seat.pending,
+    owned: { load: () => seat.owned, save: ids => seat.setOwned(ids) },
     onWelcome: taken => { seat.told(); void closeTaken(o.sessions, taken, link, o.notice); },
   });
   link.seat = seat;
   // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;
   link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); o.onRemoved?.(); };
-  link.quit = () => { tunnel?.stop(); link.stop(); };
+  link.quit = () => { gone = true; tunnel?.stop(); link.stop(); };
   if (c.master) {
     tunnel = new SshTunnel(tunnelArgs(c), { log: o.log, onStart: () => setTimeout(() => { void scanned.then(() => link.start(), () => {}); }, 1500) });
     tunnel.start();

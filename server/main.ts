@@ -2111,9 +2111,10 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     }
     case 'takeoverAnswer': {
       const ssh = typeof m.ssh === 'string' && /^[\w.@-]{1,200}$/.test(m.ssh.trim()) ? m.ssh.trim() : undefined;
-      const p = offer.answer(String(m.id), !!m.accept);
+      let p;
+      try { p = await offer.answer(String(m.id), !!m.accept, x => writeSeat(DATA, x, ssh)); }
+      catch (err) { broadcast({ t: 'notice', level: 'error', text: t('seats.keepFailed', { error: (err as Error).message }) }); break; }
       if (!p) break;
-      await writeSeat(DATA, p, ssh);
       worker = startSeat();
       broadcast({ t: 'notice', level: 'info', text: t('seats.nowWorker', { name: p.name }) });
       broadcast({ t: 'helpers', helpers: helpersNow() });

@@ -123,8 +123,10 @@ export const machineName = (v: unknown, fallback = 'Helper') => String(typeof v 
 /** The line the helper runs to reach the master: one local forward, to the seat link, bound to 127.0.0.1 only. The
  *  master's game port is never forwarded: the worker's own page shows the master's shelter through the link
  *  (server/seatRelay.ts) */
-export function sshLine(target: string, o: { key?: string; linkPort?: number } = {}): string[] {
+// linkPort: the forward's local end here; masterPort: the master's link port there (SHELTER_HELPER_PORT on the master,
+// learnt at takeover), the one its authorized_keys line permits
+export function sshLine(target: string, o: { key?: string; linkPort?: number; masterPort?: number } = {}): string[] {
   const link = o.linkPort ?? HELPER_PORT;
   return ['-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'BatchMode=yes',
-    '-L', `127.0.0.1:${link}:127.0.0.1:${HELPER_PORT}`, ...o.key ? ['-i', o.key] : [], target];
+    '-L', `127.0.0.1:${link}:127.0.0.1:${o.masterPort ?? HELPER_PORT}`, ...o.key ? ['-i', o.key] : [], target];
 }

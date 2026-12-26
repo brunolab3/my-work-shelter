@@ -97,8 +97,12 @@ try {
   const seatFile = JSON.parse(readFileSync(path.join(W1.DATA, 'helper.json'), 'utf8'));
   check(/^[0-9a-f]{12}$/.test(seatFile.seat) && !seatFile.psk && (statSync(path.join(W1.DATA, 'helper.json')).mode & 0o077) === 0, 'its seat in a file only this account reads, its key not there (the keychain)');
   check(await until(() => !W1.page.helpers?.offer, 5000) && await closed(PORTS.w1pair), 'the offer closed once accepted');
+  check(seatFile.masterPort === PORTS.link, `it knows the master's own link port (${seatFile.masterPort}), where an SSH forward must go`);
   const relayed = await page(W1);
   check(await until(() => relayed.you && relayed.helpers?.helpers?.some(h => h.name === 'W1'), 15000), `a new page of W1 shows the master's shelter, and knows it is W1's screen (${JSON.stringify(relayed.you)})`);
+  // a message too big for the link: the page hears it instead of waiting forever
+  relayed.ws.send(JSON.stringify({ t: 'hello', pad: 'x'.repeat(10_300_000) }));
+  check(await until(() => relayed.notices.some(n => n.level === 'error' && /MB/.test(n.text)), 15000), 'a message too big to relay: the page gets an error, not silence');
   relayed.ws.close();
 
   // W2 refuses once (nothing kept), then accepts
@@ -130,7 +134,13 @@ try {
     sid = st.data;
     check(!st.error && await until(() => ['idle', 'finished'].includes(M.page.sessions[sid]?.state), 120000), `a conversation on the master: ${st.error ?? M.page.sessions[sid]?.state}`);
     W1.page.send({ t: 'action', name: 'recruit', data: { path: w1Repo } });
-    await until(() => W1.page.state?.rooms?.some(x => x.path && path.resolve(x.path) === path.resolve(w1Repo)), 20000);
+    let roomW = null;
+    await until(() => (roomW = W1.page.state?.rooms?.find(x => x.path && path.resolve(x.path) === path.resolve(w1Repo))?.id), 20000);
+    // W1's own Overseer works in a conversation of its own (its page opened before joining stays on W1): it never reaches the master
+    const own = await W1.page.ask({ t: 'start', roomId: roomW, prompt: 'Reply only with the word MINE.', options: { model: 'haiku' } });
+    check(!own.error && await until(() => ['idle', 'finished'].includes(W1.page.sessions[own.data]?.state), 120000), `a conversation of W1's own: ${own.error ?? W1.page.sessions[own.data]?.state}`);
+    await sleep(1500);
+    check(!M.page.sessions[own.data], 'W1\'s own conversation is not on the master');
     await sleep(3000);   // the roster follows within 2 s
   }
   await M.stop();
@@ -167,6 +177,16 @@ try {
   screen.send({ t: 'seatLeave' });
   check(await until(() => !helperOf('W1') && W1.page.helpers && !W1.page.helpers.worker, 15000), 'W1 stopped working for the master: gone from its list, and on its own again');
   check(!JSON.parse(readFileSync(path.join(W1.DATA, 'helper.json'), 'utf8')).seat, 'its seat deleted on W1');
+  // and paired again, from scratch: it works as the first time
+  W1.page.send({ t: 'seatOpen', on: true });
+  await until(() => W1.page.helpers?.offer, 5000);
+  W1.page.takeover = null;
+  const again = M.page.ask({ t: 'seatConnect', host: '127.0.0.1', port: PORTS.w1pair });
+  await until(() => W1.page.takeover, 10000);
+  W1.page.send({ t: 'takeoverAnswer', id: W1.page.takeover.id, accept: true });
+  check(!(await again).error && await until(() => helperOf('W1')?.connected, 30000), 'W1 paired again after leaving: connected');
+  M.page.send({ t: 'helperRemove', id: helperOf('W1').id });
+  await until(() => !helperOf('W1'), 10000);
   // the seat keys live in this Mac's keychain (accounts seats.<id> and seat.<id>): W2 removed too, so none is left
   const w2 = helperOf('W2')?.id;
   check(!!w2 && !JSON.stringify(JSON.parse(readFileSync(path.join(M.DATA, 'helpers', 'helpers.json'), 'utf8'))).includes('psk') && !readFileSync(path.join(W2.DATA, 'helper.json'), 'utf8').includes('psk'), 'no seat key in either JSON file (they are in the keychain)');

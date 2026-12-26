@@ -33,6 +33,7 @@ export const HELPERS: Record<string, LocalizedText> = {
   'seats.noRoom': { es: '☁ Este refugio no tiene una sala de {repo}: clónalo aquí y vuelve a probar.', en: '☁ This shelter has no room for {repo}: clone it here and try again.' },
   'seats.files.local': { es: 'Tu carpeta es el worktree de la tarea en este ordenador.', en: 'Your folder is the task\'s worktree on this computer.' },
   'seats.files.fetched': { es: 'Tu carpeta tiene su rama {branch}, traída de origin: lo que no se subió sigue en {from}.', en: 'Your folder has its branch {branch}, fetched from origin: what wasn\'t pushed stays on {from}.' },
+  'seats.files.kept': { es: 'Tu carpeta tiene la rama {branch} de este ordenador, que tiene commits que origin no tiene: no se ha juntado con la de origin; compáralas antes de seguir.', en: 'Your folder has this computer\'s branch {branch}, which has commits origin lacks: it was not merged with origin\'s; compare them before going on.' },
   'seats.files.fresh': { es: 'Su rama no está en origin: empiezas en un worktree nuevo desde la rama principal, y lo que cambió sigue en {from}.', en: 'Its branch is not on origin: you start in a new worktree from the main branch, and what it changed stays on {from}.' },
   'seats.files.main': { es: 'Trabajaba en la copia principal del repo.', en: 'It worked in the repo\'s main copy.' },
   'seats.handover': { es: 'Continúas una conversación que trabajaba en {from}, que {why}. Su historial completo sigue allí; aquí solo llega esto.\n\nTítulo: {title}\n{files}\n\nSus últimas palabras allí:\n\n{last}\n\nAntes de seguir, mira el plan de la tarea y la historia de la rama, y di qué das por hecho y qué no.', en: 'You are continuing a conversation that was working on {from}, which {why}. Its full history stays there; only this comes here.\n\nTitle: {title}\n{files}\n\nIts last words there:\n\n{last}\n\nBefore going on, read the task\'s plan and the branch\'s history, and say what you take as done and what not.' },
@@ -83,6 +84,8 @@ export const HELPERS: Record<string, LocalizedText> = {
   'seats.sshTarget': { es: 'Llegar por SSH (opcional)', en: 'Reach it through SSH (optional)' },
   'seats.accept': { es: 'Aceptar', en: 'Accept' },
   'seats.refuse': { es: 'Rechazar', en: 'Refuse' },
+  'seats.keepFailed': { es: '☁ No se pudo guardar la clave de la plaza ({error}): se ha rechazado, nada queda a medias en ningún lado. Vuelve a probar.', en: '☁ Could not store the seat\'s key ({error}): it was refused, nothing is left half done on either side. Try again.' },
+  'seats.tooBig': { es: '☁ Un mensaje de {mb} MB no cabe por el enlace con el otro refugio: no se ha enviado.', en: '☁ A {mb} MB message doesn\'t fit through the link with the other shelter: it was not sent.' },
   'seats.light': { es: '☁ {name} {why}', en: '☁ {name} {why}' },
 
   // ---------------------------------------------------------------- client: the panel, the light, the picker

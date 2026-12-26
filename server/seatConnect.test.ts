@@ -6,7 +6,7 @@ import path from 'node:path';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { ConnectOffer, discover, forgetSeat, writeSeat } from './seatConnect.ts';
 import { requestTakeover } from './seatPairing.ts';
-import { helperConfig } from './helperMode.ts';
+import { helperConfig, tunnelArgs } from './helperMode.ts';
 import { keychainMemory, useKeychain } from './integrations/keychain.ts';
 
 const keychain = keychainMemory();
@@ -45,8 +45,10 @@ describe('the connect offer', () => {
     await until(() => !!offer.shown() && !!code);
     const shown = offer.shown()!;
     expect(shown).toMatchObject({ name: 'MacBook', from: '127.0.0.1', code });
-    expect(offer.answer('nope', true)).toBeUndefined();   // another request's id: nothing
-    const mine = offer.answer(shown.id, true)!;
+    expect(await offer.answer('nope', true)).toBeUndefined();   // another request's id: nothing
+    const kept: string[] = [];
+    const mine = (await offer.answer(shown.id, true, async p => { kept.push(p.psk); }))!;
+    expect(kept).toEqual([mine.psk]);   // stored before the master heard it
     const theirs = await asked;
     expect(mine).toMatchObject({ seat: theirs.seat, psk: theirs.psk, name: 'MacBook', from: '127.0.0.1', linkPort: 3780 });
     expect(offer.open).toBe(false);
@@ -57,7 +59,7 @@ describe('the connect offer', () => {
     const { offer, port } = await open();
     const asked = requestTakeover({ host: '127.0.0.1', port, name: 'MacBook', linkPort: 3780, onCode: () => {} });
     await until(() => !!offer.shown());
-    expect(offer.answer(offer.shown()!.id, false)).toBeUndefined();
+    expect(await offer.answer(offer.shown()!.id, false)).toBeUndefined();
     await expect(asked).rejects.toThrow('refused');
     expect(offer.open).toBe(true);
   });
@@ -88,6 +90,9 @@ describe('the seat file', () => {
       // through SSH: the link goes over the forward's local end
       await writeSeat(dir, { seat: 'abcdefabcdef', psk: 'c'.repeat(64), name: 'MacBook', from: '192.168.1.5', linkPort: 3780 }, 'me@100.64.0.1');
       expect(helperConfig(dir, {})).toMatchObject({ master: 'me@100.64.0.1', host: '127.0.0.1' });
+      // the forward goes to the master's own link port, the one its authorized_keys line permits (not always 3780)
+      await writeSeat(dir, { seat: 'abcdefabcdef', psk: 'c'.repeat(64), name: 'MacBook', from: '192.168.1.5', linkPort: 4780 }, 'me@100.64.0.1');
+      expect(tunnelArgs(helperConfig(dir, {}))).toContain('127.0.0.1:4780:127.0.0.1:4780');
       forgetSeat(dir);
       const left = JSON.parse(readFileSync(path.join(dir, 'helper.json'), 'utf8'));
       expect(left).toEqual({ reposRoot: '~/code', memoryThreshold: 8000 });

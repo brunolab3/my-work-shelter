@@ -24,7 +24,7 @@ describe('takeover', () => {
     expect(req!.from).toBe('127.0.0.1');
     expect(req!.code).toMatch(/^\d{6}$/);
     expect(req!.code).toBe(masterCode);
-    const mine = req!.accept();
+    const mine = await req!.accept();
     const theirs = await asked;
     expect(theirs).toEqual({ seat: mine.seat, name: 'Ideapad', psk: mine.psk });
     expect(mine.name).toBe('MacBook');
@@ -44,6 +44,16 @@ describe('takeover', () => {
     await until(() => badClosed);
     expect(badSecure).toBe(false);
     ok.destroy(); srv.close();
+  });
+
+  it('accepted but the key can\'t be stored on the worker: the master hears «refused», so neither side keeps the seat', async () => {
+    let req: TakeoverRequest | undefined;
+    const l = await worker(r => { req = r; });
+    const asked = requestTakeover({ host: '127.0.0.1', port: l.port(), name: 'MacBook', linkPort: 3780, onCode: () => {} });
+    await until(() => !!req);
+    await expect(req!.accept(async () => { throw new Error('keychain locked'); })).rejects.toThrow('keychain locked');
+    await expect(asked).rejects.toThrow('refused');
+    l.stop();
   });
 
   it('refused on the worker: the master hears it and nothing is kept', async () => {

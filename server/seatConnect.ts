@@ -109,15 +109,17 @@ export class ConnectOffer {
   shown(): TakeoverShown | undefined { const r = this.req; return r && { id: r.id, name: r.name, from: r.from, code: r.code }; }
   private request(r: TakeoverRequest) { this.req = { ...r, id: String(++this.n) }; this.o.onChange(); }
   private drop() { this.req = undefined; this.o.onChange(); }
-  /** The Overseer's answer on this screen: accepted, the seat's key (and the master's address); the offer closes */
-  answer(id: string, accept: boolean): (Paired & { from: string; linkPort: number }) | undefined {
+  /** The Overseer's answer on this screen: accepted, `keep` stores the seat (its key, the master's address) before the
+   *  master hears it, and the offer closes; if storing fails, the master hears «refused» and this throws */
+  async answer(id: string, accept: boolean, keep?: (p: Paired & { from: string; linkPort: number }) => Promise<void>): Promise<(Paired & { from: string; linkPort: number }) | undefined> {
     const r = this.req;
     if (!r || r.id !== id) return undefined;
     this.req = undefined;
     if (!accept) { r.refuse(); this.o.onChange(); return undefined; }
-    const p = r.accept();
-    this.stop();
-    return { ...p, from: r.from, linkPort: r.linkPort };
+    try {
+      const p = await r.accept(async x => keep?.({ ...x, from: r.from, linkPort: r.linkPort }));
+      return { ...p, from: r.from, linkPort: r.linkPort };
+    } finally { this.stop(); }
   }
 }
 
@@ -129,7 +131,7 @@ export async function writeSeat(data: string, p: Paired & { from: string; linkPo
   let had: Record<string, unknown> = {};
   try { had = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none */ }
   delete had.psk;
-  const seat = { ...had, seat: p.seat, host: p.from, linkPort: p.linkPort, masterName: p.name, ...ssh ? { master: ssh } : {} };
+  const seat = { ...had, seat: p.seat, host: p.from, linkPort: p.linkPort, masterPort: p.linkPort, masterName: p.name, ...ssh ? { master: ssh } : {} };
   if (!ssh) delete (seat as Record<string, unknown>).master;
   secretFile(file, seat);
 }
@@ -145,7 +147,7 @@ export function forgetSeat(data: string) {
   try {
     const j = JSON.parse(readFileSync(file, 'utf8'));
     if (typeof j.seat === 'string' && /^[0-9a-f]{12}$/.test(j.seat)) eraseSecret(seatKeyAccount(j.seat)).catch(() => {});
-    for (const k of ['seat', 'psk', 'host', 'linkPort', 'master', 'masterName']) delete j[k];
+    for (const k of ['seat', 'psk', 'host', 'linkPort', 'masterPort', 'master', 'masterName']) delete j[k];
     secretFile(file, j);
   } catch { /* none */ }
   rmSync(path.join(data, 'seat-cache.json'), { force: true });

@@ -6,26 +6,33 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import type { Frame } from './linkFrames.ts';
+import { t } from '../shared/language.ts';
 
-// characters per piece: at most 3 bytes each in UTF-8 (JSON escapes aside), well inside a 64 KB frame
+// characters per piece: at most 3 bytes each in UTF-8 (JSON escapes aside), well inside a 64 KB frame; and at most this
+// many pieces (10 M characters: a big shelter's welcome, a large attachment or preview)
 const PIECE = 16_000;
+export const MAX_PIECES = 640;
 
-/** The `cli` frames for one message of a relayed client */
+/** What a page sees instead of a message too big to relay: an error notice, never silence */
+const tooBig = (d: string) => JSON.stringify({ t: 'notice', level: 'error', text: t('seats.tooBig', { mb: Math.round(d.length / 1e6) }) });
+
+/** The `cli` frames for one message of a relayed client (a message too big becomes `tooBig`'s, for the page) */
 export function cliFrames(cid: string, d: string): Frame[] {
   if (d.length <= PIECE) return [{ t: 'cli', cid, op: 'msg', d }];
   const n = Math.ceil(d.length / PIECE);
+  if (n > MAX_PIECES) return [];
   return Array.from({ length: n }, (_, i) => ({ t: 'cli', cid, op: 'msg', d: d.slice(i * PIECE, (i + 1) * PIECE), i, n }));
 }
 
-/** Puts a relayed message back together; undefined while pieces are missing. A message is at most 64 pieces (1 M
- *  characters): a bigger one, or pieces out of order, drop what was gathered */
+/** Puts a relayed message back together; undefined while pieces are missing. A message is at most MAX_PIECES pieces: a
+ *  bigger one, or pieces out of order, drop what was gathered (the sender never sends one) */
 export class Pieces {
   private got = new Map<string, string[]>();
   take(f: Frame): string | undefined {
     const cid = String(f.cid), d = typeof f.d === 'string' ? f.d : '';
     if (typeof f.n !== 'number') return d;
     const n = f.n, i = Number(f.i), list = this.got.get(cid) ?? [];
-    if (!Number.isInteger(n) || n < 2 || n > 64 || i !== list.length) { this.got.delete(cid); return undefined; }
+    if (!Number.isInteger(n) || n < 2 || n > MAX_PIECES || i !== list.length) { this.got.delete(cid); return undefined; }
     list.push(d);
     if (list.length < n) { this.got.set(cid, list); return undefined; }
     this.got.delete(cid);
@@ -39,7 +46,12 @@ export class RelayWs extends EventEmitter {
   readonly OPEN = 1;
   readyState = 1;
   constructor(readonly seat: string, readonly cid: string, private out: (frames: Frame[]) => void) { super(); }
-  send(data: string | Buffer) { if (this.readyState === 1) this.out(cliFrames(this.cid, String(data))); }
+  send(data: string | Buffer) {
+    if (this.readyState !== 1) return;
+    const d = String(data), frames = cliFrames(this.cid, d);
+    // too big for the link: the page hears it (its request then fails as any unanswered one)
+    this.out(frames.length ? frames : cliFrames(this.cid, tooBig(d)));
+  }
   /** Closed from here (the master): the worker closes its page's socket */
   close() { if (this.readyState !== 1) return; this.out([{ t: 'cli', cid: this.cid, op: 'close' }]); this.gone(); }
   /** Closed from there (the page left, or the link dropped) */
@@ -61,7 +73,11 @@ export class PageRelay {
     const cid = randomBytes(6).toString('hex');
     this.pages.set(cid, ws);
     this.out([{ t: 'cli', cid, op: 'open' }]);
-    ws.on('message', raw => { if (this.pages.has(cid)) this.out(cliFrames(cid, String(raw))); });
+    ws.on('message', raw => {
+      if (!this.pages.has(cid)) return;
+      const d = String(raw), frames = cliFrames(cid, d);
+      if (frames.length) this.out(frames); else ws.send(tooBig(d));
+    });
     ws.on('close', () => { if (this.pages.delete(cid)) this.out([{ t: 'cli', cid, op: 'close' }]); this.pieces.drop(cid); });
   }
   /** A `cli` frame from the master */

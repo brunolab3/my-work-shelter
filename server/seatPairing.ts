@@ -40,7 +40,8 @@ function exchange() {
 export interface TakeoverRequest {
   // the master's name and the address it came from (where the worker will dial its link)
   name: string; from: string; linkPort: number; code: string;
-  accept(): Paired; refuse(): void;
+  // `keep` stores the key first (the keychain): only then the master hears «accepted»; if it fails, «refused»
+  accept(keep?: (p: Paired) => Promise<void>): Promise<Paired>; refuse(): void;
 }
 
 /** The worker's end: listens while «Let another shelter connect» is on, one request at a time */
@@ -81,12 +82,16 @@ export class PairingListener {
         const code = sasCode(pub, me.pub, nonce, me.nonce), name = machineName(f.name, 'Shelter');
         this.o.onRequest({
           name, from: s.remoteAddress?.replace(/^::ffff:/, '') ?? '', linkPort, code,
-          accept: () => {
+          accept: async keep => {
             if (answered || !link.open) throw new Error('gone');
             answered = true;
+            const p = { seat, name, psk: seatPsk(me.secret(pub), nonce, me.nonce) };
+            try { await keep?.(p); }
+            catch (e) { link.write({ t: 'refused' }); setTimeout(() => link.close(), 200).unref(); throw e; }
+            if (!link.open) throw new Error('gone');
             link.write({ t: 'accepted' });
             setTimeout(() => link.close(), 200).unref();
-            return { seat, name, psk: seatPsk(me.secret(pub), nonce, me.nonce) };
+            return p;
           },
           refuse: () => { if (answered) return; answered = true; link.write({ t: 'refused' }); setTimeout(() => link.close(), 200).unref(); },
         });

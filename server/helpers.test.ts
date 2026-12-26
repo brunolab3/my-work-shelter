@@ -13,7 +13,7 @@ import { HelperLink, fit, taskWorktreeHere, helperConfig, tunnelArgs } from './h
 import { MAX_FRAME } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
 import { RelayWs, type PageSocket } from './seatRelay.ts';
-import { closeTaken } from './helperMode.ts';
+import { closeTaken, startWorker } from './helperMode.ts';
 import { SeatCache, type Moved } from './seatSplit.ts';
 import { keychainMemory, useKeychain } from './integrations/keychain.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -83,8 +83,9 @@ const notices: string[] = [];
 let roster: ElsewhereSession[] = [];
 const movedHere: Moved[] = [];
 
-function makeHub() {
-  return new HelperHub({
+function makeHub() { return new HelperHub(hubOptions()); }
+function hubOptions(): ConstructorParameters<typeof HelperHub>[0] {
+  return ({
     dir, port, host: '127.0.0.1', sessions: master, name: () => 'MS-01',
     mcp: (kind, roomId) => (kind === 'rooms' ? (toolRooms.push(roomId), createSdkMcpServer({ name: 'rooms', version: '1.0.0', tools: [tool('send_to_room', 'Send a message to a room', { room: z.string(), message: z.string() }, async a => { sent.push(a); return { content: [{ type: 'text', text: `sent to ${a.room}` }] }; })] })) : undefined),
     taskOf: w => taskKey(worktreeTask({ path: w })), repoOf: () => 'acme/app',
@@ -153,10 +154,41 @@ describe('the helper link', { timeout: 30_000 }, () => {
     helper.stop();
     await until(() => !hub.connected(helperId));
     for (const [id, r] of fake.s) fake.s.set(id, { ...r, lastText: 'z'.repeat(3000) });
-    const again = new HelperLink({ name: 'ideapad-host', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
+    // the worker started again: which are the master's comes from its seat cache
+    const again = new HelperLink({ name: 'ideapad-host', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400, owned: { load: () => [...fake.s.keys()], save: () => {} } });
     again.start();
     await until(() => hub.connected(helperId) && master.list().filter(s => s.id.startsWith('long-')).length === 40);
     again.stop();
+  });
+
+  it('the worker\'s own conversations never cross: not mirrored, their log not sent, nothing the master asks reaches them', async () => {
+    await hub.startOn(helperId, { id: 'masters', roomId: 'app', repo: 'acme/app', prompt: 'm', options: {} });
+    // the worker's Overseer works in a conversation of its own
+    await fake.start('worker-room', '/h/app', 'private notes', {}, [], 'own-1');
+    fake.entry('own-1', 'secret plan');
+    fake.update('own-1', { title: 'mine' });
+    fake.entry('masters', 'for the master');
+    await until(() => master.logbook('masters').length === 1);
+    await wait(300);
+    expect(master.list().map(s => s.id)).not.toContain('own-1');
+    // the master asking by its id (it can't know it, but if it did): refused, and no op reaches it
+    await expect(hub.request(helperId, 'page', { id: 'own-1', limit: 10 })).rejects.toThrow();
+    await expect(hub.startOn(helperId, { id: 'own-1', roomId: 'app', repo: 'acme/app', prompt: 'x', options: {} })).rejects.toThrow();
+    hub.op(helperId, 'own-1', 'send', { text: 'hi' });
+    await wait(300);
+    expect(fake.ops('send')).toEqual([]);
+    // a worker restarted (a new link on the same list) still knows which are the master's, and only those
+    helper.stop(); await until(() => !hub.connected(helperId));
+    const owned: string[] = ['masters'];
+    helper = new HelperLink({ ...helperOptions(), owned: { load: () => owned, save: ids => owned.splice(0, owned.length, ...ids) } });
+    helper.start();
+    await until(() => helper.connected && hub.connected(helperId));
+    expect(helper.owns('masters')).toBe(true);
+    expect(helper.owns('own-1')).toBe(false);
+    // stopped, it leaves the session list alone (left and paired again: no listeners pile up)
+    const before = fake.listenerCount('entries');
+    helper.stop();
+    expect(fake.listenerCount('entries')).toBe(before - 1);
   });
 
   it('a conversation started on the helper is mirrored with its machine; what the Overseer does goes there', async () => {
@@ -373,6 +405,60 @@ describe('the seats\' keys', { timeout: 30_000 }, () => {
     await until(() => helper.connected && hub.connected(helperId));
     hub.remove(helperId);
     await until(() => !keychain.data.has(`seats.${helperId}`));
+  });
+
+  it('a keychain that fails for a while (locked, DPAPI busy) is tried again: the seat connects once it answers', async () => {
+    helper.stop(); hub.stop();
+    let fails = 2;
+    useKeychain({ ...keychain, read: async c => { if (fails-- > 0) throw new Error('locked'); return keychain.data.get(c) ?? null; } });
+    try {
+      hub = new HelperHub({ ...hubOptions(), keyRetryMs: 50 }); master.useRemote(hub); await hub.start();
+      helper = new HelperLink(helperOptions()); helper.start();
+      await until(() => helper.connected && hub.connected(helperId), 8000);
+    } finally { useKeychain(keychain); }
+  });
+
+  it('a key that can\'t move to the keychain stays in the file and still works; the listener opens for every seat', async () => {
+    helper.stop(); hub.stop();
+    const file = path.join(dir, 'helpers.json'), j = JSON.parse(readFileSync(file, 'utf8'));
+    j.helpers[0].psk = psk; writeFileSync(file, JSON.stringify(j));
+    useKeychain({ ...keychain, save: async () => { throw new Error('locked'); } });
+    try {
+      hub = new HelperHub({ ...hubOptions(), keyRetryMs: 60_000 }); master.useRemote(hub); await hub.start();
+      expect(hub.helpersStatus().listening).toBe(true);
+      expect(readFileSync(file, 'utf8')).toContain(psk);
+      helper = new HelperLink(helperOptions()); helper.start();
+      await until(() => helper.connected && hub.connected(helperId));
+    } finally { useKeychain(keychain); }
+  });
+
+  it('a worker whose keychain fails at first keeps trying and connects, instead of staying split for good', async () => {
+    helper.stop(); await until(() => !hub.connected(helperId));
+    const data = mkdtempSync(path.join(os.tmpdir(), 'worker-')), repos = mkdtempSync(path.join(os.tmpdir(), 'repos-'));
+    writeFileSync(path.join(data, 'helper.json'), JSON.stringify({ seat: helperId, host: '127.0.0.1', linkPort: tunnel.port, name: 'Ideapad' }));
+    keychain.data.set(`seat.${helperId}`, psk);
+    let fails = 2;
+    useKeychain({ ...keychain, read: async c => { if (fails-- > 0) throw new Error('locked'); return keychain.data.get(c) ?? null; } });
+    const w = startWorker({ data, sessions: fake as any, reposRoot: () => repos, usage: () => undefined, log: () => {}, keyRetryMs: 50 });
+    try {
+      expect(w).toBeDefined();
+      await until(() => hub.connected(helperId), 10_000);
+      expect(fails).toBeLessThan(0);
+    } finally { w?.quit(); useKeychain(keychain); rmSync(data, { recursive: true, force: true }); rmSync(repos, { recursive: true, force: true }); }
+  });
+
+  it('stopped while it reads the keys: it never opens the listener', async () => {
+    helper.stop(); hub.stop();
+    useKeychain({ ...keychain, read: async c => { await wait(200); return keychain.data.get(c) ?? null; } });
+    try {
+      hub = makeHub();
+      const opening = hub.start(), again = hub.start();
+      hub.stop();
+      await Promise.all([opening, again]);
+      expect(hub.helpersStatus().listening).toBe(false);
+      // the port is free: nothing kept it
+      const s = net.createServer(); await new Promise<void>((ok, ko) => { s.once('error', ko); s.listen(port, '127.0.0.1', () => ok()); }); s.close();
+    } finally { useKeychain(keychain); hub = makeHub(); master.useRemote(hub); }
   });
 });
 

@@ -49,11 +49,11 @@ export const wentOn = (updated: number, seen: number) => updated > seen + SAME_M
 /** A worker's memory of its master (DATOS/seat-cache.json): its conversations as last seen, when and why it split, and
  *  what was continued here meanwhile (told to the master on rejoin) */
 export class SeatCache {
-  private c: { master?: string; roster: ElsewhereSession[]; since?: number; reason?: DownReason; moved: Moved[] } = { roster: [], moved: [] };
+  private c: { master?: string; roster: ElsewhereSession[]; since?: number; reason?: DownReason; moved: Moved[]; owned: string[] } = { roster: [], moved: [], owned: [] };
   constructor(private file: string) {
     try {
       const j = JSON.parse(readFileSync(file, 'utf8'));
-      this.c = { master: typeof j.master === 'string' ? j.master : undefined, roster: sessionList(j.roster), since: Number(j.since) || undefined, reason: reasonOf(j.reason), moved: movedList(j.moved) };
+      this.c = { master: typeof j.master === 'string' ? j.master : undefined, roster: sessionList(j.roster), since: Number(j.since) || undefined, reason: reasonOf(j.reason), moved: movedList(j.moved), owned: (Array.isArray(j.owned) ? j.owned : []).filter((x: unknown): x is string => typeof x === 'string' && x.length <= 64).slice(-2000) };
     } catch { /* none yet */ }
   }
   private save() {
@@ -68,6 +68,9 @@ export class SeatCache {
   /** One of the master's continued here: it leaves the waiting list, and the master hears it on rejoin */
   moved(m: Moved) { this.c.roster = this.c.roster.filter(s => s.id !== m.from); this.c.moved.push(m); this.save(); }
   get pending() { return this.c.moved; }
+  /** The master's conversations on this worker (HelperLink's owned set), across restarts */
+  get owned() { return this.c.owned; }
+  setOwned(ids: string[]) { this.c.owned = ids.slice(-2000); this.save(); }
   /** The master took them (its welcome) */
   told() { if (!this.c.moved.length) return; this.c.moved = []; this.save(); }
   status(connected: boolean, master?: string): WorkerStatus {
@@ -91,21 +94,28 @@ const gitIn: Git = (cwd, args) => new Promise((ok, ko) => execFile('git', args, 
 
 /** Where a continued conversation's files come from: this computer's task worktree, else its branch fetched from origin
  *  into one, else a fresh worktree of the same name ('main': it worked in the main copy) */
-export type FilesFrom = 'local' | 'fetched' | 'fresh' | 'main';
+export type FilesFrom = 'local' | 'fetched' | 'kept' | 'fresh' | 'main';
 export async function filesFor(clone: string, s: { worktree?: string; key?: string }, git: Git = gitIn): Promise<{ options: WorkOptions; from: FilesFrom; branch?: string }> {
   if (!s.worktree) return { options: {}, from: 'main' };
   const dir = path.join(clone, '.claude', 'worktrees', s.worktree);
   const here = (s.key ? taskWorktreeHere(clone, s.key) : undefined) ?? (existsSync(dir) ? slashPath(dir) : undefined);
   if (here) return { options: { cwd: here }, from: 'local' };
   const heads = (await git(clone, ['ls-remote', '--heads', 'origin']).catch(() => '')).split('\n').map(l => l.split('\t')[1]?.replace(/^refs\/heads\//, '')).filter((h): h is string => !!h);
-  const key = s.key?.toLowerCase();
-  const branch = heads.find(h => h === `worktree-${s.worktree}`) ?? (key ? heads.find(h => h.toLowerCase().includes(key)) : undefined);
+  // its own branch name, else one with the task's key as a whole word (ABC-7 is not ABC-70, «seats» not «seatsy»)
+  const word = s.key ? new RegExp(`(^|[^a-z0-9])${s.key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`) : undefined;
+  const branch = heads.find(h => h === `worktree-${s.worktree}`) ?? (word ? heads.find(h => word.test(h.toLowerCase())) : undefined);
   if (branch) {
     try {
       await git(clone, ['fetch', 'origin', branch]);
       const mine = await git(clone, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
+      // a local branch of that name behind origin is brought up to it; one with commits of its own is kept as it is
+      let from: FilesFrom = 'fetched';
+      if (mine) {
+        const behind = await git(clone, ['merge-base', '--is-ancestor', `refs/heads/${branch}`, `origin/${branch}`]).then(() => true, () => false);
+        if (behind) await git(clone, ['branch', '-f', branch, `origin/${branch}`]); else from = 'kept';
+      }
       await git(clone, mine ? ['worktree', 'add', dir, branch] : ['worktree', 'add', '--track', '-b', branch, dir, `origin/${branch}`]);
-      return { options: { cwd: slashPath(dir) }, from: 'fetched', branch };
+      return { options: { cwd: slashPath(dir) }, from, branch };
     } catch { /* a fresh one below */ }
   }
   return { options: { worktree: s.worktree }, from: 'fresh' };

@@ -68,6 +68,24 @@ describe('where a continued conversation\'s files come from', { timeout: 30_000 
     expect(readFileSync(path.join(f.options.cwd!, 'a.txt'), 'utf8')).toBe('pushed there\n');
     expect(git(f.options.cwd!, 'rev-parse', '--abbrev-ref', '@{u}')).toBe('origin/worktree-ABC-7-fix--a1b2');
   });
+  it('a local branch of that name behind origin is brought up to it; one with commits of its own is kept, and said so', async () => {
+    const b = 'worktree-ABC-7-fix--a1b2';
+    git(clone, 'branch', b, 'origin/main');   // an old local copy of the branch, behind origin
+    const f = await filesFor(clone, { worktree: 'ABC-7-fix--a1b2', key: 'ABC-7' });
+    expect(f.from).toBe('fetched');
+    expect(readFileSync(path.join(f.options.cwd!, 'a.txt'), 'utf8')).toBe('pushed there\n');
+    // another clone whose local branch has a commit of its own
+    const other = path.join(dir, `app${n++}`); git(dir, 'clone', '-q', origin, other);
+    for (const [k, v] of [['user.email', 'a@b.c'], ['user.name', 'A']]) git(other, 'config', k, v);
+    git(other, 'checkout', '-qb', b, 'origin/main'); writeFileSync(path.join(other, 'b.txt'), 'mine\n'); git(other, 'add', '.'); git(other, 'commit', '-qm', 'mine'); git(other, 'checkout', '-q', 'main');
+    const k = await filesFor(other, { worktree: 'ABC-7-fix--a1b2', key: 'ABC-7' });
+    expect(k.from).toBe('kept');
+    expect(readFileSync(path.join(k.options.cwd!, 'b.txt'), 'utf8')).toBe('mine\n');
+  });
+  it('the task\'s key matches a branch only as a whole word', async () => {
+    expect((await filesFor(clone, { worktree: 'ABC-70-other--c3d4', key: 'ABC-70' })).from).toBe('fresh');
+    expect((await filesFor(clone, { worktree: 'FI-other--c3d4', key: 'fi' })).from).toBe('fresh');
+  });
   it('else a fresh worktree of the same name; and the main copy for one that worked there', async () => {
     expect(await filesFor(clone, { worktree: 'XYZ-1-new--b2c3', key: 'XYZ-1' })).toEqual({ options: { worktree: 'XYZ-1-new--b2c3' }, from: 'fresh' });
     expect(await filesFor(clone, {})).toEqual({ options: {}, from: 'main' });
