@@ -426,8 +426,7 @@ function Help({ plain }: { plain: boolean }) {
 type Row = { lbl: string; values: string[]; current: number; set: (k: number) => void };
 export function GameOptions({ plain }: { plain: boolean }) {
   const [, refresh] = useState(0);
-  const settings = live.use(e => e.state?.settings) as Record<string, unknown> | undefined;
-  const threshold = memoryThreshold(settings);
+  const threshold = memoryThreshold(live.use(e => e.state?.settings));
   const au = sound.settings;
   const pct = ['0 %', '10 %', '20 %', '30 %', '40 %', '50 %', '60 %', '70 %', '80 %', '90 %', '100 %'];
   const vol = (k: string) => ({ lbl: t(({ master: 'menu.masterVolume', ambiente: 'menu.ambience', musica: 'menu.roomMusic', sfx: 'menu.effects', ui: 'menu.interface', voces: 'menu.dwellerChatter', teclado: 'menu.typingYourKeyboard' } as any)[k]), values: pct, current: Math.round((au as any)[k] * 10), set: (n: number) => { sound.save({ [k]: n / 10 }); refresh(x => x + 1); SFX.tick(); } });
@@ -445,8 +444,6 @@ export function GameOptions({ plain }: { plain: boolean }) {
     // the top bar's memory chip (RunningThings.tsx): amber from 75 % of it, red above; over it, the memory notice
     // (server/processReaper.ts). Kept in the game's settings
     { lbl: t('menu.memoryThreshold'), values: MEMORY_THRESHOLDS.map(mb => `${mb / 1024} GB`), current: Math.max(0, MEMORY_THRESHOLDS.indexOf(threshold)), set: k => { client.action('save', { patch: { memoryThreshold: MEMORY_THRESHOLDS[k] } }).catch(e => addNotice('error', (e as Error).message)); SFX.tick(); } },
-    // with no game window open: the dwellers stop after 20 s, or keep working (an always-on master). Kept in the game's settings
-    { lbl: t('menu.workWithoutWindow'), values: [t('menu.workWithoutWindowStop'), t('menu.workWithoutWindowKeep')], current: settings?.workWithoutWindow === true ? 1 : 0, set: k => { client.action('save', { patch: { workWithoutWindow: k === 1 } }).catch(e => addNotice('error', (e as Error).message)); SFX.tick(); } },
     ...(hasMemoryWatch() ? [{ lbl: t('menu.memoryLimit'), values: MEMORY_LIMITS.map(mb => mb ? `${mb / 1024} GB` : t('menu.memoryLimitNever')), current: Math.max(0, MEMORY_LIMITS.indexOf(memoryLimit())), set: (k: number) => { setMemoryLimit(MEMORY_LIMITS[k]); refresh(x => x + 1); SFX.tick(); } }] : []),
   ];
   const [i, setI] = useMenu(rows.length, k => { const f = rows[k]; f.set((f.current + 1) % f.values.length); }, e => {
