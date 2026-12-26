@@ -56,9 +56,10 @@ It is designed as a local application for a single person on their Mac:
   exposes beyond `127.0.0.1`, and only TLS 1.3 with each seat's 256-bit pre-shared key gets through it: a socket that
   can't finish the handshake (no key, a wrong one, an unknown seat) never has a byte read as a frame, handshakes are
   dropped after 10 s, and «Remove» deletes the key at once. The key proves both ends to each other (a helper never
-  talks to a «master» that doesn't hold it), and ECDHE on top of it gives forward secrecy. The master keeps each key in
-  `DATOS/helpers/helpers.json` (0600; a PSK can't be kept as a hash), the helper in `DATOS/helper.json` or
-  `SHELTER_SEAT_PSK`, removed from the environment before anything is launched. Pairing by takeover
+  talks to a «master» that doesn't hold it), and ECDHE on top of it gives forward secrecy. Both ends keep the key with
+  the other secrets (a PSK can't be kept as a hash): the macOS keychain or DPAPI, accounts `seats.<id>` on the master
+  and `seat.<id>` on the worker, never in `DATOS/helpers/helpers.json` or `DATOS/helper.json` (a key found there from
+  before is moved and removed); `SHELTER_SEAT_PSK` is removed from the environment before anything is launched. Pairing by takeover
   (`server/seatPairing.ts`): the master asks the worker's pairing listener (open only while «Let another shelter
   connect» is on); both run X25519 and show a 6-digit code derived from both public keys and nonces, so a relay in the
   middle shows a different code on each screen; nothing is kept until the worker's Overseer accepts, and the key itself
@@ -66,12 +67,16 @@ It is designed as a local application for a single person on their Mac:
   once a takeover is accepted (`server/seatConnect.ts`); while on, the pairing listener (TCP 3779) and a discovery
   beacon (UDP 3779, answering a probe with the shelter's name and port only) are open on every interface, and a request
   blocks every screen of that shelter until its Overseer answers. A shelter with helpers can't be taken over, and a
-  worker can't open it. Accepted, the seat's key goes into `DATOS/helper.json`, written fresh at 0600 (a file made by
-  hand never keeps it readable by others); «Stop working for it», from either screen, deletes it on both sides. Over SSH instead of the local network: the helper's key in the master's
-  `authorized_keys` as `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen=…`
-  (the line the panel shows): no command runs, a local forward only to the seat link, no remote forward (OpenSSH
-  rejects a key with `permitlisten="none"`, so the only listen allowed is privileged port 1, which the user can't bind);
-  checked against a real sshd by `scripts/qa-ssh-key-line.mjs`. **The master's game port is never forwarded**: a
+  worker can't open it. Accepted, the seat's key goes into the keychain and the rest into `DATOS/helper.json`, written
+  fresh at 0600; «Stop working for it», from either screen, deletes both on both sides. Over SSH instead of the local
+  network: the worker's public key, pasted on its card, gives the line for the master's `authorized_keys`
+  (`shared/authorizedKeys.ts`: `restrict,port-forwarding,command="/usr/bin/false"` (`exit 1` on Windows),
+  `permitlisten="127.0.0.1:1"`, `permitopen` only to the seat link, the comment `work-shelter-seat:<id>`): no command
+  runs, a local forward only to the seat link, no remote forward (OpenSSH rejects a key with `permitlisten="none"`, so
+  the only listen allowed is port 1, privileged on macOS, a loopback nobody connects to on Windows). On a Windows
+  master whose account is an administrator, sshd reads only `%ProgramData%\ssh\administrators_authorized_keys`, so the
+  card gives what to paste in an elevated PowerShell (the line, and the file's ACL reset to Administrators and SYSTEM);
+  the game never runs elevated. Checked against a real sshd by `scripts/qa-authorized-keys.mjs`. **The master's game port is never forwarded**: a
   worker's screen is its own page (its own boot token), relayed to the master over the seat link (`server/seatRelay.ts`),
   so nothing local on the worker reaches the master's page; the master tags each relayed client with its seat and
   refuses it what would open something on the master's screen (a file, Reveal, an app, a terminal). Frames are newline JSON of at most 64 KB,

@@ -15,11 +15,17 @@ import { dialSeat } from './seatLink.ts';
 import { RelayWs, type PageSocket } from './seatRelay.ts';
 import { closeTaken } from './helperMode.ts';
 import { SeatCache, type Moved } from './seatSplit.ts';
+import { keychainMemory, useKeychain } from './integrations/keychain.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+// the seats' keys: in a keychain of its own (macOS Keychain or DPAPI in the game)
+const keychain = keychainMemory();
+useKeychain(keychain);
 import tls from 'node:tls';
 import { statSync } from 'node:fs';
 import { Sessions } from './sessions.ts';
 import { taskKey, worktreeTask } from '../shared/tasks.ts';
-import { authorizedKeysLine, helperLight, helpersWithRepo, type DownReason, type ElsewhereSession } from '../shared/helpers.ts';
+import { helperLight, helpersWithRepo, type DownReason, type ElsewhereSession } from '../shared/helpers.ts';
 import type { LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -105,7 +111,7 @@ beforeEach(async () => {
   hub = makeHub();
   master.useRemote(hub);
   await hub.start();
-  ({ id: helperId, psk } = hub.add('Ideapad'));
+  ({ id: helperId, psk } = await hub.add('Ideapad'));
   fake = new FakeSessions();
   tunnel = new Tunnel(await freePort(), port);
   await tunnel.open();
@@ -131,8 +137,10 @@ describe('the helper link', { timeout: 30_000 }, () => {
       await closes(s);
       expect(secure).toBe(false);
     }
-    // the key is kept (a PSK can't be a hash) in a file only this account reads
+    // the key is kept in the keychain (a PSK can't be a hash), never in helpers.json, which only this account reads anyway
     expect(statSync(path.join(dir, 'helpers.json')).mode & 0o077).toBe(0);
+    expect(readFileSync(path.join(dir, 'helpers.json'), 'utf8')).not.toContain(psk);
+    expect(keychain.data.get(`seats.${helperId}`)).toBe(psk);
     const st = hub.helpersStatus();
     expect(st.helpers[0]).toMatchObject({ name: 'Ideapad', connected: true, repos: ['Acme/App'], reserve: 20 });
     expect(st.helpers[0].usage?.five_hour?.utilization).toBe(40);
@@ -352,6 +360,22 @@ describe('the helper link', { timeout: 30_000 }, () => {
   });
 });
 
+describe('the seats\' keys', { timeout: 30_000 }, () => {
+  it('a key still in helpers.json (from before) moves to the keychain, and the seat still connects; removed, its key is erased', async () => {
+    helper.stop(); hub.stop();
+    const file = path.join(dir, 'helpers.json'), j = JSON.parse(readFileSync(file, 'utf8'));
+    j.helpers[0].psk = psk; keychain.data.delete(`seats.${helperId}`);
+    writeFileSync(file, JSON.stringify(j));
+    hub = makeHub(); master.useRemote(hub); await hub.start();
+    expect(keychain.data.get(`seats.${helperId}`)).toBe(psk);
+    expect(readFileSync(file, 'utf8')).not.toContain(psk);
+    helper = new HelperLink(helperOptions()); helper.start();
+    await until(() => helper.connected && hub.connected(helperId));
+    hub.remove(helperId);
+    await until(() => !keychain.data.has(`seats.${helperId}`));
+  });
+});
+
 describe('split mode and rejoin', { timeout: 30_000 }, () => {
   it('a closing shelter says why: the other shows it closed or restarting, and a plain cut unreachable', async () => {
     const downs: DownReason[] = [];
@@ -428,7 +452,7 @@ describe('helper pieces', () => {
     expect(Buffer.byteLength(JSON.stringify(fit({ t: 'session', s: { lastText: 'é'.repeat(40_000) } })))).toBeLessThan(MAX_FRAME);
   });
 
-  it('config from the environment, the ssh line and the authorized_keys restriction', () => {
+  it('config from the environment and the ssh line', () => {
     const c = helperConfig('/nowhere', { SHELTER_MASTER: 'vicen@100.64.0.1', SHELTER_SEAT_ID: 'abcdefabcdef', SHELTER_SEAT_PSK: 'f'.repeat(64), SHELTER_HELPER_NAME: 'Ideapad', SHELTER_HELPER_KEY: 'C:/Users/me/.ssh/id_ed25519', SHELTER_HELPER_REPOS: '~/code' } as any);
     expect(c).toMatchObject({ master: 'vicen@100.64.0.1', seat: 'abcdefabcdef', host: '127.0.0.1', name: 'Ideapad', linkPort: 3780 });
     expect(helperConfig('/nowhere', { SHELTER_MASTER_HOST: '192.168.1.20' } as any).host).toBe('192.168.1.20');
@@ -437,6 +461,5 @@ describe('helper pieces', () => {
     expect(a).toContain('127.0.0.1:3780:127.0.0.1:3780');
     expect(a.join(' ')).not.toContain('3778');   // the game's port is never forwarded
     expect(a.slice(-3)).toEqual(['-i', 'C:/Users/me/.ssh/id_ed25519', 'vicen@100.64.0.1']);
-    expect(authorizedKeysLine('ssh-ed25519 AAAA me@ideapad\n')).toBe('restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:3780" ssh-ed25519 AAAA me@ideapad');
   });
 });

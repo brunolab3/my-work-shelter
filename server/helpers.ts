@@ -20,6 +20,7 @@ import { seatServer } from './seatLink.ts';
 import { Pieces, RelayWs } from './seatRelay.ts';
 import type { Paired } from './seatPairing.ts';
 import { movedList, reasonOf, type Moved } from './seatSplit.ts';
+import { eraseSecret, readSecret, saveSecret } from './integrations/keychain.ts';
 import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type DownReason, type ElsewhereSession, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
 import type { Command, LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
@@ -66,7 +67,10 @@ export interface HubOptions {
   helloMs?: number; awayNoticeMs?: number; requestMs?: number; pingMs?: number; deadMs?: number;
 }
 
-interface Saved { id: string; name: string; psk: string; added: number; reserve: number }
+// the key is in memory only (the TLS handshake asks for it synchronously): on disk it is in the keychain (macOS) or
+// DPAPI (Windows), account `seats.<id>`, never in helpers.json
+interface Saved { id: string; name: string; psk?: string; added: number; reserve: number }
+const keyAccount = (id: string) => `seats.${id}`;
 interface Live {
   link?: FrameLink; since?: number;
   repos: HelperRepo[]; usage?: PlanLimits; memory?: { free: number; total: number };
@@ -102,7 +106,8 @@ export class HelperHub {
     this.file = path.join(o.dir, 'helpers.json');
     try {
       const j = JSON.parse(readFileSync(this.file, 'utf8'));
-      this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{12}$/.test(h.id) && /^[0-9a-f]{64}$/.test(h.psk)).map((h: any) => ({ id: h.id, name: machineName(h.name), psk: h.psk, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
+      // (a key still in the file, from before: moved to the keychain by start())
+      this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{12}$/.test(h.id)).map((h: any) => ({ id: h.id, name: machineName(h.name), ...typeof h.psk === 'string' && /^[0-9a-f]{64}$/.test(h.psk) ? { psk: h.psk } : {}, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
       this.masterReserve = reserveOf(j.masterReserve);
       if (j.placements && typeof j.placements === 'object') this.placements = Object.fromEntries(Object.entries(j.placements).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
       if (j.taken && typeof j.taken === 'object') this.taken = Object.fromEntries(Object.entries(j.taken).map(([k, v]) => [k, movedList(v)]));
@@ -112,7 +117,7 @@ export class HelperHub {
 
   private save() {
     mkdirSync(this.o.dir, { recursive: true, mode: 0o700 });
-    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved, masterReserve: this.masterReserve, placements: this.placements, records: this.records, taken: this.taken }, null, 2), { mode: 0o600 });
+    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved.map(({ psk: _key, ...h }) => h), masterReserve: this.masterReserve, placements: this.placements, records: this.records, taken: this.taken }, null, 2), { mode: 0o600 });
     renameSync(this.file + '.tmp', this.file);
   }
   private changed() { this.o.onChange?.(); }
@@ -125,6 +130,7 @@ export class HelperHub {
   // ---------------------------------------------------------------- the listener
   async start(): Promise<void> {
     if (this.server) return;
+    await this.keys();
     const srv = seatServer(seat => this.saved.find(h => h.id === seat)?.psk, (s, seat) => this.accepted(s, seat));
     // handshakes that never finish are dropped after 10 s (seatServer); and no more sockets than a few seats could need
     srv.maxConnections = 64;
@@ -132,6 +138,20 @@ export class HelperHub {
     await new Promise<void>((ok, ko) => { srv.once('error', ko); srv.listen(this.o.port ?? HELPER_PORT, this.o.host ?? '0.0.0.0', () => { srv.off('error', ko); ok(); }); });
     this.server = srv;
     this.changed();
+  }
+  /** Each seat's key into memory from the keychain; one still in helpers.json moves there. A seat whose key is gone
+   *  (erased by hand) can't connect: it stays listed, to be removed */
+  private async keys() {
+    let moved = false;
+    for (const h of this.saved) {
+      if (h.psk) {
+        let had: string | null = null;
+        try { had = await readSecret(keyAccount(h.id)); } catch { /* none */ }
+        if (had !== h.psk) await saveSecret(keyAccount(h.id), h.psk);
+        moved = true;
+      } else h.psk = (await readSecret(keyAccount(h.id)).catch(() => null)) ?? undefined;
+    }
+    if (moved) this.save();
   }
   stop() {
     this.server?.close(); this.server = undefined;
@@ -341,14 +361,16 @@ export class HelperHub {
 
   // ---------------------------------------------------------------- what the master does
   /** A seat paired by takeover (server/seatPairing.ts), or by hand (`add`) until the takeover screen exists */
-  addPaired(p: Paired) {
+  async addPaired(p: Paired) {
+    await saveSecret(keyAccount(p.seat), p.psk);
     this.saved = this.saved.filter(h => h.id !== p.seat);
     this.saved.push({ id: p.seat, name: machineName(p.name), psk: p.psk, added: Date.now(), reserve: DEFAULT_RESERVE });
     this.save(); this.changed();
   }
   /** Adds a helper by hand: its seat id and key, shown once, go into the helper's DATOS/helper.json */
-  add(name: string): { id: string; psk: string } {
+  async add(name: string): Promise<{ id: string; psk: string }> {
     const psk = randomBytes(32).toString('hex'), id = randomBytes(6).toString('hex');
+    await saveSecret(keyAccount(id), psk);
     this.saved.push({ id, name: machineName(name), psk, added: Date.now(), reserve: DEFAULT_RESERVE });
     this.save(); this.changed();
     return { id, psk };
@@ -358,6 +380,7 @@ export class HelperHub {
     const i = this.saved.findIndex(h => h.id === id);
     if (i < 0) return;
     this.saved.splice(i, 1);
+    eraseSecret(keyAccount(id)).catch(() => {});
     this.closePages(id);
     const l = this.live.get(id);
     if (l?.link) { l.link.write({ t: 'bye' }); const link = l.link; l.link = undefined; setTimeout(() => link.close(), 200).unref(); }

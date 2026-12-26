@@ -10,7 +10,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { Duplex } from 'node:stream';
 import type { EventEmitter } from 'node:events';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -19,6 +19,8 @@ import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-
 import { FrameLink, Inbox, Outbox, Redial, MAX_FRAME, type Frame } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
 import { PageRelay, type PageSocket } from './seatRelay.ts';
+import { readSecret, saveSecret } from './integrations/keychain.ts';
+import { seatKeyAccount } from './seatConnect.ts';
 import { SeatCache, movedList, reasonOf, taskWorktreeHere, wentOn, type Moved } from './seatSplit.ts';
 export { taskWorktreeHere };
 import { FROM_MASTER, HELPER_PORT, MASTER_RATES, SESSION_OPS, machineName, sshLine, type DownReason, type HelperRepo, type SessionOp, type WorkerStatus } from '../shared/helpers.ts';
@@ -436,7 +438,23 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
   const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
   if (!c.seat && !c.psk) return undefined;
-  if (!/^[0-9a-f]{12}$/.test(c.seat) || !/^[0-9a-f]{64}$/.test(c.psk)) { o.log(t('helpers.noToken')); return undefined; }
+  if (!/^[0-9a-f]{12}$/.test(c.seat) || (c.psk && !/^[0-9a-f]{64}$/.test(c.psk))) { o.log(t('helpers.noToken')); return undefined; }
+  // its key: the keychain's (DPAPI on Windows); one given by SHELTER_SEAT_PSK, or still in helper.json from before (moved
+  // to the keychain and out of the file)
+  let psk = c.psk;
+  const key = (async () => {
+    const file = path.join(o.data, 'helper.json');
+    let j: Record<string, unknown> = {};
+    try { j = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none */ }
+    if (typeof j.psk === 'string' && j.psk === psk) {
+      await saveSecret(seatKeyAccount(c.seat), psk);
+      delete j.psk;
+      writeFileSync(file + '.tmp', JSON.stringify(j, null, 2), { mode: 0o600 }); renameSync(file + '.tmp', file);
+    }
+    psk ||= (await readSecret(seatKeyAccount(c.seat)).catch(() => null)) ?? '';
+    if (!/^[0-9a-f]{64}$/.test(psk)) { o.log(t('helpers.noToken')); return false; }
+    return true;
+  })().catch(e => { o.log(`worker: ${(e as Error).message}`); return false; });
   // its clones: under the root DATOS/helper.json or SHELTER_HELPER_REPOS name, else under this shelter's own repos root
   let named = !!process.env.SHELTER_HELPER_REPOS;
   try { named ||= !!JSON.parse(readFileSync(path.join(o.data, 'helper.json'), 'utf8')).reposRoot; } catch { /* none */ }
@@ -444,11 +462,12 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
   let repos: HelperRepo[] = [];
   const rescan = async () => { repos = await scanRepos(root()).catch(() => repos); };
   // the first scan before dialing, so the hello already names its clones
-  const scanned = rescan().catch(() => {});
+  const scanned = Promise.all([rescan().catch(() => {}), key]).then(([, ok]) => { if (!ok) throw new Error('no key'); });
+  scanned.catch(() => {});
   setInterval(() => { rescan().catch(() => {}); }, 120_000).unref();
   const seat = new SeatCache(path.join(o.data, 'seat-cache.json'));
   const link: HelperLink = new HelperLink({
-    name: c.name, sessions: o.sessions, repos: () => repos, usage: o.usage, connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log: o.log,
+    name: c.name, sessions: o.sessions, repos: () => repos, usage: o.usage, connect: () => dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk })(), log: o.log,
     onRoster: list => { seat.roster(list); o.onChange?.(); },
     onUp: master => { seat.joined(master); o.onChange?.(); },
     // split: this shelter carries on alone; its pages reopen on it, so the notice waits for them a moment
@@ -462,9 +481,9 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
   link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); o.onRemoved?.(); };
   link.quit = () => { tunnel?.stop(); link.stop(); };
   if (c.master) {
-    tunnel = new SshTunnel(tunnelArgs(c), { log: o.log, onStart: () => setTimeout(() => { void scanned.then(() => link.start()); }, 1500) });
+    tunnel = new SshTunnel(tunnelArgs(c), { log: o.log, onStart: () => setTimeout(() => { void scanned.then(() => link.start(), () => {}); }, 1500) });
     tunnel.start();
-  } else void scanned.then(() => link.start());   // the master on the network, or a forward made by hand
+  } else void scanned.then(() => link.start(), () => {});   // the master on the network, or a forward made by hand
   o.log(`worker: ${c.name}, repos under ${root()}, ${c.master ? `master ${c.master} through ssh` : `link on ${c.host}:${c.linkPort}`}`);
   return link;
 }

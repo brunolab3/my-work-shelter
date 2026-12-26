@@ -11,6 +11,10 @@ import path from 'node:path';
 import { renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { PAIRING_PORT, PairingListener, type Paired, type TakeoverRequest } from './seatPairing.ts';
 import { machineName } from '../shared/helpers.ts';
+import { eraseSecret, saveSecret } from './integrations/keychain.ts';
+
+/** The worker's copy of its seat key: the keychain (macOS) or DPAPI (Windows), never DATOS/helper.json */
+export const seatKeyAccount = (seat: string) => `seat.${seat}`;
 
 // how long «Let another shelter connect» stays on
 export const OPEN_MS = 10 * 60_000;
@@ -117,13 +121,15 @@ export class ConnectOffer {
   }
 }
 
-/** The worker's seat, written once accepted (DATOS/helper.json, 0600): its key, where its master is and, optionally,
- *  the SSH target to reach it through (then the link goes over the forward's local end) */
-export function writeSeat(data: string, p: Paired & { from: string; linkPort: number }, ssh?: string) {
+/** The worker's seat, written once accepted: its key in the keychain; in DATOS/helper.json (0600) the seat, where its
+ *  master is and, optionally, the SSH target to reach it through (then the link goes over the forward's local end) */
+export async function writeSeat(data: string, p: Paired & { from: string; linkPort: number }, ssh?: string) {
+  await saveSecret(seatKeyAccount(p.seat), p.psk);
   const file = path.join(data, 'helper.json');
   let had: Record<string, unknown> = {};
   try { had = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none */ }
-  const seat = { ...had, seat: p.seat, psk: p.psk, host: p.from, linkPort: p.linkPort, masterName: p.name, ...ssh ? { master: ssh } : {} };
+  delete had.psk;
+  const seat = { ...had, seat: p.seat, host: p.from, linkPort: p.linkPort, masterName: p.name, ...ssh ? { master: ssh } : {} };
   if (!ssh) delete (seat as Record<string, unknown>).master;
   secretFile(file, seat);
 }
@@ -138,6 +144,7 @@ export function forgetSeat(data: string) {
   const file = path.join(data, 'helper.json');
   try {
     const j = JSON.parse(readFileSync(file, 'utf8'));
+    if (typeof j.seat === 'string' && /^[0-9a-f]{12}$/.test(j.seat)) eraseSecret(seatKeyAccount(j.seat)).catch(() => {});
     for (const k of ['seat', 'psk', 'host', 'linkPort', 'master', 'masterName']) delete j[k];
     secretFile(file, j);
   } catch { /* none */ }

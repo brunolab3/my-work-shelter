@@ -7,6 +7,10 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync 
 import { ConnectOffer, discover, forgetSeat, writeSeat } from './seatConnect.ts';
 import { requestTakeover } from './seatPairing.ts';
 import { helperConfig } from './helperMode.ts';
+import { keychainMemory, useKeychain } from './integrations/keychain.ts';
+
+const keychain = keychainMemory();
+useKeychain(keychain);
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function until(f: () => boolean, ms = 4000) { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await wait(10); } }
@@ -70,22 +74,25 @@ describe('the connect offer', () => {
 });
 
 describe('the seat file', () => {
-  it('accepted: the seat, its key and the master\'s address, only this account reads it; the worker reads them back; leaving forgets them and keeps the rest', () => {
+  it('accepted: its key in the keychain, the seat and the master\'s address in a file only this account reads; leaving forgets them and keeps the rest', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'seat-file-'));
     try {
       writeFileSync(path.join(dir, 'helper.json'), JSON.stringify({ reposRoot: '~/code', memoryThreshold: 8000 }));
       writeFileSync(path.join(dir, 'seat-cache.json'), '{}');
-      writeSeat(dir, { seat: 'abcdefabcdef', psk: 'c'.repeat(64), name: 'MacBook', from: '192.168.1.5', linkPort: 3780 });
+      await writeSeat(dir, { seat: 'abcdefabcdef', psk: 'c'.repeat(64), name: 'MacBook', from: '192.168.1.5', linkPort: 3780 });
       expect(statSync(path.join(dir, 'helper.json')).mode & 0o077).toBe(0);
+      expect(readFileSync(path.join(dir, 'helper.json'), 'utf8')).not.toContain('c'.repeat(64));
+      expect(keychain.data.get('seat.abcdefabcdef')).toBe('c'.repeat(64));
       const c = helperConfig(dir, {});
-      expect(c).toMatchObject({ seat: 'abcdefabcdef', psk: 'c'.repeat(64), host: '192.168.1.5', linkPort: 3780, master: undefined });
+      expect(c).toMatchObject({ seat: 'abcdefabcdef', psk: '', host: '192.168.1.5', linkPort: 3780, master: undefined });
       // through SSH: the link goes over the forward's local end
-      writeSeat(dir, { seat: 'abcdefabcdef', psk: 'c'.repeat(64), name: 'MacBook', from: '192.168.1.5', linkPort: 3780 }, 'me@100.64.0.1');
+      await writeSeat(dir, { seat: 'abcdefabcdef', psk: 'c'.repeat(64), name: 'MacBook', from: '192.168.1.5', linkPort: 3780 }, 'me@100.64.0.1');
       expect(helperConfig(dir, {})).toMatchObject({ master: 'me@100.64.0.1', host: '127.0.0.1' });
       forgetSeat(dir);
       const left = JSON.parse(readFileSync(path.join(dir, 'helper.json'), 'utf8'));
       expect(left).toEqual({ reposRoot: '~/code', memoryThreshold: 8000 });
       expect(existsSync(path.join(dir, 'seat-cache.json'))).toBe(false);
+      await until(() => !keychain.data.has('seat.abcdefabcdef'));
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

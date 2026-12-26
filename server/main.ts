@@ -2083,7 +2083,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'answer': sessions.respond(m.sessionId, m.requestId, m.decision, m.message, m.responses, m.annotations); break;
     case 'interrupt': await sessions.interrupt(m.sessionId); reaper.soon(); break;
     case 'helperAdd': {
-      const h = helperHub.add(String(m.name ?? ''));
+      const h = await helperHub.add(String(m.name ?? ''));
       helperListener();
       send(ws, { t: 'response', request: m.request, data: { ...h, port: HELPERS_AT } });
       break;
@@ -2103,7 +2103,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
         const host = String(m.host ?? '').trim();
         if (!/^[\w.:-]{1,253}$/.test(host)) throw new Error(t('seats.badAddress'));
         const p = await requestTakeover({ host, port: Number(m.port) || Number(process.env.SHELTER_PAIRING_PORT) || undefined, name: seatName(), linkPort: HELPERS_AT, onCode: code => send(ws, { t: 'seatCode', host, code }) });
-        helperHub.addPaired(p);
+        await helperHub.addPaired(p);
         helperListener();
         send(ws, { t: 'response', request: m.request, data: { id: p.seat, name: p.name } });
       } catch (err) { send(ws, { t: 'response', request: m.request, error: (err as Error).message === 'refused' ? t('seats.refused') : (err as Error).message }); }
@@ -2113,7 +2113,7 @@ async function handle(ws: WebSocket, m: ClientMessage) {
       const ssh = typeof m.ssh === 'string' && /^[\w.@-]{1,200}$/.test(m.ssh.trim()) ? m.ssh.trim() : undefined;
       const p = offer.answer(String(m.id), !!m.accept);
       if (!p) break;
-      writeSeat(DATA, p, ssh);
+      await writeSeat(DATA, p, ssh);
       worker = startSeat();
       broadcast({ t: 'notice', level: 'info', text: t('seats.nowWorker', { name: p.name }) });
       broadcast({ t: 'helpers', helpers: helpersNow() });

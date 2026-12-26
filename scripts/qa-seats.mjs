@@ -95,7 +95,7 @@ try {
   check(!r1.error && r1.data?.name === 'W1', `accepted: W1 is a helper of the master (${r1.error ?? r1.data?.name})`);
   check(await until(() => helperOf('W1')?.connected, 30000), 'W1 dials the master\'s link by itself');
   const seatFile = JSON.parse(readFileSync(path.join(W1.DATA, 'helper.json'), 'utf8'));
-  check(/^[0-9a-f]{64}$/.test(seatFile.psk) && (statSync(path.join(W1.DATA, 'helper.json')).mode & 0o077) === 0, 'its seat key kept in a file only this account reads');
+  check(/^[0-9a-f]{12}$/.test(seatFile.seat) && !seatFile.psk && (statSync(path.join(W1.DATA, 'helper.json')).mode & 0o077) === 0, 'its seat in a file only this account reads, its key not there (the keychain)');
   check(await until(() => !W1.page.helpers?.offer, 5000) && await closed(PORTS.w1pair), 'the offer closed once accepted');
   const relayed = await page(W1);
   check(await until(() => relayed.you && relayed.helpers?.helpers?.some(h => h.name === 'W1'), 15000), `a new page of W1 shows the master's shelter, and knows it is W1's screen (${JSON.stringify(relayed.you)})`);
@@ -141,7 +141,13 @@ try {
     check(W1.page.helpers.worker.waiting.some(x => x.id === sid), 'the master\'s conversation waits there, in W1\'s list');
     const c = await W1.page.ask({ t: 'seatContinue', id: sid });
     continued = c.data;
-    check(!c.error && await until(() => ['idle', 'finished'].includes(W1.page.sessions[continued]?.state), 120000), `continued on W1 with a handover: ${c.error ?? W1.page.sessions[continued]?.state}`);
+    // (it may ask to read the branch's history: allowed, as the Overseer would)
+    const answered = new Set();
+    check(!c.error && await until(() => {
+      const s = W1.page.sessions[continued];
+      if (s?.pending && !answered.has(s.pending.id)) { answered.add(s.pending.id); W1.page.send({ t: 'answer', sessionId: continued, requestId: s.pending.id, decision: 'si' }); }
+      return ['idle', 'finished'].includes(s?.state);
+    }, 180000), `continued on W1 with a handover: ${c.error ?? W1.page.sessions[continued]?.state} (${answered.size} permissions answered)`);
   }
 
   // the master again: W1 rejoins, and what it continued is its own, mirrored on the master in the master's room
@@ -160,7 +166,17 @@ try {
   await until(() => screen.you, 10000);
   screen.send({ t: 'seatLeave' });
   check(await until(() => !helperOf('W1') && W1.page.helpers && !W1.page.helpers.worker, 15000), 'W1 stopped working for the master: gone from its list, and on its own again');
-  check(!JSON.parse(readFileSync(path.join(W1.DATA, 'helper.json'), 'utf8')).psk, 'its seat key deleted on W1');
+  check(!JSON.parse(readFileSync(path.join(W1.DATA, 'helper.json'), 'utf8')).seat, 'its seat deleted on W1');
+  // the seat keys live in this Mac's keychain (accounts seats.<id> and seat.<id>): W2 removed too, so none is left
+  const w2 = helperOf('W2')?.id;
+  check(!!w2 && !JSON.stringify(JSON.parse(readFileSync(path.join(M.DATA, 'helpers', 'helpers.json'), 'utf8'))).includes('psk') && !readFileSync(path.join(W2.DATA, 'helper.json'), 'utf8').includes('psk'), 'no seat key in either JSON file (they are in the keychain)');
+  M.page.send({ t: 'helperRemove', id: w2 });
+  check(await until(() => !helperOf('W2') && W2.page.helpers && !W2.page.helpers.worker, 15000), 'W2 removed: on its own again');
+  if (process.platform === 'darwin') {
+    await sleep(1000);
+    const left = execFileSync('security', ['dump-keychain'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }).split('\n').filter(l => /"acct"<blob>="seats?\./.test(l) && l.includes(w2));
+    check(!left.length, `W2's seat keys erased from the keychain on both sides (${left.length} left)`);
+  }
 } catch (e) { console.error(e); failures++; }
 finally {
   await Promise.all([M.stop(), W1.stop(), W2.stop()]).catch(() => {});

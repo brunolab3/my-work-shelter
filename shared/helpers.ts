@@ -128,10 +128,3 @@ export function sshLine(target: string, o: { key?: string; linkPort?: number } =
   return ['-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'BatchMode=yes',
     '-L', `127.0.0.1:${link}:127.0.0.1:${HELPER_PORT}`, ...o.key ? ['-i', o.key] : [], target];
 }
-
-/** The `authorized_keys` line on the master (macOS) for a helper's key: local forwards to the game's ports only. `restrict`
- *  alone still runs commands, so a forced command that does nothing; only the seat link may be forwarded (never the
- *  game's port); `port-forwarding` would also allow remote forwards,
- *  and OpenSSH has no `permitlisten="none"` (it rejects the whole key), so the only listen allowed is privileged port 1,
- *  which the user's sshd child can't bind. Checked against a real sshd (scripts/qa-ssh-key-line.mjs) */
-export const authorizedKeysLine = (publicKey: string) => `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:${HELPER_PORT}" ${publicKey.trim()}`;

@@ -9,8 +9,9 @@ import { juego } from './gameState';
 import { Device, Keys, closePanel, useMenu } from './device';
 import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
-import { authorizedKeysLine, busiestWindow, helperLight, PAIRING_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
+import { busiestWindow, helperLight, PAIRING_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
 import type { SessionSummary } from '@shared/protocol';
+import { authorizedKeysFile, authorizedKeysLine, windowsAdminKeysScript } from '@shared/authorizedKeys';
 import { formatMb } from '@shared/runningThings';
 
 const RESERVES = [0, 5, 10, 15, 20, 25, 30, 40, 50];
@@ -49,6 +50,7 @@ export function HelpersPanel() {
                   {!h.connected && h.reason && <> · {t(`seats.why.${h.reason}`)}</>}
                 </span>
                 {h.platform === 'win32' && <div className="dim helper-repos notice-console">{t('seats.windowsWorker')}</div>}
+                <SshAccess seat={h.id} port={s.port} />
                 <span className="helper-actions"><button className="chip danger" onClick={() => remove(h.id, h.name)}>{t('helpers.remove')}</button></span>
                 {h.repos.length > 0 && <div className="dim helper-repos">{h.repos.join(' · ')}</div>}
                 {!h.connected && <Waiting list={Object.values(all).filter(x => x.machine?.id === h.id && x.state !== 'closed').map(toWaiting)} kind="helperContinue" />}
@@ -111,12 +113,7 @@ function Connect() {
         <label className="field-workshop"><span className="lbl">{t('seats.address')}</span><input value={address} onChange={e => setAddress(e.target.value)} placeholder={`100.64.0.2:${PAIRING_PORT}`} onKeyDown={e => { if (e.key === 'Enter' && host) { e.preventDefault(); connect(host, port ? Number(port) : undefined); } }} /></label>
         <div className="button-bar"><button className="button-workshop" disabled={!host} onClick={() => connect(host, port ? Number(port) : undefined)}>{t('seats.connect')}</button></div>
       </>}
-      <details>
-        <summary className="dim">{t('seats.throughSsh')}</summary>
-        <p className="dim">{t('helpers.authorizedKeys')}</p>
-        <pre className="selectable">{authorizedKeysLine('ssh-ed25519 AAAA… (the worker\'s ~/.ssh/id_ed25519.pub)')}</pre>
-        <p className="dim">{t('seats.sshAccept')}</p>
-      </details>
+      <p className="dim">{t('seats.throughSsh')}: {t('seats.sshAccept')}</p>
     </>
   );
 }
@@ -158,6 +155,32 @@ export function TakeoverDialog() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** «Through SSH» on a worker's card: its public key pasted here gives the line for this computer's authorized_keys (only
+ *  the seat link forwarded, no shell; shared/authorizedKeys.ts), and on a Windows master what to paste in an elevated
+ *  PowerShell (the game, not elevated, can't write ProgramData\ssh) */
+function SshAccess({ seat, port }: { seat: string; port: number }) {
+  const windows = live.use(x => !!x.windows);
+  const [key, setKey] = useState('');
+  let line = '', error = '';
+  if (key.trim()) try { line = authorizedKeysLine(windows ? 'win32' : 'darwin', { publicKey: key, ports: [port], seatId: seat }); } catch { error = t('seats.badKey'); }
+  return (
+    <details className="helper-repos">
+      <summary className="dim">{t('seats.throughSsh')}</summary>
+      <label className="field-workshop"><span className="lbl">{t('seats.publicKey')}</span><input value={key} onChange={e => setKey(e.target.value)} placeholder="ssh-ed25519 AAAA… (~/.ssh/id_ed25519.pub)" /></label>
+      {error && <p className="notice-console">{error}</p>}
+      {line && (windows ? <>
+        <p className="dim">{t('seats.windowsAdminKeys', { file: authorizedKeysFile('win32', { home: '%USERPROFILE%', admin: true }) })}</p>
+        <pre className="selectable">{windowsAdminKeysScript(line)}</pre>
+        <p className="dim">{t('seats.windowsUserKeys', { file: authorizedKeysFile('win32', { home: '%USERPROFILE%' }) })}</p>
+        <pre className="selectable">{line}</pre>
+      </> : <>
+        <p className="dim">{t('seats.macKeys', { file: authorizedKeysFile('darwin', { home: '~' }) })}</p>
+        <pre className="selectable">{line}</pre>
+      </>)}
+    </details>
   );
 }
 
