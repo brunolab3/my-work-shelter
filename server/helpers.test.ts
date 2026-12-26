@@ -15,6 +15,8 @@ import { dialSeat } from './seatLink.ts';
 import { RelayWs, type PageSocket } from './seatRelay.ts';
 import { closeTaken, startWorker } from './helperMode.ts';
 import { SeatCache, type Moved } from './seatSplit.ts';
+import { StateLog, type Doc } from './seatBackup.ts';
+import { WorkerSync } from './seatDocs.ts';
 import { keychainMemory, useKeychain } from './integrations/keychain.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -526,6 +528,50 @@ describe('split mode and rejoin', { timeout: 30_000 }, () => {
     expect(workerNotices[0]).toContain('h-b');
     await until(() => notices.some(n => n.includes('Ideapad') && n.includes('h-b')));
     expect(master.onMachine(helperId).map(s => s.id)).not.toContain('h-a');
+  });
+});
+
+describe('the shared state: one truth, a backup, a journal', { timeout: 30_000 }, () => {
+  const held = (v: unknown, o: Partial<Doc> = {}) => { const d: any = { v, get: () => d.v, set: (x: unknown) => { d.v = structuredClone(x); }, ...o }; return d as Doc & { v: any }; };
+  it('the worker\'s backup follows the master; split, its writes are journalled and replayed on rejoin by the rules, told once', async () => {
+    const m = { shelter: held({ name: 'Home', settings: { theme: 'dark' }, rooms: [{ id: 'web', name: 'web' }] }), scheduled: held({ items: [{ id: 'p1', message: 'pending' }] }, { removalsWin: true }) };
+    const log = new StateLog(path.join(dir, 'state'), new Map<string, Doc>(Object.entries(m)));
+    hub.useSync(log);
+    const reports: unknown[] = [];
+    hub.stop(); hub = new HelperHub({ ...hubOptions(), sync: log, rejoined: (_h, name, r) => reports.push({ name, applied: r.applied.length, overridden: r.overridden.length }) });
+    master.useRemote(hub); await hub.start();
+    // the worker's own stores, and its shelter before the takeover (set aside once)
+    const w = { shelter: held({ name: 'Mine', settings: {}, rooms: [] }), scheduled: held({ items: [] }, { removalsWin: true }) };
+    const wdir = path.join(dir, 'worker'); mkdirSync(wdir);
+    const sync = new WorkerSync({ dir: wdir, docs: new Map<string, Doc>(Object.entries(w)), own: { take: () => ({ shelter: w.shelter.v }), give: v => { w.shelter.v = v.shelter; } } });
+    const rejoined: unknown[] = [];
+    await helperWith({ sync, onDown: () => sync.split(), onRejoined: r => rejoined.push(r) });
+    // joined: the snapshot, then each change
+    await until(() => w.shelter.v.name === 'Home');
+    expect(JSON.parse(readFileSync(path.join(wdir, 'own-shelter.json'), 'utf8')).shelter.name).toBe('Mine');
+    m.shelter.v.rooms[0].name = 'Web'; hub.changes(log.poll());
+    await until(() => w.shelter.v.rooms[0].name === 'Web');
+    hub.fresh();
+    await until(() => sync.backup.confirmed !== undefined);
+    // split: the worker renames the room and changes the theme; the master renames the room later (its write wins)
+    await tunnel.cut();
+    await until(() => !helper.connected && !hub.connected(helperId));
+    w.shelter.v.settings.theme = 'light'; w.shelter.v.rooms[0].name = 'from worker'; w.scheduled.v.items = []; w.scheduled.v.items.push({ id: 'w1', message: 'new' });
+    sync.journal.poll();
+    await wait(5);
+    m.shelter.v.rooms[0].name = 'from master'; hub.changes(log.poll());
+    // rejoin: the journal replays, the worker's backup catches up with the result, the Overseer is told once
+    await tunnel.open();
+    await until(() => rejoined.length === 1 && w.shelter.v.settings.theme === 'light' && w.shelter.v.rooms[0].name === 'from master', 8000);
+    expect(m.shelter.v.settings.theme).toBe('light');
+    expect(m.shelter.v.rooms[0].name).toBe('from master');
+    expect(m.scheduled.v.items.map((x: any) => x.id)).toEqual(['w1']);
+    expect(reports).toEqual([{ name: 'Ideapad', applied: 3, overridden: 1 }]);
+    expect(sync.journal.entries).toEqual([]);
+    expect(hub.helpersStatus().rejoins?.[0]).toMatchObject({ name: 'Ideapad', overridden: [expect.objectContaining({ path: 'rooms › #web › name' })] });
+    // it stops working for the master: its own shelter is back
+    sync.leave();
+    expect(w.shelter.v.name).toBe('Mine');
   });
 });
 

@@ -27,6 +27,9 @@ export class Plans {
   }
   save() { const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify(this.plans, null, 1), { mode: 0o600 }); renameSync(tmp, this.file); }
 
+  /** The plans as one document of the shared state (server/seatBackup.ts), and one received from the master */
+  doc() { return { plans: this.plans }; }
+  setDoc(v: unknown) { const l = (v as { plans?: unknown })?.plans; this.plans = (Array.isArray(l) ? l : []).filter((p: any) => p && typeof p.id === 'string' && typeof p.text === 'string'); this.save(); }
   all() { return this.plans; }
   get(id: string) { return this.plans.find(p => p.id === id || (!!p.key && p.key === id)); }
   /** Los planes en los que trabaja una sala (como parte o como planificación), del más reciente al más antiguo */

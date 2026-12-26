@@ -17,6 +17,14 @@ export const MAX_PIECES = 640;
 const tooBig = (d: string) => JSON.stringify({ t: 'notice', level: 'error', text: t('seats.tooBig', { mb: Math.round(d.length / 1e6) }) });
 
 /** The `cli` frames for one message of a relayed client (a message too big becomes `tooBig`'s, for the page) */
+/** Any JSON too big for one frame, in pieces (`cid` names the stream; taken back with Pieces): the shared state's
+ *  changes, snapshots and journals (server/seatBackup.ts); empty past MAX_PIECES */
+export function pieceFrames(t: string, cid: string, d: string): Frame[] {
+  if (d.length <= PIECE) return [{ t, cid, d }];
+  const n = Math.ceil(d.length / PIECE);
+  if (n > MAX_PIECES) return [];
+  return Array.from({ length: n }, (_, i) => ({ t, cid, d: d.slice(i * PIECE, (i + 1) * PIECE), i, n }));
+}
 export function cliFrames(cid: string, d: string): Frame[] {
   if (d.length <= PIECE) return [{ t: 'cli', cid, op: 'msg', d }];
   const n = Math.ceil(d.length / PIECE);

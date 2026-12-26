@@ -86,6 +86,11 @@ export const HELPERS: Record<string, LocalizedText> = {
   'seats.refuse': { es: 'Rechazar', en: 'Refuse' },
   'seats.keepFailed': { es: '☁ No se pudo guardar la clave de la plaza ({error}): se ha rechazado, nada queda a medias en ningún lado. Vuelve a probar.', en: '☁ Could not store the seat\'s key ({error}): it was refused, nothing is left half done on either side. Try again.' },
   'seats.tooBig': { es: '☁ Un mensaje de {mb} MB no cabe por el enlace con el otro refugio: no se ha enviado.', en: '☁ A {mb} MB message doesn\'t fit through the link with the other shelter: it was not sent.' },
+  'seats.backupAt': { es: 'Copia de seguridad de las {time}.', en: 'Backup as of {time}.' },
+  'seats.lastRejoin': { es: 'Última reconexión', en: 'Last rejoin' },
+  'seats.rejoined': { es: 'Reconectado {name}: {applied} cambios aplicados, {overridden} sustituidos por otros más nuevos, {both} conversaciones continuadas en los dos.', en: 'Rejoined {name}: {applied} changes applied, {overridden} overridden by newer ones, {both} conversations continued on both.' },
+  'seats.rejoinOverridden': { es: '↷ {what}: ganó un cambio más nuevo ({time})', en: '↷ {what}: a newer change won ({time})' },
+  'seats.rejoinDropped': { es: '↷ {what}: ya se había enviado o cancelado aquí', en: '↷ {what}: already sent or cancelled here' },
   'seats.light': { es: '☁ {name} {why}', en: '☁ {name} {why}' },
 
   // ---------------------------------------------------------------- client: the panel, the light, the picker

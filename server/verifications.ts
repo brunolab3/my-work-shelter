@@ -43,6 +43,17 @@ export class Verifications {
     const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify({ plans: this.plans }), { mode: 0o600 }); renameSync(tmp, this.file);
     this.changed(key);
   }
+  /** The plans as one document of the shared state (server/seatBackup.ts), and one received from the master */
+  doc() { return { plans: this.plans }; }
+  setDoc(v: unknown) {
+    const j = (v as { plans?: unknown })?.plans, before = this.plans;
+    this.plans = j && typeof j === 'object' ? Object.fromEntries(Object.entries(j).filter(([, p]) => validPlan(p))) as Record<string, VerificationPlan> : {};
+    const keys = new Set([...Object.keys(before), ...Object.keys(this.plans)].filter(k => JSON.stringify(before[k]) !== JSON.stringify(this.plans[k])));
+    const [first, ...rest] = [...keys];
+    if (first === undefined) return;
+    this.save(first);
+    for (const k of rest) this.changed(k);
+  }
   /** A task's plan, with its deadlines checked */
   get(key: string): VerificationPlan | undefined {
     const p = this.plans[key]; if (!p) return undefined;

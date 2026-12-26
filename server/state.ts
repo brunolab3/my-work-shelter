@@ -155,6 +155,8 @@ export interface SavedRoom {
   stagingHosts?: string[];  // hosts Claude in Chrome may open besides localhost (chromeGate, server/sessions.ts); `*.` for subdomains
   productionHosts?: string[];  // hosts Claude in Chrome may only read, in a conversation with production reads on (chromeGate)
   lastSession?: string;   // the Claude Code id of its last conversation (any place: main copy or task), never a visitor's
+  repo?: string;          // its GitHub repo (`owner/name`), as the shared state carries it between seats (server/seatDocs.ts)
+  seat?: string;          // a seat room: the repo is only on that worker (plans/2026-12-27-seats-copies-and-rooms.md, Part 2)
 }
 export interface SavedDweller { id: string; name: string; nickname: string; type: string; bio: string; roomId: string; tint?: string; tone?: number; voice: number; accessories?: string[]; look?: Look }
 /** Una sala de repo oculta por el Supervisor: fuera del juego (sin sitio en el refugio, la raíz de repos no la vuelve a
@@ -237,7 +239,8 @@ export const reposRoot = (e: { reposRoot: string }) => slashPath(path.resolve(e.
 export function ensureFolders(e: ShelterState) {
   for (const s of [...e.rooms, ...(e.hidden ?? []).map(o => o.room)]) if (s.path) s.path = slashPath(s.path);
   for (const s of e.rooms) if (s.id === PLANNING_ROOM) s.path = reposRoot(e);
-  for (const s of e.rooms) { s.folder = folderOf(s); if (!s.path) try { mkdirSync(s.folder, { recursive: true }); } catch (err) { console.error(`No pude crear la carpeta de ${s.name}:`, (err as Error).message); } }
+  // a repo room with no clone here (another seat's, server/seatDocs.ts) gets no empty folder: nothing starts in it here
+  for (const s of e.rooms) { s.folder = folderOf(s); if (!s.path && s.type !== 'repo') try { mkdirSync(s.folder, { recursive: true }); } catch (err) { console.error(`No pude crear la carpeta de ${s.name}:`, (err as Error).message); } }
 }
 
 export class Store {
@@ -294,7 +297,8 @@ export function sanitize(e: any): ShelterState {
       // el área de un repo de antes sale de su tipo de proyecto (luego se cambia en el panel de la sala)
       ...(isRoomOfRepo(x.type) && x.id !== PLANNING_ROOM ? { area: isArea(x.area) ? x.area : areaByType(typeof x.path === 'string' ? projectType(x.path) : '') } : {}),
       ...(isRoomOfRepo(x.type) && x.decor ? { decor: sanitizeDecor(x.decor).decor ?? undefined } : {}),
-      ...(typeof x.lastSession === 'string' ? { lastSession: x.lastSession } : {}) }) as SavedRoom);
+      ...(typeof x.lastSession === 'string' ? { lastSession: x.lastSession } : {}),
+      ...(typeof x.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(x.repo) ? { repo: x.repo } : {}), ...(typeof x.seat === 'string' && /^[0-9a-f]{12}$/.test(x.seat) ? { seat: x.seat } : {}) }) as SavedRoom);
   if (!read.length) throw new Error('sin salas');
   const rooms = distribute(read);
   const ids = new Set(rooms.map((x: any) => x.id));

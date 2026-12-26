@@ -84,7 +84,7 @@ It is designed as a local application for a single person on their Mac:
   the conversations' text, state and questions, the Overseer's answers and messages, and the room tools' calls (run
   on the master with the same checks as a local conversation's). Attachments, files and transcripts don't. A worker
   is a full shelter and runs every gate of a local conversation (push gate, folder trust, permissions asked of the Overseer) and its work
-  comes back through GitHub with its own `git`/`gh` credentials. **Split mode** (`server/seatSplit.ts`): while joined
+  comes back through GitHub with its own `git`/`gh` credentials. **The shared state** (`server/seatBackup.ts`, `server/seatDocs.ts`): while joined, the master's documents (the shelter without folders, the scheduled list, plans, task colours, verifications) are copied to each worker only over the seat link and kept there in `DATOS/seat-backup/` (0600); a split worker's journal (`DATOS/seat-journal.json`, 0600) goes back the same way and nowhere else. **Split mode** (`server/seatSplit.ts`): while joined
   the master sends its workers a roster of its own conversations (title, state, room, task, the last 600 characters of
   their last words), kept on the worker in `DATOS/seat-cache.json` (0600) to show while split. «Continue here» starts a
   new conversation from that summary on this computer, with its files from this computer's worktree or origin: no

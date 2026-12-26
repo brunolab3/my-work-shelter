@@ -41,6 +41,8 @@ export interface CtxScheduled {
   now?(): number;
   usage?(): UsageWindow;   // the plan's 5-hour window, as the sessions last reported it (none: unknown)
   settled?(prUrl: string): boolean;   // no check of that PR still running (unknown: settled)
+  // on a worker (server/seatBackup.ts): only what is this shelter's to send (none while joined: the master sends them)
+  mayDeliver?(x: ScheduledMessage): boolean;
 }
 
 export interface ScheduleArgs { when: string; message: string; room?: string; key?: string }
@@ -66,6 +68,9 @@ export class Scheduled {
     this.ctx.changed(this.list());
   }
   list() { return [...this.items].sort((a, b) => a.when - b.when); }
+  /** The list as one document of the shared state (server/seatBackup.ts), and one received from the master */
+  doc() { return { items: this.items }; }
+  setDoc(v: unknown) { const l = (v as { items?: unknown })?.items; this.items = (Array.isArray(l) ? l : []).filter(valid).map(withoutDweller); this.save(); }
   ofConversation(sessionId?: string) { const s = sessionId ? this.ctx.session(sessionId) : undefined; return ofConversation(this.items, { id: sessionId, claudeId: s?.claudeId }); }
 
   /** schedule_message: `desde` es la sala que lo programa y `fromSession`, su conversación */
@@ -309,13 +314,14 @@ export class Scheduled {
     try {
       for (const x of due(this.items, this.now())) {
         if (!this.items.includes(x)) continue;   // cancelado mientras se entregaba otro
+        if (this.ctx.mayDeliver && !this.ctx.mayDeliver(x)) continue;
         const pair = x.overLimit && x.target.type === 'room' ? `${x.origin.roomId}>${x.target.room}` : undefined;
         if (pair && held.has(pair)) continue;
         if (!(await this.deliver(x)) && pair) held.add(pair);
       }
       // the next-window ones: one per round at most, a few minutes apart, none while a limit stops everything
       const now = this.now(), x = windowNext(this.items, now, this.usage(), this.lastWindow, this.failed);
-      if (x) { this.lastWindow = now; await this.deliver(x); }
+      if (x && (!this.ctx.mayDeliver || this.ctx.mayDeliver(x))) { this.lastWindow = now; await this.deliver(x); }
       // what waited for a turn to end, one per conversation: once delivered, it is busy again and the next one waits
       const busy = (s: { sessionId?: string; claudeId?: string }) => !!this.ctx.busy?.(s);
       const started = new Set<string>();

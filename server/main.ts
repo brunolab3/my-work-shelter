@@ -66,7 +66,9 @@ import { tonesForRepeated } from '../shared/recruits.ts';
 import { startPlace } from './startPlace.ts';
 import { placeLabel, pRTask, sessionPlace, taskKey, taskWorktreesOf, worktreeHasTask, worktreeTask } from '../shared/tasks.ts';
 import { productionHost, productionHostsOf, stagingHost, stagingHostsOf } from '../shared/chrome.ts';
-import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms } from './state.ts';
+import { Store, DATA, folderOf, reposRoot, hideRoom, showRoom, isHideable, roomIdOf, dropStaleWorktreeRooms, sanitize, ensureFolders } from './state.ts';
+import { StateLog, type Doc } from './seatBackup.ts';
+import { WorkerSync, shelterIn, shelterOut, rejoinCounts } from './seatDocs.ts';
 import { infoRepo, suggestions, expand, recentTranscripts, liveSessions, worktreeList, hasBranch, branchesVisited, roomStyle, projectType, hideWorktreesUnder } from './repos.ts';
 import { Integrations } from './integrations/index.ts';
 import { gameAction, ensurePlayer, growCrops, taskReward } from './game.ts';
@@ -370,6 +372,8 @@ const helperHub = new HelperHub({
   onRelayClient: ws => serveClient(ws as unknown as WebSocket, true),
   notice: (level, text) => broadcast({ t: 'notice', level, text }),
   log: text => console.log(text),
+  // a split worker's journal replayed here: told once, nothing to decide (Esc › Helpers › Last rejoin lists it)
+  rejoined: (_helper, name, r) => broadcast({ t: 'notice', level: 'info', text: t('seats.rejoined', { name, ...rejoinCounts(r) }) }),
   roster: () => rosterOf(sessions.list(), id => { const r = store.state.rooms.find(x => x.id === id); return { repo: repos[id]?.github, room: r ? roomNameIs(r) : undefined }; }),
   // one of this shelter's conversations a worker continued while split: closed here, unless it went on here too
   movedHere: (helper, m) => {
@@ -391,7 +395,34 @@ helperListener();
 // this shelter as a worker of another (server/helperMode.ts: DATOS/helper.json or SHELTER_SEAT_ID): the master's
 // conversations run in these sessions, and this shelter's pages show the master's shelter while joined
 // (started again once a takeover is accepted on this screen, server/seatConnect.ts)
+// the shared state (plans/2026-12-27-seats-copies-and-rooms.md, Part 0): the master's documents, kept as each worker's
+// backup; on a worker, the same stores follow the master's and are journalled while split. Getters only: the stores
+// further down are read once the game has started (begin, useSync)
+const cloneOfRepo = (repo: string) => {
+  const r = repo.toLowerCase();
+  return worker ? worker.clones().find(c => c.repo.toLowerCase() === r)?.path : store.state.rooms.find(x => x.path && repos[x.id]?.github?.toLowerCase() === r)?.path;
+};
+const sharedDocs = new Map<string, Doc>([
+  ['shelter', { get: () => shelterOut(store.state, id => repos[id]?.github), set: v => { store.state = shelterIn(v, store.state, cloneOfRepo, sanitize); ensureFolders(store.state); store.save(); broadcast({ t: 'state', state: store.state as any }); refreshReposSoon(); } }],
+  ['scheduled', { get: () => scheduled.doc(), set: v => scheduled.setDoc(v), removalsWin: true }],
+  ['plans', { get: () => plans.doc(), set: v => plans.setDoc(v) }],
+  ['colors', { get: () => taskColors.doc(), set: v => taskColors.setDoc(v) }],
+  ['verifications', { get: () => verifications.doc(), set: v => verifications.setDoc(v) }],
+]);
+const workerSync = new WorkerSync({
+  dir: DATA, docs: sharedDocs, log: text => console.log(text),
+  own: {
+    take: () => ({ shelter: store.state, scheduled: scheduled.doc(), plans: plans.doc(), colors: taskColors.doc(), verifications: verifications.doc() }),
+    give: v => {
+      try { store.state = sanitize(v.shelter); ensureFolders(store.state); store.save(); } catch (e) { console.error('worker: its own shelter could not be given back:', (e as Error).message); }
+      scheduled.setDoc(v.scheduled); plans.setDoc(v.plans); taskColors.setDoc(v.colors); verifications.setDoc(v.verifications);
+      broadcast({ t: 'state', state: store.state as any }); refreshReposSoon();
+    },
+  },
+});
 const startSeat = (): HelperLink | undefined => startWorker({
+  sync: workerSync,
+  onRejoined: r => console.log(`worker: rejoined (${r.applied} applied, ${r.overridden} overridden)`),
   data: DATA, sessions, reposRoot: () => reposRoot(store.state), usage: () => planLimits.get(), log: text => console.log(text),
   notice: (level, text) => broadcast({ t: 'notice', level, text }), onChange: () => broadcast({ t: 'helpers', helpers: helpersNow() }),
   // removed by the master: on its own again
@@ -400,6 +431,7 @@ const startSeat = (): HelperLink | undefined => startWorker({
 let worker: HelperLink | undefined = startSeat();
 function leaveSeat() {
   worker?.quit(); worker = undefined;
+  workerSync.leave();
   forgetSeat(DATA);
   broadcast({ t: 'helpers', helpers: helpersNow() });
 }
@@ -851,6 +883,14 @@ const SAFE_MODES = ['auto', 'default', 'acceptEdits', 'plan'];
 // mensajes programados (scheduled.ts): cada minuto, lo vencido a su conversación (abierta o retomada en su carpeta,
 // en modo plan) o a su sala como send_to_room. El primer repaso, cuando ya se han leído los worktrees de las salas
 const scheduled: Scheduled = new Scheduled(DATA, {
+  // a worker sends none of the master's while joined (the master does); split, only what is this shelter's: written here
+  // since the split, or to one of its own conversations
+  mayDeliver: x => {
+    if (!worker) return true;
+    if (worker.connected) return false;
+    const since = workerSync.journal.since;
+    return (since !== undefined && x.created >= since) || (x.target.type === 'conversation' && sessions.list().some(s => s.id === (x.target as { sessionId?: string }).sessionId && !s.machine));
+  },
   session: id => sessions.list().find(s => s.id === id),
   busy: d => busyState(sessions.list().find(s => s.state !== 'closed' && ((d.sessionId && s.id === d.sessionId) || (d.claudeId && s.claudeId === d.claudeId)))?.state),
   rooms: () => ctxRooms.rooms(),
@@ -884,6 +924,20 @@ const scheduled: Scheduled = new Scheduled(DATA, {
   usage: () => usage,
   settled: prSettled,
 });
+// the shared state, now that every store exists: a worker's journal goes on if it restarted split; a master logs each
+// change of its documents (polled each second while it has helpers) for its workers' backups, and says where it is
+// every 15 s so a worker that missed something asks again
+workerSync.begin();
+if (!worker) {
+  const stateLog = new StateLog(path.join(helpersDir(DATA), 'state'), sharedDocs);
+  helperHub.useSync(stateLog);
+  let ticks = 0;
+  setInterval(() => {
+    if (!helperHub.helpersStatus().helpers.length) return;
+    helperHub.changes(stateLog.poll());
+    if (++ticks % 15 === 0) helperHub.fresh();
+  }, 1000).unref();
+}
 setTimeout(() => {
   const sweep = () => { scheduled.sweep().catch(err => console.error('Mensajes programados:', String((err as Error).message).split('\n')[0])); };
   sweep(); setInterval(sweep, 60_000).unref();

@@ -17,11 +17,12 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { FrameLink, Inbox, Outbox, type Frame } from './linkFrames.ts';
 import { seatServer } from './seatLink.ts';
-import { Pieces, RelayWs } from './seatRelay.ts';
+import { Pieces, RelayWs, pieceFrames } from './seatRelay.ts';
+import type { Change, Entry, Rejoin, StateLog } from './seatBackup.ts';
 import type { Paired } from './seatPairing.ts';
 import { movedList, reasonOf, type Moved } from './seatSplit.ts';
 import { eraseSecret, readSecret, saveSecret } from './integrations/keychain.ts';
-import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type DownReason, type ElsewhereSession, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
+import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type DownReason, type ElsewhereSession, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type RejoinReport, type SessionOp } from '../shared/helpers.ts';
 import type { Command, LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
 import { t } from '../shared/language.ts';
@@ -63,6 +64,10 @@ export interface HubOptions {
   // them a worker continued while split, told on rejoin: its room and task here (undefined: unknown, not taken)
   roster?(): ElsewhereSession[];
   movedHere?(helper: string, m: Moved): { roomId: string; repo?: string; key?: string } | undefined;
+  // the shared state (server/seatBackup.ts): its change log, kept as each worker's backup, and a split worker's journal
+  // replayed onto it on rejoin (told to the Overseer once, `rejoined`)
+  sync?: StateLog;
+  rejoined?(helper: string, name: string, r: Rejoin): void;
   // test hooks
   helloMs?: number; keyRetryMs?: number; awayNoticeMs?: number; requestMs?: number; pingMs?: number; deadMs?: number;
 }
@@ -78,6 +83,9 @@ interface Live {
   reason?: DownReason;
   platform?: string;
   pages?: Map<string, RelayWs>; pieces?: Pieces;
+  // the shared state: its backup as the hello said, a journal still to come (catch-up waits for it), its pieces, and how
+  // many conversations it continued while split
+  backup?: { shelter?: string; sseq: number }; journalDue?: boolean; syncPieces?: Pieces; moved?: number;
   inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
 }
 
@@ -106,6 +114,8 @@ export class HelperHub {
   private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout; helper: string }>();
   private clients = new Map<string, Client>();
   private file: string;
+  // the last rejoins, as «Last rejoin» lists them (DATOS/helpers/rejoins.json)
+  private rejoinList: RejoinReport[] = [];
 
   constructor(private o: HubOptions) {
     this.file = path.join(o.dir, 'helpers.json');
@@ -119,6 +129,7 @@ export class HelperHub {
       if (j.taken && typeof j.taken === 'object') this.taken = Object.fromEntries(Object.entries(j.taken).map(([k, v]) => [k, movedList(v)]));
       if (j.records && typeof j.records === 'object') this.records = Object.fromEntries(Object.entries(j.records).filter(([, v]: [string, any]) => v && typeof v.helper === 'string' && typeof v.roomId === 'string')) as typeof this.records;
     } catch { /* none yet */ }
+    try { const r = JSON.parse(readFileSync(path.join(o.dir, 'rejoins.json'), 'utf8')); if (Array.isArray(r)) this.rejoinList = r.slice(0, REJOINS_KEPT); } catch { /* none yet */ }
   }
 
   private save() {
@@ -218,10 +229,17 @@ export class HelperHub {
     // what it continued of ours while split: its to drive from now on (recorded, its task placed there)
     for (const m of movedList(f.moved)) this.adopt(who.id, m);
     const taken = this.taken[who.id] ?? [];
-    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name(), taken });
+    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name(), taken, now: Date.now() });
     if (taken.length) { delete this.taken[who.id]; this.save(); }
     const roster = this.o.roster?.();
     if (roster) link.write({ t: 'roster', list: roster });
+    // the shared state: what its backup missed, after its journal (if it has one) is replayed here
+    if (this.o.sync) {
+      const b = f.backup && typeof f.backup === 'object' ? f.backup as { shelter?: unknown; sseq?: unknown; journal?: unknown } : {};
+      l.backup = { shelter: typeof b.shelter === 'string' ? b.shelter : undefined, sseq: Number(b.sseq) || 0 };
+      l.journalDue = Number(b.journal) > 0; l.moved = movedList(f.moved).length + taken.length;
+      if (!l.journalDue) this.catchUp(who.id);
+    }
     // what it hasn't seen of ours: all of it if it is another process of ours it saw before (we restarted)
     const theirs = f.seen && typeof f.seen === 'object' ? f.seen as { epoch?: unknown; n?: unknown } : {};
     for (const x of l.outbox.since(theirs.epoch === l.outbox.epoch ? Number(theirs.n) || 0 : 0)) link.write(x);
@@ -291,6 +309,8 @@ export class HelperHub {
       }
       case 'req': this.helperAsks(id, link, f).catch(() => {}); break;
       case 'cli': this.relayed(id, link, f); break;
+      case 'resync': if (this.o.sync) { l.backup = { shelter: typeof f.shelter === 'string' ? f.shelter : undefined, sseq: Number(f.sseq) || 0 }; this.catchUp(id); } break;
+      case 'journal': this.journal(id, f); break;
     }
   }
 
@@ -313,6 +333,61 @@ export class HelperHub {
     const text = pieces.take(f);
     if (text !== undefined) ws.received(text);
   }
+  // ---------------------------------------------------------------- the shared state (server/seatBackup.ts)
+  /** What a worker's backup is missing: the changes after its sequence, else the whole snapshot */
+  private catchUp(id: string) {
+    const l = this.live.get(id), sync = this.o.sync;
+    if (!l?.link || !sync) return;
+    const list = sync.since(l.backup?.sseq ?? 0, l.backup?.shelter);
+    if (list) { this.sendChanges(l.link, list); l.link.write({ t: 'fresh', sseq: sync.sseq, shelter: sync.shelter }); }
+    else for (const x of pieceFrames('snapshot', 'snapshot', JSON.stringify(sync.snapshot()))) l.link.write(x);
+    l.backup = { shelter: sync.shelter, sseq: sync.sseq };
+  }
+  private sendChanges(link: FrameLink, list: Change[]) {
+    // in batches that each stay a frame or a few pieces
+    for (let i = 0; i < list.length;) {
+      let j = i, size = 0;
+      while (j < list.length && (j === i || size < 12_000)) size += JSON.stringify(list[j++]).length;
+      for (const x of pieceFrames('change', 'change', JSON.stringify(list.slice(i, j)))) link.write(x);
+      i = j;
+    }
+  }
+  /** The shared state's log, once every store is ready (server/main.ts) */
+  useSync(log: StateLog) { this.o.sync = log; }
+  /** The master's state changed: every worker connected and caught up hears it (one away catches up at its hello) */
+  changes(list: Change[]) {
+    if (!list.length || !this.o.sync) return;
+    for (const l of this.live.values()) if (l.link && !l.journalDue) { this.sendChanges(l.link, list); l.backup = { shelter: this.o.sync.shelter, sseq: this.o.sync.sseq }; }
+  }
+  /** Where the state is: a worker that is behind asks again (`resync`), one that isn't knows its backup is complete */
+  fresh() { const s = this.o.sync; if (s) for (const l of this.live.values()) if (l.link && !l.journalDue) l.link.write({ t: 'fresh', sseq: s.sseq, shelter: s.shelter }); }
+  /** A split worker's journal (in pieces): replayed onto this state by its rules, told once, then its backup catches up */
+  private journal(id: string, f: Frame) {
+    const l = this.state(id), sync = this.o.sync;
+    if (!sync || !l.link) return;
+    const text = (l.syncPieces ??= new Pieces()).take(f);
+    if (text === undefined) return;
+    let j: { since?: unknown; offset?: unknown; entries?: unknown } = {};
+    try { j = JSON.parse(text); } catch { /* a torn one: told as nothing applied */ }
+    const offset = Number(j.offset) || 0, since = (Number(j.since) || 0) + offset;
+    const entries = (Array.isArray(j.entries) ? j.entries : []).filter((e: any): e is Entry => e && Number.isFinite(e.n) && Number.isFinite(e.at) && typeof e.doc === 'string' && Array.isArray(e.op?.path) && e.op.path.every((x: unknown) => typeof x === 'string') && e.doc !== 'hub').slice(0, 20_000);
+    const r = sync.replay(entries, offset, since);
+    r.both = l.moved ?? 0;
+    l.journalDue = false;
+    l.link.write({ t: 'rejoined', applied: r.applied.length, overridden: r.overridden.length + r.dropped.length, both: r.both });
+    const where = (p: string[]) => p.join(' › ');
+    this.rejoinList = [{
+      seat: id, name: this.nameOf(id), at: r.at, both: r.both,
+      applied: r.applied.slice(0, 200).map(x => ({ doc: x.doc, path: where(x.path), at: x.at })),
+      overridden: [...r.overridden.map(x => ({ doc: x.doc, path: where(x.path), at: x.at, by: x.by })), ...r.dropped.map(x => ({ doc: x.doc, path: where(x.path), at: x.at, dropped: true }))].slice(0, 200),
+    }, ...this.rejoinList].slice(0, REJOINS_KEPT);
+    writeFileSync(path.join(this.o.dir, 'rejoins.json.tmp'), JSON.stringify(this.rejoinList), { mode: 0o600 });
+    renameSync(path.join(this.o.dir, 'rejoins.json.tmp'), path.join(this.o.dir, 'rejoins.json'));
+    this.o.rejoined?.(id, this.nameOf(id), r);
+    this.changed();
+    this.catchUp(id);
+  }
+
   private closePages(id: string) { const l = this.live.get(id); for (const ws of [...l?.pages?.values() ?? []]) ws.gone(); }
 
   private ackSoon(id: string) {
@@ -520,7 +595,7 @@ export class HelperHub {
 
   helpersStatus(): HelpersStatus {
     return {
-      listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve,
+      listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve, rejoins: this.rejoinList,
       helpers: this.saved.map((h): HelperInfo => {
         const l = this.live.get(h.id);
         return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, reason: l?.link ? undefined : l?.reason, platform: l?.platform, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
@@ -529,6 +604,8 @@ export class HelperHub {
   }
 }
 
+// the rejoins «Last rejoin» keeps
+const REJOINS_KEPT = 5;
 // how long a start whose answer was lost is still the same start when asked again
 const START_RETRY_MS = 10 * 60_000;
 const reserveOf = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : DEFAULT_RESERVE; };

@@ -9,7 +9,7 @@ import { juego } from './gameState';
 import { Device, Keys, closePanel, useMenu } from './device';
 import { SFX } from '../ui-core/audio';
 import { t } from '@shared/language';
-import { helperLight, windowsUse, PAIRING_PORT, type ElsewhereSession, type Machine, type WorkerStatus } from '@shared/helpers';
+import { helperLight, windowsUse, PAIRING_PORT, type ElsewhereSession, type Machine, type RejoinReport, type WorkerStatus } from '@shared/helpers';
 import type { SessionSummary } from '@shared/protocol';
 import { authorizedKeysFile, authorizedKeysLine, windowsAdminKeysScript } from '@shared/authorizedKeys';
 import { formatMb } from '@shared/runningThings';
@@ -72,6 +72,7 @@ export function HelpersPanel() {
           ))}
         </ul>
       </>}
+      {!!s?.rejoins?.length && <LastRejoin r={s.rejoins[0]} />}
       {!you && !s?.worker && <Connect />}
       {!you && !s?.worker && !s?.helpers.length && <LetConnect until={s?.offer?.until} />}
       <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>←→</kbd>{t('menu.change')} <kbd>Esc</kbd>{t('menu.back')}</Keys>
@@ -195,7 +196,24 @@ function WorkerSeat({ w }: { w: WorkerStatus }) {
   return (
     <div className="helper-seat">
       <p><b>{t('seats.workerOf', { name: w.master })}</b> <button className="chip danger" onClick={leave}>{t('seats.leave')}</button> <span className="dim">{w.connected ? t('seats.joinedNow', { name: w.master }) : t('seats.splitSince', { name: w.master, why: t(`seats.why.${w.reason ?? 'unreachable'}`), time: clock(w.since) })}</span></p>
+      {!w.connected && w.backupAt && <p className="dim" data-testid="backup-at">{t('seats.backupAt', { time: clock(w.backupAt) })}</p>}
       {!w.connected && <Waiting list={w.waiting} kind="seatContinue" />}
+    </div>
+  );
+}
+
+/** What the last rejoin did, read-only: every change of the worker's applied or overridden by a newer one, nothing to
+ *  decide (server/seatBackup.ts) */
+function LastRejoin({ r }: { r: RejoinReport }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="helper-seat" data-testid="last-rejoin">
+      <p><b>{t('seats.lastRejoin')}</b> <span className="dim">{t('seats.rejoined', { name: r.name, applied: r.applied.length, overridden: r.overridden.length, both: r.both })} · {clock(r.at)}</span>{' '}
+        {(r.applied.length + r.overridden.length) > 0 && <button className="chip" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'}</button>}</p>
+      {open && <ul className="dim helper-repos">
+        {r.applied.map((x, i) => <li key={'a' + i}>✓ {x.doc} › {x.path}</li>)}
+        {r.overridden.map((x, i) => <li key={'o' + i}>{x.dropped ? t('seats.rejoinDropped', { what: `${x.doc} › ${x.path}` }) : t('seats.rejoinOverridden', { what: `${x.doc} › ${x.path}`, time: clock(x.by) })}</li>)}
+      </ul>}
     </div>
   );
 }
@@ -232,7 +250,7 @@ export function HelperLight() {
   const w = s?.worker;
   if (w && !w.connected) {
     return (
-      <button className="seg phosphor helper-light partial" title={t('seats.split', { name: w.master, why: t(`seats.why.${w.reason ?? 'unreachable'}`) })} onClick={() => juego.set({ panel: 'helpers', panelData: null })}>
+      <button className="seg phosphor helper-light partial" title={t('seats.split', { name: w.master, why: t(`seats.why.${w.reason ?? 'unreachable'}`) }) + (w.backupAt ? ' ' + t('seats.backupAt', { time: clock(w.backupAt) }) : '')} onClick={() => juego.set({ panel: 'helpers', panelData: null })}>
         <span className="pilot waiting" /> <span className="txt">{t('seats.light', { name: w.master, why: t(`seats.why.${w.reason ?? 'unreachable'}`) })}</span>
       </button>
     );

@@ -18,7 +18,9 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { FrameLink, Inbox, Outbox, Redial, MAX_FRAME, type Frame } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
-import { PageRelay, type PageSocket } from './seatRelay.ts';
+import { PageRelay, Pieces, pieceFrames, type PageSocket } from './seatRelay.ts';
+import { clockOffset, type Change } from './seatBackup.ts';
+import type { WorkerSync } from './seatDocs.ts';
 import { readSecret, saveSecret } from './integrations/keychain.ts';
 import { seatKeyAccount } from './seatConnect.ts';
 import { SeatCache, movedList, reasonOf, taskWorktreeHere, wentOn, type Moved } from './seatSplit.ts';
@@ -71,6 +73,9 @@ export interface HelperLinkOptions {
   onWelcome?(taken: Moved[]): void;
   // the conversations the master owns here, kept across a restart of this shelter (SeatCache)
   owned?: { load(): string[]; save(ids: string[]): void };
+  // the shared state (server/seatDocs.ts): the backup of the master's, this shelter's stores kept equal to it, the journal
+  sync?: WorkerSync;
+  onRejoined?(r: { applied: number; overridden: number; both: number }): void;
   statusMs?: number; retryMs?: number; maxRetryMs?: number; pingMs?: number; deadMs?: number;
 }
 
@@ -110,6 +115,9 @@ export class HelperLink {
   private downReason?: DownReason;
   // this shelter's pages, showing the master's while joined (server/seatRelay.ts)
   private pages = new PageRelay(frames => { if (this.up) for (const f of frames) this.link?.write(f); });
+  // the shared state's pieces, and when the hello went (the clock offset is measured from it)
+  private syncPieces = new Pieces();
+  private helloAt = 0;
   master?: string;
   // split mode: the master's conversations as last seen, and what was continued here (startWorker)
   seat?: SeatCache;
@@ -157,6 +165,8 @@ export class HelperLink {
     this.requests.clear();
   }
   get connected() { return this.up; }
+  /** The GitHub repos with a clone on this computer (by their origin), as the master's rooms are matched to them */
+  clones() { return this.o.repos(); }
   owns(sessionId: string) { return this.owned.has(sessionId); }
   /** This shelter's pages showing the master's now */
   get pageCount() { return this.pages.size; }
@@ -178,7 +188,8 @@ export class HelperLink {
       },
     });
     this.link = link; this.up = false;
-    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.mine().map(s => s.id), moved: this.o.moved?.() ?? [] });
+    this.helloAt = Date.now();
+    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.mine().map(s => s.id), moved: this.o.moved?.() ?? [], ...this.o.sync ? { backup: this.o.sync.hello() } : {} });
   }
 
   private frame(link: FrameLink, f: Frame) {
@@ -194,6 +205,15 @@ export class HelperLink {
       const taken = movedList(f.taken);
       for (const m of taken) this.disown(m.from);
       this.o.onWelcome?.(taken);
+      // what this shelter wrote while split, replayed on the master (its catch-up follows); the clock offset from the hello
+      const sync = this.o.sync;
+      if (sync?.journal.entries.length) {
+        sync.journal.poll();
+        const offset = Number.isFinite(Number(f.now)) ? clockOffset(this.helloAt, Number(f.now), Date.now()) : 0;
+        const frames = pieceFrames('journal', 'journal', JSON.stringify({ since: sync.journal.since, offset, entries: sync.journal.entries }));
+        if (frames.length) for (const x of frames) link.write(x);
+        else { this.o.log?.('worker: the journal is too big to send; it is dropped'); link.write({ t: 'journal', cid: 'journal', d: JSON.stringify({ entries: [] }) }); }
+      }
       for (const s of this.mine()) link.write({ t: 'session', s: fit(s) });
       this.up = true; this.dial.up();
       for (const w of this.waiters.splice(0)) w();
@@ -207,6 +227,7 @@ export class HelperLink {
     if (f.t === 'cli') return void this.pages.frame(f);
     if (f.t === 'down') { this.downReason = reasonOf(f.reason); return; }
     if (f.t === 'roster') return void this.o.onRoster?.(f.list);
+    if (f.t === 'change' || f.t === 'snapshot' || f.t === 'fresh' || f.t === 'rejoined') return void this.shared(link, f);
     if (!this.inbox.accept(f)) return;
     if (typeof f.seq === 'number') this.ackSoon();
     if (f.t === 'op') return void this.op(f).catch(e => this.o.log?.(`helper op ${String(f.op)}: ${(e as Error).message}`));
@@ -219,6 +240,25 @@ export class HelperLink {
     }
   }
 
+  // the master's state into the backup (server/seatDocs.ts); a gap or a backup of another shelter asks again
+  private shared(link: FrameLink, f: Frame) {
+    const sync = this.o.sync;
+    if (!sync) return;
+    const resync = () => link.write({ t: 'resync', sseq: sync.backup.sseq, shelter: sync.backup.shelter });
+    if (f.t === 'fresh') {
+      if (f.shelter !== sync.backup.shelter || Number(f.sseq) > sync.backup.sseq) resync(); else sync.backup.confirm(Number(f.sseq), Date.now());
+      return;
+    }
+    if (f.t === 'rejoined') { sync.rejoined(); this.o.onRejoined?.({ applied: Number(f.applied) || 0, overridden: Number(f.overridden) || 0, both: Number(f.both) || 0 }); return; }
+    const text = this.syncPieces.take({ ...f, cid: f.t });
+    if (text === undefined) return;
+    try {
+      const v = JSON.parse(text);
+      if (f.t === 'snapshot') { if (v && typeof v.shelter === 'string' && Number.isFinite(v.sseq) && v.docs && typeof v.docs === 'object') sync.snapshot(v); }
+      else if (Array.isArray(v) && !sync.changes(v as Change[])) resync();
+    } catch (e) { this.o.log?.(`worker: the master's state: ${(e as Error).message}`); resync(); }
+  }
+
   private ackSoon() {
     if (this.ackTimer) return;
     this.ackTimer = setTimeout(() => { this.ackTimer = undefined; this.link?.write({ t: 'ack', seen: this.inbox.seen }); }, 300);
@@ -227,7 +267,7 @@ export class HelperLink {
 
   private reliable(f: Frame) { const x = this.outbox.push(f); if (this.up) this.link?.write(x); }
   /** This shelter as a worker, for its own screen: joined, or split with the master's conversations waiting there */
-  workerStatus(): WorkerStatus | undefined { return this.seat?.status(this.up, this.master); }
+  workerStatus(): WorkerStatus | undefined { const s = this.seat?.status(this.up, this.master); return s && this.o.sync ? { ...s, backupAt: this.o.sync.backup.freshness } : s; }
   /** This shelter is closing or restarting: the master shows it so, not as unreachable */
   down(reason: 'closed' | 'restarting') { if (this.up) this.link?.write({ t: 'down', reason }); }
   /** A notice for the master's Overseer (this machine's reaper, its memory): kept until it is back */
@@ -452,7 +492,7 @@ export function tunnelArgs(c: HelperConfig): string[] {
 /** A shelter that is a worker (server/main.ts, with DATOS/helper.json or SHELTER_SEAT_ID): the link to its master over
  *  this shelter's own sessions, its clones scanned for the master's rooms, and the SSH tunnel if it goes through one.
  *  Undefined without a seat. The rest (its reaper, its memory threshold, its trusted folders, its page) is the shelter's */
-export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void; keyRetryMs?: number }): HelperLink | undefined {
+export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void; onRemoved?(): void; keyRetryMs?: number; sync?: WorkerSync; onRejoined?(r: { applied: number; overridden: number; both: number }): void }): HelperLink | undefined {
   const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
   if (!c.seat && !c.psk) return undefined;
@@ -497,7 +537,8 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
     onRoster: list => { seat.roster(list); o.onChange?.(); },
     onUp: master => { seat.joined(master); o.onChange?.(); },
     // split: this shelter carries on alone; its pages reopen on it, so the notice waits for them a moment
-    onDown: reason => { seat.split(reason); o.onChange?.(); setTimeout(() => o.notice?.('warning', t('seats.split', { name: link.master ?? '?', why: t(`seats.why.${reason}`) })), 3000).unref(); },
+    sync: o.sync, onRejoined: o.onRejoined,
+    onDown: reason => { seat.split(reason); o.sync?.split(); o.onChange?.(); setTimeout(() => o.notice?.('warning', t('seats.split', { name: link.master ?? '?', why: t(`seats.why.${reason}`) })), 3000).unref(); },
     moved: () => seat.pending,
     owned: { load: () => seat.owned, save: ids => seat.setOwned(ids) },
     onWelcome: taken => { seat.told(); void closeTaken(o.sessions, taken, link, o.notice); },

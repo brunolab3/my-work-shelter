@@ -43,6 +43,16 @@ export interface WorkerStatus {
   since?: number; reason?: DownReason;
   // the master's conversations as last seen, waiting there
   waiting: ElsewhereSession[];
+  // «Backup as of 10:42»: when this shelter's copy of the master's state was last known complete (server/seatBackup.ts)
+  backupAt?: number;
+}
+
+/** One rejoin, as «Last rejoin» lists it: what a split worker's journal did on the master, nothing left to decide */
+export interface RejoinReport {
+  seat: string; name: string; at: number;
+  applied: { doc: string; path: string; at: number }[];
+  overridden: { doc: string; path: string; at: number; by?: number; dropped?: boolean }[];
+  both: number;
 }
 
 export interface HelpersStatus {
@@ -57,6 +67,8 @@ export interface HelpersStatus {
   worker?: WorkerStatus;
   // «Let another shelter connect» is on until then (ms), on this port
   offer?: { until: number; port: number };
+  // the last rejoins, newest first
+  rejoins?: RejoinReport[];
 }
 
 /** Where a conversation runs, on the master's list: a helper's id and name (no mark: the master itself) */
@@ -68,12 +80,13 @@ export const PAIRING_PORT = 3779;
 export const DEFAULT_RESERVE = 20;
 
 /** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */
-export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli', 'down'] as const;
-export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli', 'down', 'roster'] as const;
+// `journal`/`resync` and `change`/`snapshot`/`fresh`/`rejoined`: the shared state's backup (server/seatBackup.ts)
+export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli', 'down', 'journal', 'resync'] as const;
+export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli', 'down', 'roster', 'change', 'snapshot', 'fresh', 'rejoined'] as const;
 // high-volume types: a busy helper with several conversations
 // `cli`: the worker's page relayed to the master (server/seatRelay.ts), a whole client's traffic
-export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600, cli: 20_000 };
-export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600, cli: 20_000 };
+export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600, cli: 20_000, journal: 2000, resync: 60 };
+export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600, cli: 20_000, change: 2000, snapshot: 2000, fresh: 60 };
 
 /** What the master asks a helper to do to one of its conversations (all but start, which is a request) */
 export const SESSION_OPS = ['send', 'deliver', 'respond', 'interrupt', 'close', 'read', 'mode', 'model', 'effort'] as const;

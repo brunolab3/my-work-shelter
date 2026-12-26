@@ -15,6 +15,13 @@ export class TasksColors {
     this.file = path.join(dir, 'task-colors.json');
     try { if (existsSync(this.file)) for (const [k, v] of Object.entries(JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, any>)) if (isKey(k) && Number.isInteger(v?.i) && v.i >= 0 && v.i < TASKS_PALETTE.length) this.t[k] = { i: v.i, seen: Number(v.seen) || 0 }; } catch {}
   }
+  /** The colours as one document of the shared state (server/seatBackup.ts), and one received from the master */
+  doc() { return { colors: this.t }; }
+  setDoc(v: unknown) {
+    const c = (v as { colors?: unknown })?.colors, t: typeof this.t = {};
+    if (c && typeof c === 'object') for (const [k, x] of Object.entries(c as Record<string, any>)) if (isKey(k) && Number.isInteger(x?.i) && x.i >= 0 && x.i < TASKS_PALETTE.length) t[k] = { i: x.i, seen: Number(x.seen) || 0 };
+    this.t = t; this.save();
+  }
   private save() { const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify(this.t), { mode: 0o600 }); renameSync(tmp, this.file); }
   /** El color de cada clave (asignando las nuevas); `ahora` para las pruebas */
   colors(keys: unknown, now = Date.now()): Record<string, string> {
