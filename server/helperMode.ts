@@ -176,6 +176,8 @@ export class HelperLink {
   }
 
   private reliable(f: Frame) { const x = this.outbox.push(f); if (this.up) this.link?.write(x); }
+  /** A notice for the master's Overseer (this machine's reaper, its memory): kept until it is back */
+  notice(level: 'info' | 'warning', text: string) { this.reliable({ t: 'notice', level, text: text.slice(0, 2000) }); }
 
   // partial text, at most ten frames a second per conversation; lost in a cut (the entry that follows has it all)
   private text(id: string, delta: string) {
@@ -365,6 +367,8 @@ export interface HelperConfig {
   host: string;
   name: string;
   reposRoot: string;
+  // the memory threshold for its reaper's notice, in MB (shared/runningThings.ts)
+  memoryThreshold?: number;
   // the local ends of the forwards: the helper link and the master's game (its window, http://127.0.0.1:<gamePort>)
   linkPort: number;
   gamePort: number;
@@ -384,6 +388,7 @@ export function helperConfig(data: string, env = process.env): HelperConfig {
     host: master ? '127.0.0.1' : String(env.SHELTER_MASTER_HOST ?? f.host ?? '127.0.0.1'),
     name: machineName(env.SHELTER_HELPER_NAME ?? f.name ?? os.hostname()),
     reposRoot: path.resolve(String(env.SHELTER_HELPER_REPOS ?? f.reposRoot ?? path.join(os.homedir(), 'repos')).replace(/^~(?=$|[\\/])/, os.homedir())),
+    memoryThreshold: Number.isFinite(Number(f.memoryThreshold)) ? Number(f.memoryThreshold) : undefined,
     linkPort: num(env.SHELTER_HELPER_LINK_PORT ?? f.linkPort, HELPER_PORT), gamePort: num(env.SHELTER_HELPER_GAME_PORT ?? f.gamePort, 3778),
   };
 }
@@ -419,6 +424,20 @@ export async function runHelper(data: string): Promise<void> {
     trust: p => { trusted = [...new Set([...trusted, slashPath(path.resolve(p))])]; mkdirSync(data, { recursive: true }); writeFileSync(trustFile + '.tmp', JSON.stringify(trusted)); renameSync(trustFile + '.tmp', trustFile); },
   });
   sessions.on('limit', (i: any) => planLimits.fromEvent(i));
+  // what its dwellers leave behind is stopped here as on any shelter (server/processReaper.ts), and over the memory
+  // threshold (DATOS/helper.json memoryThreshold, else the default) the master's Overseer hears which are the biggest
+  const { Reaper } = await import('./processReaper.ts');
+  const { runningThings } = await import('./runningThings.ts');
+  const { formatMb, memoryThresholdOf } = await import('../shared/runningThings.ts');
+  const sessionOfClaude = (claudeId: string) => sessions.list().find(s => s.claudeId === claudeId)?.id;
+  const reaper = new Reaper({
+    read: () => runningThings(sessionOfClaude),
+    threshold: () => memoryThresholdOf(c.memoryThreshold),
+    stopped: l => link.notice('info', t('server.reaper.stopped', { n: l.reduce((s, x) => s + 1 + x.children.length, 0), mb: formatMb(l.reduce((s, x) => s + x.mb + x.children.reduce((u, y) => u + y.mb, 0), 0)), list: l.slice(0, 4).map(x => x.command.slice(0, 80)).join('; ') })),
+    over: (total, limit, big) => link.notice('warning', t('server.reaper.over', { total: formatMb(total), threshold: formatMb(limit), list: big.map(b => `${b.command.slice(0, 70)} · ${formatMb(b.mb)}`).join('; ') })),
+  });
+  setTimeout(() => reaper.sweep().catch(() => {}), 20_000).unref();
+  setInterval(() => reaper.sweep().catch(() => {}), 60_000).unref();
   link = new HelperLink({ name: c.name, sessions, repos: () => repos, usage: () => planLimits.get(), connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log });
   // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;

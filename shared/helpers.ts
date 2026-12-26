@@ -39,7 +39,7 @@ export const HELPER_PORT = 3780;
 export const DEFAULT_RESERVE = 20;
 
 /** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */
-export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req'] as const;
+export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice'] as const;
 export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye'] as const;
 // high-volume types: a busy helper with several conversations
 export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600 };

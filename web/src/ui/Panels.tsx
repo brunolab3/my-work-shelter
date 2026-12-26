@@ -514,6 +514,7 @@ function Exit() {
     <Device label={t('menu.mainHatch')} width={46} pilot={leave.busy ? 'waiting' : 'idle'} onClose={goBack}>
       <p className="voice">{t('menu.howDoYouLeaveOverseer')}</p>
       {leave.notice && <p className="notice-console">{leave.notice}{leave.listed.map((x, k) => <React.Fragment key={k}><br />· {x}</React.Fragment>)}</p>}
+      {leave.elsewhere && <p className="dim">{leave.elsewhere}</p>}
       <Options items={items} i={i} setI={setI} onChoose={pick} />
       <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>Enter</kbd>{t('menu.confirm')} <kbd>Esc</kbd>{t('menu.stay2')}</Keys>
     </Device>

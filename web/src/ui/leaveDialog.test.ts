@@ -8,6 +8,14 @@ const s = (state: SessionState, title = 'c', extra: Partial<SessionSummary> = {}
 describe('the Main Hatch says what closing stops', () => {
   beforeEach(() => setLanguage('en'));
   afterEach(() => setLanguage('es'));
+  it('conversations on a helper machine are never counted as cut off: they go on there, and it says so', () => {
+    const d = leaveDialog([s('working', 'here'), s('working', 'there', { machine: { id: 'h1', name: 'Ideapad' } }), s('idle', 'there2', { machine: { id: 'h1', name: 'Ideapad' } })]);
+    expect(d.busy).toBe(1);
+    expect(d.open).toBe(1);
+    expect(d.listed).toEqual(['here']);
+    expect(d.elsewhere).toBe('2 conversations work on other computers of the shelter and go on there.');
+    expect(leaveDialog([s('working', 'there', { machine: { id: 'h1', name: 'Ideapad' } })])).toMatchObject({ open: 0, busy: 0, leave: 'Leave the shelter', elsewhere: '1 conversation works on another of the shelter\'s computers and goes on there.' });
+  });
   it('nothing open: just leave', () => {
     expect(leaveDialog([s('closed')])).toEqual({ open: 0, busy: 0, listed: [], leave: 'Leave the shelter' });
   });

@@ -6,7 +6,15 @@ export const LISTED = 3;
 
 /** What closing the game stops, for the Main Hatch (Exit in Panels.tsx): the conversations still open split into those in progress
  *  (working, starting, waiting for the Overseer or with background tasks) and those ready, which only close and resume later */
-export function leaveDialog(sessions: SessionSummary[]): { open: number; busy: number; notice?: string; listed: string[]; leave: string } {
+export function leaveDialog(sessions: SessionSummary[]): { open: number; busy: number; notice?: string; listed: string[]; leave: string; elsewhere?: string } {
+  // those on a helper machine go on there whatever this one does (closeAll and cutTurns leave them): only said
+  const away = sessions.filter(s => s.state !== 'closed' && s.machine).length;
+  const elsewhere = away ? (away === 1 ? t('menu.onHelperOne') : t('menu.onHelperN', { n: away })) : undefined;
+  const r = leaveLocal(sessions.filter(s => !s.machine));
+  return elsewhere ? { ...r, elsewhere } : r;
+}
+
+function leaveLocal(sessions: SessionSummary[]): { open: number; busy: number; notice?: string; listed: string[]; leave: string } {
   const open = sessions.filter(s => s.state !== 'closed');
   const inProgress = open.filter(s => ['starting', 'working', 'waiting'].includes(s.state) || (s.background ?? 0) > 0);
   const busy = inProgress.length, ready = open.length - busy;

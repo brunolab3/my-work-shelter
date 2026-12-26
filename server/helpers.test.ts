@@ -216,6 +216,14 @@ describe('the helper link', { timeout: 30_000 }, () => {
     expect((await c2.listTools()).tools).toEqual([]);
   });
 
+  it('the helper\'s own notices (its reaper, its memory) reach the master\'s Overseer with its name, even after a cut', async () => {
+    await tunnel.cut();
+    await until(() => !hub.connected(helperId));
+    helper.notice('warning', 'over 12 GB: vitest 3.1 GB');
+    await tunnel.open();
+    await until(() => notices.some(n => n === '💻 Ideapad: over 12 GB: vitest 3.1 GB'), 8000);
+  });
+
   it('the room is the master\'s word: a helper reporting another room gets neither its mark nor its tools', async () => {
     await hub.startOn(helperId, { id: 'conv-8', roomId: 'app', repo: 'acme/app', prompt: 'go', options: {} });
     fake.update('conv-8', { roomId: 'bridge', state: 'idle' });

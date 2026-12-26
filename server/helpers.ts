@@ -216,6 +216,8 @@ export class HelperHub {
       case 'commands': if (mine(f.id)) this.o.sessions.mirrorCommands(f.id as string, f.commands as Command[]); break;
       case 'removed': if (mine(f.id)) { this.o.sessions.mirrorRemoved(f.id as string); this.dropClients(f.id as string); delete this.records[f.id as string]; this.save(); } break;
       case 'status': this.status(id, f); this.changed(); break;
+      // the helper's own notices (its reaper, its memory), shown here with its name
+      case 'notice': if (typeof f.text === 'string') this.o.notice?.(f.level === 'warning' ? 'warning' : 'info', `💻 ${this.nameOf(id)}: ${f.text.slice(0, 2000)}`); break;
       case 'res': {
         const r = this.requests.get(String(f.rid));
         if (!r || r.helper !== id) break;
