@@ -383,7 +383,7 @@ const SLACK_MANIFEST = JSON.stringify({
   oauth_config: { scopes: { bot: ['chat:write', 'im:history'] } },
   settings: { event_subscriptions: { bot_events: ['message.im'] }, interactivity: { is_enabled: true }, org_deploy_enabled: false, socket_mode_enabled: true, token_rotation_enabled: false },
 }, null, 2);
-export interface SlackRemoteState { connected: boolean; team?: string; bot?: string; paired: boolean; code?: string; approve: boolean }
+export interface SlackRemoteState { connected: boolean; team?: string; bot?: string; paired: boolean; code?: string; approve: boolean; daily: boolean }
 function SlackRemoteView({ goBack }: { goBack: () => void }) {
   const [st, setSt] = useState<SlackRemoteState | null>(null);
   const [app, setApp] = useState('');
@@ -430,6 +430,7 @@ function SlackRemoteView({ goBack }: { goBack: () => void }) {
           : <p className="notice-console">{t('panels.slackRemoteCodeExpired')}</p>)}
         <div className="button-bar">
           {st.paired && <button className="button-workshop" disabled={busy} onClick={() => request('slackRemote.approve', { si: !st.approve })}>{st.approve ? t('panels.slackRemoteApprovalsOn') : t('panels.slackRemoteApprovalsOff')}</button>}
+          {st.paired && <button className="button-workshop" disabled={busy} onClick={() => request('slackRemote.daily', { si: !st.daily })}>{st.daily ? t('panels.remoteDailyCleanOn') : t('panels.remoteDailyCleanOff')}</button>}
           <button className="button-workshop" disabled={busy} onClick={() => request('slackRemote.pair')}>{st.paired ? t('panels.slackRemotePairAgain') : t('panels.slackRemoteNewCode')}</button>
           <button className="button-workshop" disabled={busy} onClick={() => request('slackRemote.disconnect')}>{t('panels.slackRemoteDisconnect')}</button>
         </div>

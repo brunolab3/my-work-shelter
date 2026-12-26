@@ -1624,6 +1624,7 @@ async function action(name: string, d: Record<string, any> = {}): Promise<unknow
     case 'slackRemote.connect': return slackRemote.connect(String(d.appToken ?? ''), String(d.botToken ?? ''));
     case 'slackRemote.pair': return slackRemote.pair();
     case 'slackRemote.approve': return slackRemote.setApprove(!!d.si);
+    case 'slackRemote.daily': return slackRemote.setDaily(!!d.si);
     case 'slackRemote.disconnect': return slackRemote.disconnect();
     // Remote Control de la sala (`claude remote-control` en su carpeta): sesiones desde claude.ai/code y el móvil
     case 'room.remoteControl': {

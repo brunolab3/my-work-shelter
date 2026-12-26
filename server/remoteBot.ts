@@ -15,6 +15,9 @@
 // written is saved (`Trail`): after a restart, the earlier decisions (no longer valid) are deleted and the summary updated.
 // A deletion the channel refuses (too old) collapses the message into one line; one that fails on the way (network) is
 // tried again until it goes, also after a restart, so a stale decision never stays in full.
+// Daily clean (on by default, per channel): the first message the bot posts on a new local day is preceded by a fresh
+// summary, the open decisions are posted again below it, and every message of earlier days the bot recorded is deleted
+// (as far as the channel allows: `deleteWithin`), so the chat holds only today's. Nothing is posted just to start a day.
 import path from 'node:path';
 import { t, locale } from '../shared/language.ts';
 import type { SessionSummary, PendingRequest } from '../shared/protocol.ts';
@@ -39,7 +42,12 @@ export type Rows = Button[][];
  *  notificación, donde el canal lo permite (el estado) */
 export interface View { text: string; rows: Rows; silent?: boolean }
 /** Lo que el bot tiene escrito en el chat (se guarda: tras un reinicio se borra o se pone al día) */
-export interface Trail<R> { requests: R[]; state?: R }
+export interface Trail<R> { requests: R[]; state?: R; day?: string; posted?: Posted<R>[]; stale?: Posted<R>[] }
+/** A message the bot posted and when: `posted`, today's (the local `day`); `stale`, earlier days' still to delete */
+export interface Posted<R> { ref: R; at: number }
+/** The local day a moment falls on (YYYY-MM-DD) */
+export const localDay = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const KEEP_POSTED = 300;   // with the daily clean off, the record still keeps the latest messages
 
 export interface RemoteDeps {
   sessions: () => SessionSummary[];
@@ -176,6 +184,17 @@ export abstract class RemoteBot<R> {
   /** that failure was the channel refusing it, so nothing happened there; otherwise (timeout, network, its own outage)
    *  it may have gone through, and doing it again could leave it twice in the chat */
   protected didNothing(_e: unknown) { return true; }
+  /** «Clean up old messages daily» on */
+  protected cleansDaily() { return true; }
+  /** how long after posting the channel still lets the bot delete a message (undefined: always) */
+  protected readonly deleteWithin?: number;
+  /** Deletes earlier days' messages; returns those that failed on the way, to try again. One the channel refuses is
+   *  forgotten. A channel that can delete several at once overrides it */
+  protected async deleteOld(refs: R[]): Promise<R[]> {
+    const again: R[] = [];
+    for (const ref of refs) await this.deleteMessage(ref).catch(e => { if (!this.didNothing(e)) again.push(ref); });
+    return again;
+  }
 
   // resolved messages whose deletion failed on the way, and the line each collapses into if the channel refuses it
   private undeleted: { ref: R; line: string }[] = [];
@@ -185,6 +204,11 @@ export abstract class RemoteBot<R> {
   private stateTimer?: ReturnType<typeof setTimeout>;
   private tail: Promise<unknown> = Promise.resolve();
   private note?: { text: string; until: number };
+  // the daily clean's record (kept in the Trail, read the first time it is needed)
+  private day?: string;
+  private posted: Posted<R>[] = [];
+  private stale: Posted<R>[] = [];
+  private loaded = false;
 
   /** The summary brought up to date where it is (asked for by whoever writes to the bot); a new one only if it is gone */
   async sendListing() { await this.setState(true); }
@@ -202,11 +226,75 @@ export abstract class RemoteBot<R> {
   /** Al desemparejar: lo escrito se olvida (el chat ya no es suyo) */
   protected forget() {
     this.sent.clear(); this.undeleted = []; this.stateRef = undefined; this.stateSignature = '';
+    this.day = undefined; this.posted = []; this.stale = []; this.loaded = true;
     clearTimeout(this.stateTimer); this.stateTimer = undefined; clearTimeout(this.retryTimer); this.retryTimer = undefined;
   }
   private persist() {
+    this.load();
     const sent = [...this.sent.values()].flatMap(e => e.ref !== undefined ? [e.ref] : []);
-    this.saveTrail({ requests: [...sent, ...this.undeleted.map(x => x.ref)], state: this.stateRef });
+    this.saveTrail({ requests: [...sent, ...this.undeleted.map(x => x.ref)], state: this.stateRef, day: this.day, posted: this.posted, stale: this.stale });
+  }
+  private load() {
+    if (this.loaded) return;
+    const r = this.trail();
+    this.day = r?.day; this.posted = r?.posted ?? []; this.stale = r?.stale ?? []; this.loaded = true;
+  }
+  private queue<T>(f: () => Promise<T>) {
+    const r = this.tail.then(f);
+    this.tail = r.catch(() => {});
+    return r;
+  }
+
+  /** Every message the bot posts goes through here: recorded for the daily clean */
+  protected async write(v: View) {
+    const ref = await this.post(v);
+    if (ref === undefined) return ref;
+    this.load();
+    this.day ??= localDay(Date.now());
+    const now = Date.now(), within = this.deleteWithin;
+    this.posted = [...this.posted, { ref, at: now }].filter(p => within === undefined || now - p.at < within).slice(-KEEP_POSTED);
+    this.persist();
+    return ref;
+  }
+  // a message gone from the chat leaves the record
+  private drop(ref: R) {
+    const k = JSON.stringify(ref);
+    const n = this.posted.length;
+    this.posted = this.posted.filter(p => JSON.stringify(p.ref) !== k);
+    return n !== this.posted.length;
+  }
+  /** Before the first post of a new local day (queued): a fresh summary on top, the open decisions posted again below
+   *  it, and earlier days' messages deleted. True when it posted the summary. A first day (just paired, or a record
+   *  from before the daily clean) only starts it */
+  private async newDay() {
+    this.load();
+    const today = localDay(Date.now());
+    if (!this.ready() || this.day === today) return false;
+    if (this.day === undefined || !this.cleansDaily()) { this.day = today; this.persist(); return false; }
+    const before = { day: this.day, posted: this.posted, stateRef: this.stateRef };
+    // the summary of before goes with the rest of the day's messages
+    this.day = today; this.posted = []; this.stateRef = undefined;
+    try { await this.postState(); }
+    catch (e) { this.day = before.day; this.posted = before.posted; this.stateRef = before.stateRef; throw e; }
+    const kept = new Set<string>();
+    for (const [k, e] of this.sent) {
+      if (e.ref === undefined) continue;
+      try { e.ref = await this.write({ text: e.text, rows: requestButtons(e.pet, k, e.step, e.revisable, e.sessionId, e.ticked) }) ?? e.ref; }
+      catch (err) { console.error(`${this.channel}:`, (err as Error).message); kept.add(JSON.stringify(e.ref)); this.posted.push(...before.posted.filter(p => JSON.stringify(p.ref) === JSON.stringify(e.ref))); }
+    }
+    this.stale.push(...before.posted.filter(p => !kept.has(JSON.stringify(p.ref))));
+    this.persist();
+    await this.clearStale();
+    return true;
+  }
+  // earlier days' messages out, as far as the channel allows; those that failed on the way, with the next post
+  private async clearStale() {
+    const now = Date.now(), within = this.deleteWithin;
+    const live = this.stale.filter(p => within === undefined || now - p.at < within);
+    if (!live.length) { if (this.stale.length) { this.stale = []; this.persist(); } return; }
+    const again = new Set((await this.deleteOld(live.map(p => p.ref)).catch(() => [] as R[])).map(r => JSON.stringify(r)));
+    this.stale = live.filter(p => again.has(JSON.stringify(p.ref)));
+    this.persist();
   }
 
   /** The summary message: only one, edited where it is, silently, only if it changed (`force`: even if not, which also
@@ -220,19 +308,29 @@ export abstract class RemoteBot<R> {
   private async currentState(force: boolean) {
     clearTimeout(this.stateTimer); this.stateTimer = undefined;
     if (!this.ready()) return;
-    const v = listingView(this.d.rooms(), this.d.sessions(), this.d.place);
-    if (this.note && this.note.until > Date.now()) v.text = this.note.text + '\n\n' + v.text; else this.note = undefined;
+    const v = this.stateView();
     const signature = JSON.stringify(v);
     if (this.stateRef !== undefined) {
       if (!force && signature === this.stateSignature) return;
       try { await this.edit(this.stateRef, v); this.stateSignature = signature; return; }
       catch { /* borrado a mano o demasiado viejo para editarlo: va otro abajo */ }
     }
+    if (await this.newDay()) return;
+    await this.postState(v);
+  }
+  // a new summary below; the one before (if any) out
+  private async postState(v = this.stateView()) {
     const old = this.stateRef;
-    this.stateRef = await this.post({ ...v, silent: true });
-    this.stateSignature = signature;
+    this.stateRef = await this.write({ ...v, silent: true });
+    this.stateSignature = JSON.stringify(v);
     this.persist();
-    if (old !== undefined) await this.deleteMessage(old).catch(() => {});
+    if (old !== undefined) await this.deleteMessage(old).then(() => { if (this.drop(old)) this.persist(); }, () => {});
+    if (this.stale.length) await this.clearStale();
+  }
+  private stateView() {
+    const v = listingView(this.d.rooms(), this.d.sessions(), this.d.place);
+    if (this.note && this.note.until > Date.now()) v.text = this.note.text + '\n\n' + v.text; else this.note = undefined;
+    return v;
   }
   private refreshState() {
     if (this.stateTimer || !this.ready()) return;
@@ -291,12 +389,14 @@ export abstract class RemoteBot<R> {
 
   private async send(s: SessionSummary, pet: PendingRequest) {
     if ([...this.sent.values()].some(e => e.pet.id === pet.id)) return;
+    await this.queue(() => this.newDay()).catch(e => console.error(`${this.channel}:`, (e as Error).message));
+    if ([...this.sent.values()].some(e => e.pet.id === pet.id)) return;
     const k = String(this.next++);
     const who = label(s, this.d.place(s));
     const v = requestView(pet, who);
     const e: Sent<R> = { sessionId: s.id, pet, who, text: v.text, step: 0, answers: {}, revisable: v.revisable };
     this.sent.set(k, e);
-    try { e.ref = await this.post({ text: v.text, rows: requestButtons(pet, k, 0, v.revisable, s.id) }); }
+    try { e.ref = await this.write({ text: v.text, rows: requestButtons(pet, k, 0, v.revisable, s.id) }); }
     catch (err) { this.sent.delete(k); console.error(`${this.channel}:`, (err as Error).message); return; }
     this.persist();
   }
@@ -370,7 +470,7 @@ export abstract class RemoteBot<R> {
   // that went stale while idle) gets one more try at once. False: still there, in full
   private async settle(ref: R, line: string) {
     for (let tries = 2; tries--;) {
-      try { await this.deleteMessage(ref); return true; }
+      try { await this.deleteMessage(ref); if (this.drop(ref)) this.persist(); return true; }
       catch (e) {
         if (!this.didNothing(e)) { console.error(`${this.channel}:`, (e as Error).message); continue; }
         try { await this.collect(ref, line); return true; }

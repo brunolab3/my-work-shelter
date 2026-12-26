@@ -41,8 +41,8 @@ const openWs: OpenSocket = (url, h) => {
   return { send: s => { if (ws.readyState === ws.OPEN) ws.send(s); }, close: () => ws.close() };
 };
 
-interface Config { teamId?: string; team?: string; bot?: string; botUserId?: string; channel?: string; userId?: string; approve?: boolean; trail?: Trail<Ref> }
-export interface SlackRemoteState { connected: boolean; team?: string; bot?: string; paired: boolean; code?: string; approve: boolean }
+interface Config { teamId?: string; team?: string; bot?: string; botUserId?: string; channel?: string; userId?: string; approve?: boolean; daily?: boolean; trail?: Trail<Ref> }
+export interface SlackRemoteState { connected: boolean; team?: string; bot?: string; paired: boolean; code?: string; approve: boolean; daily: boolean }
 export interface SlackRemoteDeps extends RemoteDeps { data: string; api?: SlackApi; open?: OpenSocket }
 interface Ref { channel: string; ts: string }
 
@@ -93,6 +93,7 @@ export class SlackRemote extends RemoteBot<Ref> {
 
   protected ready() { return !!this.tokens && !!this.c.channel; }
   protected approves() { return this.c.approve !== false; }
+  protected cleansDaily() { return this.c.daily !== false; }
   protected async post(v: View) {
     const r = await this.call('chat.postMessage', { channel: this.c.channel, text: notice(v), blocks: blocks(v), unfurl_links: false, unfurl_media: false });
     return r?.ts ? { channel: String(r.channel), ts: String(r.ts) } : undefined;
@@ -106,7 +107,7 @@ export class SlackRemote extends RemoteBot<Ref> {
 
   state(): SlackRemoteState {
     const code = this.tokens && !this.c.channel && this.pairing && this.pairing.until > Date.now() ? this.pairing.code : undefined;
-    return { connected: !!this.tokens, team: this.c.team, bot: this.c.bot, paired: !!this.c.channel, code, approve: this.c.approve !== false };
+    return { connected: !!this.tokens, team: this.c.team, bot: this.c.bot, paired: !!this.c.channel, code, approve: this.c.approve !== false, daily: this.c.daily !== false };
   }
 
   /** al arrancar el servidor: si hay tokens guardados, se pone a escuchar */
@@ -126,7 +127,7 @@ export class SlackRemote extends RemoteBot<Ref> {
     await saveSecret(APP_ACCOUNT, app);
     await saveSecret(BOT_ACCOUNT, bot);
     this.tokens = { app, bot };
-    this.c = { teamId: String(me.team_id ?? ''), team: String(me.team ?? ''), bot: String(me.user ?? ''), botUserId: String(me.user_id ?? ''), approve: this.c.approve };
+    this.c = { teamId: String(me.team_id ?? ''), team: String(me.team ?? ''), bot: String(me.user ?? ''), botUserId: String(me.user_id ?? ''), approve: this.c.approve, daily: this.c.daily };
     return this.pair();
   }
   /** código de un solo uso (10 min) para emparejar: se le manda al bot por mensaje directo */
@@ -147,6 +148,7 @@ export class SlackRemote extends RemoteBot<Ref> {
     return this.state();
   }
   setApprove(si: boolean) { this.c.approve = si; this.save(); return this.state(); }
+  setDaily(si: boolean) { this.c.daily = si; this.save(); return this.state(); }
   stop() { this.running?.abort(); this.running = undefined; }
 
   // ---------------- entrada: Socket Mode, con espera creciente si falla la red o Slack pide reconectar
@@ -206,7 +208,7 @@ export class SlackRemote extends RemoteBot<Ref> {
     if (this.pairing && !this.c.channel && team === this.c.teamId) {
       if (this.pairing.until > Date.now() && typeof ev.text === 'string' && normalize(ev.text) === normalize(this.pairing.code)) {
         this.c.channel = ev.channel; this.c.userId = ev.user; this.pairing = undefined; this.save();
-        await this.post({ text: t('server.remotePaired'), rows: [] });
+        await this.write({ text: t('server.remotePaired'), rows: [] });
         await this.sendListing();
       } else if (++this.pairing.failures >= ATTEMPTS) { this.pairing = undefined; this.d.onChange?.(); }
       return;

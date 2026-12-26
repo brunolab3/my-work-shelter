@@ -293,4 +293,29 @@ describe('mando a distancia por Slack', () => {
       session('c', { title: 'Gamma', updated: m + 60_000 }), session('x', { state: 'closed', updated: m + 120_000 })];
     expect(openSessions(l).map(s => s.id)).toEqual(['c', 'a', 'b']);
   });
+
+  it('daily clean: the next day the paired note, the summary and an open request go with chat.delete, the request carried below a new summary; off, nothing', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-26T10:00:00') });
+    try {
+      const a = session('a', { state: 'waiting', pending: PERMISSION });
+      const m = mount([a]);
+      const st = await m.sk.connect(APP, BOT);
+      expect(st.daily).toBe(true);
+      await m.sk.receive(dm(st.code!));         // 100 paired, 101 summary
+      await m.sk.request(a);                    // 102
+      vi.setSystemTime(new Date('2026-12-27T09:00:00'));
+      m.calls.length = 0;
+      const b = session('b', { state: 'waiting', pending: { ...PERMISSION, id: 'p2' } });
+      await m.sk.request(b);
+      const seen = m.calls.filter(l => l.method === 'chat.postMessage' || l.method === 'chat.delete').map(l => `${l.method} ${l.p.ts ?? ''}`.trim());
+      expect(seen).toEqual(['chat.postMessage', 'chat.postMessage', 'chat.delete 100', 'chat.delete 101', 'chat.delete 102', 'chat.postMessage']);
+      expect(m.sk.setDaily(false).daily).toBe(false);
+      vi.setSystemTime(new Date('2026-12-28T09:00:00'));
+      m.calls.length = 0;
+      await m.sk.request(session('c', { state: 'waiting', pending: { ...PERMISSION, id: 'p3' } }));
+      // only the request itself: no new summary, and the 27th's messages stay (b's went as no longer open)
+      expect(m.calls.filter(l => l.method === 'chat.postMessage').length).toBe(1);
+      expect(m.calls.filter(l => l.method === 'chat.delete').map(l => l.p.ts)).not.toContain('103');
+    } finally { vi.useRealTimers(); }
+  });
 });

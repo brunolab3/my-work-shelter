@@ -32,6 +32,9 @@ class FakeBot extends RemoteBot<number> {
     this.chat.delete(id);
   }
   protected didNothing(e: unknown) { return !(e as { net?: boolean }).net; }
+  daily = true;
+  declare deleteWithin?: number;
+  protected cleansDaily() { return this.daily; }
   restart(chat: Map<number, View>) { this.chat = chat; return this.resume(); }
   protected trail() { return this.saved; }
   protected saveTrail(r: Trail<number>) { this.saved = r; }
@@ -123,5 +126,75 @@ describe('remote control chat', () => {
     const none = listingView(ROOMS, [session('b', { roomId: 'vault', state: 'closed' })], () => 'Studio');
     expect(none.text).toBe(t('server.remoteNoConversations'));
     expect(none.rows.flat().map(x => x.data)).toEqual(['ls']);
+  });
+
+  describe('daily clean', () => {
+    const at = (when: string) => vi.setSystemTime(new Date(when));
+    const posts = (bot: FakeBot) => bot.log.filter(x => x.startsWith('post'));
+
+    it("a day's first post puts a fresh summary on top, carries the open requests below it and deletes the days before; edits start nothing", async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-26T10:00:00') });
+      try {
+        const a = session('a', { state: 'waiting', pending: PERMISSION }), b = session('b');
+        const bot = mount([a, b]);
+        await bot.sendListing();                    // 100
+        await bot.request(a);                       // 101
+        at('2026-12-27T09:00:00');
+        await bot.sendListing();
+        expect(posts(bot)).toEqual(['post 100', 'post 101']);   // an edit is not a post
+        b.state = 'waiting'; b.pending = { ...PERMISSION, id: 'p2' };
+        bot.log.length = 0;
+        await bot.request(b);
+        expect(bot.log.filter(x => !x.startsWith('edit'))).toEqual(['post 102', 'post 103', 'delete 100', 'delete 101', 'post 104']);
+        expect([...bot.chat.keys()]).toEqual([102, 103, 104]);
+        expect(bot.chat.get(103)!.text).toBe(bot.chat.get(104)!.text.replace('p2', 'p1'));
+        // the carried request still answers, and goes once answered
+        await bot.tap('ok:1');
+        expect([...bot.chat.keys()]).toEqual([102, 104]);
+        // later that day: no more cleaning
+        bot.log.length = 0;
+        a.state = 'waiting'; a.pending = { ...PERMISSION, id: 'p3' };
+        await bot.request(a);
+        expect(bot.log.filter(x => !x.startsWith('edit'))).toEqual(['post 105']);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it('with the setting off, nothing is cleaned', async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-26T10:00:00') });
+      try {
+        const a = session('a', { state: 'waiting', pending: PERMISSION });
+        const bot = mount([a]);
+        bot.daily = false;
+        await bot.sendListing(); await bot.request(a);
+        at('2026-12-27T09:00:00');
+        a.pending = { ...PERMISSION, id: 'p2' };
+        bot.log.length = 0;
+        await bot.request(a);
+        expect(bot.log.filter(x => x.startsWith('delete') || x.startsWith('post'))).toEqual(['delete 101', 'post 102']);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("what the channel no longer lets it delete is forgotten without a call; a deletion that failed on the way goes with the next post", async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-20T10:00:00') });
+      try {
+        const bot = mount([session('a')]);
+        bot.deleteWithin = 48 * 3600_000;
+        await bot.sendListing();                    // 100
+        at('2026-12-25T23:00:00');
+        bot.chat.delete(100);
+        await bot.tap('ls');                        // gone by hand: 101 starts the 25th; 100, five days old, is not tried
+        expect(bot.log).not.toContain('delete 100');
+        at('2026-12-26T08:00:00');
+        bot.chat.delete(101); bot.log.length = 0;
+        bot.failDelete = ['net'];
+        await bot.tap('ls');                        // 102 starts the 26th; 101's deletion fails on the way
+        expect(bot.log.filter(x => !x.startsWith('edit'))).toEqual(['post 102', 'delete 101']);
+        expect(bot.saved!.stale!.map(p => p.ref)).toEqual([101]);
+        bot.chat.delete(102); bot.log.length = 0;
+        await bot.tap('ls');
+        expect(bot.log.filter(x => !x.startsWith('edit'))).toEqual(['post 103', 'delete 102', 'delete 101']);
+        expect(bot.saved!.stale).toEqual([]);
+      } finally { vi.useRealTimers(); }
+    });
   });
 });
