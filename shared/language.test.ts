@@ -11,7 +11,7 @@ describe('idioma', () => {
     expect(t('menu.backToTheShelter')).toBe('Volver al refugio');
     setLanguage('en');
     expect(t('menu.backToTheShelter')).toBe('Back to the shelter');
-    expect(t('menu.leaveAndStopTheN', { n: 3 })).toBe('Leave and stop the 3 live sessions');
+    expect(t('menu.leaveCloseN', { n: 3 })).toBe('Leave (close the 3 open conversations)');
     expect(t('no.existe')).toBe('no.existe');
   });
   it('los textos que llegan como datos en español se buscan por su español; lo demás sale tal cual', () => {

@@ -1,7 +1,7 @@
 // Idioma de los textos del juego y de los prompts a los habitantes: español o inglés. Cada texto tiene una clave en
 // inglés (`menu.backToTheShelter`, `prompt.adaptRoom`) y sus dos versiones juntas en el catálogo de su zona
 // (shared/texts/*.ts, reunidos en shared/texts.ts): t('menu.backToTheShelter'). Si falta la versión del idioma elegido
-// sale la española y, si la clave no existe, la propia clave. Variables con llaves: t('menu.leaveAndStopTheN', { n }).
+// sale la española y, si la clave no existe, la propia clave. Variables con llaves: t('menu.leaveCloseN', { n }).
 // En el cliente se guarda en este navegador (cambiarlo recarga la vista: los carteles 3D se pintan al montar las
 // salas); el servidor lo guarda en el estado del refugio (acción `idioma`).
 import { TEXTS } from './texts.ts';

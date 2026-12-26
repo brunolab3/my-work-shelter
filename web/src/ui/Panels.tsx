@@ -18,6 +18,7 @@ import { ROOM_DESCRIPTION } from '@shared/initialShelter';
 import { ACTIVE_SOURCES } from '@shared/sources';
 import { ROOM_INFO, REPO_INFO, INTEGRATION_STATE } from '@shared/labels';
 import { openGit } from './git/window';
+import { leaveDialog } from './leaveDialog';
 import { DICTATION_LANGUAGES, dictationLanguage, setLanguageDictation } from './inputLine';
 import { FRAME_RATES, frameRate, setFrameRate } from '../ui-core/frameRate';
 import { MEMORY_LIMITS, hasMemoryWatch, memoryLimit, setMemoryLimit } from './memoryWatchdog';
@@ -491,21 +492,23 @@ function MenuGame({ plain }: { plain: boolean }) {
 // ---------------------------------------------------------------- salir
 // la única salida del menú: pregunta cómo se sale (lo abierto sigue en el escritorio o en el móvil, o se cierra todo)
 function Exit() {
-  const liveCount = Object.values(live.use(e => e.sessions)).filter(s => s.state !== 'closed').length;
+  const sessions = live.use(e => e.sessions);
+  const leave = useMemo(() => leaveDialog(Object.values(sessions)), [sessions]);
+  const liveCount = leave.open;
   const terms = openTerminals.use(e => e.list.length);
   const hasAny = liveCount + terms > 0;
   const items: (ItemMenu & { f: () => void })[] = [
     { text: t('menu.stay'), f: goBack },
     { text: t('menu.goToTheSurface'), hint: t(hasAny ? 'menu.everythingOpenToYourDesktop' : 'menu.nothingOpenToTakeOut'), powerOff: !hasAny, f: () => { if (!hasAny) { SFX.notAllowed(); return; } closePanel(); takeASurface({ all: true }); } },
     { text: t('menu.everythingToYourPhone'), hint: t(liveCount ? 'menu.openConversationsWithRemoteControl' : 'menu.noOpenConversations'), powerOff: !liveCount, f: () => { if (!liveCount) { SFX.notAllowed(); return; } closePanel(); allToPhone(); } },
-    { text: liveCount ? (liveCount === 1 ? t('menu.leaveAndStopTheLive') : t('menu.leaveAndStopTheN', { n: liveCount })) : t('menu.leaveTheShelter'), danger: true, f: () => { SFX.powerOff(); client.send({ t: 'quit' }); openPanel('farewell'); } },
+    { text: leave.leave, danger: true, f: () => { SFX.powerOff(); client.send({ t: 'quit' }); openPanel('farewell'); } },
   ];
   const pick = (k: number) => items[k].f();
   const [i, setI] = useMenu(items.length, pick, undefined, goBack);
   return (
-    <Device label={t('menu.mainHatch')} width={46} pilot={liveCount ? 'waiting' : 'idle'} onClose={goBack}>
+    <Device label={t('menu.mainHatch')} width={46} pilot={leave.busy ? 'waiting' : 'idle'} onClose={goBack}>
       <p className="voice">{t('menu.howDoYouLeaveOverseer')}</p>
-      {liveCount > 0 && <p className="notice-console">{t(liveCount === 1 ? 'menu.thereIs1LiveSession' : 'menu.thereAreNLiveSessions', { n: liveCount })}</p>}
+      {leave.notice && <p className="notice-console">{leave.notice}{leave.listed.map((x, k) => <React.Fragment key={k}><br />· {x}</React.Fragment>)}</p>}
       <Options items={items} i={i} setI={setI} onChoose={pick} />
       <Keys><kbd>↑↓</kbd>{t('menu.select')} <kbd>Enter</kbd>{t('menu.confirm')} <kbd>Esc</kbd>{t('menu.stay2')}</Keys>
     </Device>
