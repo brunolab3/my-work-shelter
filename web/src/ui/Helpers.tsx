@@ -1,4 +1,4 @@
-// Helper machines (server/helpers.ts): «Helpers» in the Esc menu (add one with its token, shown once; remove one; each
+// Helper machines (server/helpers.ts): «Helpers» in the Esc menu (add one with its seat key, shown once; remove one; each
 // machine's repos, usage and reserve for the Claude apps), the top bar's light (HelperLight, hidden with no helpers) and
 // the «💻 Ideapad» mark on a conversation that runs on one (MachineMark).
 import { useState } from 'react';
@@ -16,7 +16,7 @@ const back = () => { if (juego.get().panelData?.since === 'menu') { SFX.close();
 export function HelpersPanel() {
   const s = live.use(x => x.helpers);
   const [name, setName] = useState('');
-  const [added, setAdded] = useState<{ id: string; token: string; name: string } | null>(null);
+  const [added, setAdded] = useState<{ id: string; psk: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // one row per machine (the master first): its reserve for the Claude apps
   const rows = s ? [{ id: '', name: t('helpers.thisMachine', { name: s.master }), reserve: s.masterReserve }, ...s.helpers.map(h => ({ id: h.id, name: h.name, reserve: h.reserve }))] : [];
@@ -29,12 +29,12 @@ export function HelpersPanel() {
   const add = async () => {
     if (!name.trim()) return;
     setBusy(true);
-    try { const r = await client.ask<{ id: string; token: string }>({ t: 'helperAdd', name: name.trim() }); setAdded({ ...r, name: name.trim() }); setName(''); SFX.success(); }
+    try { const r = await client.ask<{ id: string; psk: string }>({ t: 'helperAdd', name: name.trim() }); setAdded({ ...r, name: name.trim() }); setName(''); SFX.success(); }
     catch (e) { addNotice('error', (e as Error).message); SFX.notAllowed(); }
     finally { setBusy(false); }
   };
   const remove = (id: string, n: string) => { if (window.confirm(t('helpers.removeConfirm', { name: n }))) { client.send({ t: 'helperRemove', id }); if (added?.id === id) setAdded(null); } };
-  const config = added && JSON.stringify({ master: 'USER@MASTER-TAILSCALE-ADDRESS', token: added.token, name: added.name, reposRoot: '~/repos', key: '~/.ssh/id_ed25519' }, null, 2);
+  const config = added && JSON.stringify({ master: 'USER@MASTER-TAILSCALE-ADDRESS', seat: added.id, psk: added.psk, name: added.name, reposRoot: '~/repos', key: '~/.ssh/id_ed25519' }, null, 2);
   return (
     <Device label={t('helpers.title')} width={64} onClose={back}>
       <p className="dim">{t('helpers.intro')}</p>
@@ -76,7 +76,7 @@ export function HelpersPanel() {
         <div className="helper-token">
           <p className="notice-console">{t('helpers.addDone')}</p>
           <p>{t('helpers.token')}</p>
-          <pre className="selectable">{added.token}</pre>
+          <pre className="selectable">{added.psk}</pre>
           <p>{t('helpers.env')}</p>
           <pre className="selectable">{`SHELTER_MODE=helper\n# DATOS/helper.json\n${config}`}</pre>
           <p>{t('helpers.authorizedKeys')}</p>

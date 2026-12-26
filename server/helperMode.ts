@@ -15,7 +15,8 @@ import type { EventEmitter } from 'node:events';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
-import { FrameLink, Inbox, Outbox, Redial, dialLocal, MAX_FRAME, type Frame } from './linkFrames.ts';
+import { FrameLink, Inbox, Outbox, Redial, MAX_FRAME, type Frame } from './linkFrames.ts';
+import { dialSeat } from './seatLink.ts';
 import { FROM_MASTER, HELPER_PORT, MASTER_RATES, SESSION_OPS, machineName, sshLine, type HelperRepo, type SessionOp } from '../shared/helpers.ts';
 import type { Attachment, LogInput, MessageOrigin, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
@@ -46,14 +47,13 @@ export interface HelperSessions extends EventEmitter {
 }
 
 export interface HelperLinkOptions {
-  token: string;
   name: string;
   sessions: HelperSessions;
   repos(): HelperRepo[];
   usage(): PlanLimits | undefined;
   connect(): Duplex;
   log?(text: string): void;
-  // the master removed this helper (its token no longer opens the link)
+  // the master removed this helper (its key no longer opens the link)
   onBye?(): void;
   onUp?(master: string): void;
   onDown?(): void;
@@ -136,7 +136,7 @@ export class HelperLink {
       },
     });
     this.link = link; this.up = false;
-    link.write({ t: 'hello', token: this.o.token, name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.o.sessions.list().slice(-HELLO_IDS).map(s => s.id) });
+    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.o.sessions.list().slice(-HELLO_IDS).map(s => s.id) });
   }
 
   private frame(link: FrameLink, f: Frame) {
@@ -355,7 +355,11 @@ export interface HelperConfig {
   sshPort?: number;
   // the SSH key to use (else ssh's own defaults)
   key?: string;
-  token: string;
+  // the seat's id and pre-shared key from pairing (server/seatPairing.ts), the link's only credential
+  seat: string;
+  psk: string;
+  // where the master's link listener is: its address on the local network, or 127.0.0.1 through the SSH forward
+  host: string;
   name: string;
   reposRoot: string;
   // the local ends of the forwards: the helper link and the master's game (its window, http://127.0.0.1:<gamePort>)
@@ -363,15 +367,18 @@ export interface HelperConfig {
   gamePort: number;
 }
 
-/** From DATOS/helper.json and the environment (SHELTER_MASTER, SHELTER_HELPER_TOKEN...): the environment wins */
+/** From DATOS/helper.json and the environment (SHELTER_MASTER, SHELTER_SEAT_PSK...): the environment wins */
 export function helperConfig(data: string, env = process.env): HelperConfig {
   let f: Record<string, any> = {};
   try { f = JSON.parse(readFileSync(path.join(data, 'helper.json'), 'utf8')); } catch { /* none */ }
   const num = (v: unknown, d: number) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 65536 ? n : d; };
-  const token = String(env.SHELTER_HELPER_TOKEN ?? f.token ?? '').trim();
+  const master = env.SHELTER_MASTER ?? f.master;
   return {
-    master: env.SHELTER_MASTER ?? f.master, sshPort: env.SHELTER_MASTER_SSH_PORT || f.sshPort ? num(env.SHELTER_MASTER_SSH_PORT ?? f.sshPort, 22) : undefined,
-    key: env.SHELTER_HELPER_KEY ?? f.key, token,
+    master, sshPort: env.SHELTER_MASTER_SSH_PORT || f.sshPort ? num(env.SHELTER_MASTER_SSH_PORT ?? f.sshPort, 22) : undefined,
+    key: env.SHELTER_HELPER_KEY ?? f.key,
+    seat: String(env.SHELTER_SEAT_ID ?? f.seat ?? '').trim(), psk: String(env.SHELTER_SEAT_PSK ?? f.psk ?? '').trim(),
+    // through SSH the forward's local end; else the master's address on the network
+    host: master ? '127.0.0.1' : String(env.SHELTER_MASTER_HOST ?? f.host ?? '127.0.0.1'),
     name: machineName(env.SHELTER_HELPER_NAME ?? f.name ?? os.hostname()),
     reposRoot: path.resolve(String(env.SHELTER_HELPER_REPOS ?? f.reposRoot ?? path.join(os.homedir(), 'repos')).replace(/^~(?=$|[\\/])/, os.homedir())),
     linkPort: num(env.SHELTER_HELPER_LINK_PORT ?? f.linkPort, HELPER_PORT), gamePort: num(env.SHELTER_HELPER_GAME_PORT ?? f.gamePort, 3778),
@@ -390,8 +397,8 @@ export async function runHelper(data: string): Promise<void> {
   const { planLimits } = await import('./planLimits.ts');
   const { MCP } = await import('./mcpServers.ts');
   const c = helperConfig(data);
-  delete process.env.SHELTER_HELPER_TOKEN;   // nothing it launches inherits it
-  if (!/^[0-9a-f]{64}$/.test(c.token)) throw new Error(t('helpers.noToken'));
+  delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
+  if (!/^[0-9a-f]{12}$/.test(c.seat) || !/^[0-9a-f]{64}$/.test(c.psk)) throw new Error(t('helpers.noToken'));
   const log = (s: string) => console.log(s);
   // folders the Overseer trusted from the master's UI (a conversation's «trust this folder»), kept here
   const trustFile = path.join(data, 'helper-trusted.json');
@@ -409,15 +416,15 @@ export async function runHelper(data: string): Promise<void> {
     trust: p => { trusted = [...new Set([...trusted, slashPath(path.resolve(p))])]; mkdirSync(data, { recursive: true }); writeFileSync(trustFile + '.tmp', JSON.stringify(trusted)); renameSync(trustFile + '.tmp', trustFile); },
   });
   sessions.on('limit', (i: any) => planLimits.fromEvent(i));
-  link = new HelperLink({ token: c.token, name: c.name, sessions, repos: () => repos, usage: () => planLimits.get(), connect: dialLocal(c.linkPort), log });
-  // removed by the master: the link stops, and so does the tunnel (it would relaunch it with a revoked token)
+  link = new HelperLink({ name: c.name, sessions, repos: () => repos, usage: () => planLimits.get(), connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log });
+  // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;
   link.onBye = () => { tunnel?.stop(); log(t('helpers.removedHere')); };
   if (c.master) {
     tunnel = new SshTunnel(tunnelArgs(c), { log, onStart: () => setTimeout(() => link.start(), 1500) });
     tunnel.start();
   } else link.start();   // a forward made by hand (QA, or another tunnel): just dial the local port
-  log(`helper: ${c.name}, ${repos.length} repos under ${c.reposRoot}, ${c.master ? `master ${c.master} through ssh` : `link on 127.0.0.1:${c.linkPort}`}`);
+  log(`helper: ${c.name}, ${repos.length} repos under ${c.reposRoot}, ${c.master ? `master ${c.master} through ssh` : `link on ${c.host}:${c.linkPort}`}`);
   // keep the process alive while the link redials
   setInterval(() => {}, 60_000);
   if (!existsSync(c.reposRoot)) log(`helper: ${c.reposRoot} does not exist (SHELTER_HELPER_REPOS)`);

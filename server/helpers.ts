@@ -1,21 +1,23 @@
-// The master's side of its helper machines (plans/2026-12-25-shelter-link.md, phase 2). A second listener on
-// 127.0.0.1:3780, local only like the game's own: a helper reaches it through its SSH forward (the helper's key in the
-// master's authorized_keys, restricted to that forward). The first frame must be a `hello` with a helper token from the
-// allow-list (only its SHA-256 is kept; «Remove» revokes it at once): anything else is dropped. Then:
+// The master's side of its helper machines (plans/2026-12-26-shared-shelter-seats.md). A second listener on port
+// 3780, TLS 1.3 with each seat's pre-shared key from pairing as the only way in (server/seatLink.ts): a socket that
+// can't finish the handshake never gets a frame read, and «Remove» deletes the key at once. A helper reaches it on the
+// local network or through its SSH forward. The first frame must be a `hello`; then:
 // - the helper's conversations are mirrored in the master's session list (Sessions.mirror), marked with its name, and
 //   what the Overseer does to them (send, answer a permission or question, interrupt, close...) goes back as frames;
 // - the game's room tools of a conversation there (send_to_room, schedule_message...) run here, on the master's own
 //   servers (mcpCall), so they are routed as today;
 // - a task's machine is recorded when it starts (placements) and never moved, and nothing is sent to a helper that is
 //   away but frames held for it (Outbox), sent again in order when it is back.
-import net from 'node:net';
+import type tls from 'node:tls';
 import path from 'node:path';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { FrameLink, Inbox, Outbox, type Frame } from './linkFrames.ts';
+import { seatServer } from './seatLink.ts';
+import type { Paired } from './seatPairing.ts';
 import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
 import type { Command, LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
@@ -39,6 +41,8 @@ export const TOOL_KINDS: readonly ToolKind[] = ['rooms', 'room', 'plan'];
 export interface HubOptions {
   dir: string;
   port?: number;
+  // where the listener binds: every interface by default (a helper on the local network), 127.0.0.1 for SSH only
+  host?: string;
   sessions: MirrorTarget;
   // this machine's name (the master's), as the helpers and the picker show it
   name(): string;
@@ -54,15 +58,13 @@ export interface HubOptions {
   helloMs?: number; awayNoticeMs?: number; requestMs?: number; pingMs?: number; deadMs?: number;
 }
 
-interface Saved { id: string; name: string; hash: string; added: number; reserve: number }
+interface Saved { id: string; name: string; psk: string; added: number; reserve: number }
 interface Live {
   link?: FrameLink; since?: number;
   repos: HelperRepo[]; usage?: PlanLimits; memory?: { free: number; total: number };
   inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
 }
 
-const hashOf = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
-const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 const repoList = (v: unknown): HelperRepo[] => (Array.isArray(v) ? v : []).flatMap(r => (r && typeof r.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(r.repo) && typeof r.path === 'string' ? [{ repo: r.repo, path: r.path }] : [])).slice(0, 500);
 
 export class HelperHub {
@@ -70,17 +72,16 @@ export class HelperHub {
   private masterReserve = DEFAULT_RESERVE;
   private placements: Record<string, string> = {};
   private live = new Map<string, Live>();
-  private server?: net.Server;
+  private server?: tls.Server;
   private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout; helper: string }>();
   private clients = new Map<string, Client>();
-  private unknown = 0;
   private file: string;
 
   constructor(private o: HubOptions) {
     this.file = path.join(o.dir, 'helpers.json');
     try {
       const j = JSON.parse(readFileSync(this.file, 'utf8'));
-      this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{64}$/.test(h.hash)).map((h: any) => ({ id: h.id, name: machineName(h.name), hash: h.hash, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
+      this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{12}$/.test(h.id) && /^[0-9a-f]{64}$/.test(h.psk)).map((h: any) => ({ id: h.id, name: machineName(h.name), psk: h.psk, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
       this.masterReserve = reserveOf(j.masterReserve);
       if (j.placements && typeof j.placements === 'object') this.placements = Object.fromEntries(Object.entries(j.placements).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
     } catch { /* none yet */ }
@@ -101,9 +102,11 @@ export class HelperHub {
   // ---------------------------------------------------------------- the listener
   async start(): Promise<void> {
     if (this.server) return;
-    const srv = net.createServer(s => this.accepted(s));
+    const srv = seatServer(seat => this.saved.find(h => h.id === seat)?.psk, (s, seat) => this.accepted(s, seat));
+    // handshakes that never finish are dropped after 10 s (seatServer); and no more sockets than a few seats could need
+    srv.maxConnections = 64;
     srv.on('error', e => this.o.log?.(`helpers: ${e.message}`));
-    await new Promise<void>((ok, ko) => { srv.once('error', ko); srv.listen(this.o.port ?? HELPER_PORT, '127.0.0.1', () => { srv.off('error', ko); ok(); }); });
+    await new Promise<void>((ok, ko) => { srv.once('error', ko); srv.listen(this.o.port ?? HELPER_PORT, this.o.host ?? '0.0.0.0', () => { srv.off('error', ko); ok(); }); });
     this.server = srv;
     this.changed();
   }
@@ -117,37 +120,31 @@ export class HelperHub {
   }
   port() { const a = this.server?.address(); return a && typeof a === 'object' ? a.port : this.o.port ?? HELPER_PORT; }
 
-  private accepted(s: net.Socket) {
-    // at most a few connections still without a hello: the listener is local, but nothing local may pile them up
-    if (this.unknown >= MAX_UNKNOWN) { s.destroy(); return; }
-    this.unknown++;
-    let helper: string | undefined, counted = true;
-    const known = () => { if (counted) { counted = false; this.unknown--; } };
+  // a socket here has proven its seat's key in the TLS handshake
+  private accepted(s: tls.TLSSocket, seat: string) {
+    let helper: string | undefined;
     const link: FrameLink = new FrameLink(s, {
       types: FROM_HELPER, rates: HELPER_RATES, pingMs: this.o.pingMs, deadMs: this.o.deadMs, log: this.o.log,
       onFrame: f => {
         if (!helper) {
           if (f.t !== 'hello') return link.close();
-          helper = this.hello(link, f);
-          known();
+          helper = this.hello(link, f, seat);
           if (!helper) link.close();
           return;
         }
         this.frame(helper, link, f);
       },
-      onClose: () => { clearTimeout(timer); known(); if (helper) this.down(helper, link); },
+      onClose: () => { clearTimeout(timer); if (helper) this.down(helper, link); },
     });
     // no hello in time: dropped
     const timer = setTimeout(() => { if (!helper) link.close(); }, this.o.helloMs ?? 10_000);
     timer.unref();
   }
 
-  private hello(link: FrameLink, f: Frame): string | undefined {
-    const token = typeof f.token === 'string' ? f.token : '';
-    if (!/^[0-9a-f]{64}$/.test(token)) { this.o.log?.('helpers: a hello without a valid token, dropped'); return undefined; }
-    const h = hashOf(token);
-    const who = this.saved.find(x => sameHash(x.hash, h));
-    if (!who) { this.o.log?.('helpers: an unknown token, dropped'); return undefined; }
+  private hello(link: FrameLink, f: Frame, seat: string): string | undefined {
+    // removed while it was handshaking
+    const who = this.saved.find(x => x.id === seat);
+    if (!who) return undefined;
     const l = this.state(who.id);
     // one link per helper: the new one replaces the old (a laptop back from sleep before the old one timed out)
     const old = l.link; l.link = link;
@@ -280,14 +277,20 @@ export class HelperHub {
   private dropClients(sid: string) { for (const [k, c] of this.clients) if (k.startsWith(sid + '|')) { this.clients.delete(k); c.close().catch(() => {}); } }
 
   // ---------------------------------------------------------------- what the master does
-  /** Adds a helper to the allow-list: its token, shown once (only its hash is kept) */
-  add(name: string): { id: string; token: string } {
-    const token = randomBytes(32).toString('hex'), id = randomBytes(6).toString('hex');
-    this.saved.push({ id, name: machineName(name), hash: hashOf(token), added: Date.now(), reserve: DEFAULT_RESERVE });
+  /** A seat paired by takeover (server/seatPairing.ts), or by hand (`add`) until the takeover screen exists */
+  addPaired(p: Paired) {
+    this.saved = this.saved.filter(h => h.id !== p.seat);
+    this.saved.push({ id: p.seat, name: machineName(p.name), psk: p.psk, added: Date.now(), reserve: DEFAULT_RESERVE });
     this.save(); this.changed();
-    return { id, token };
   }
-  /** Revokes a helper at once: its link is cut and its token no longer opens one */
+  /** Adds a helper by hand: its seat id and key, shown once, go into the helper's DATOS/helper.json */
+  add(name: string): { id: string; psk: string } {
+    const psk = randomBytes(32).toString('hex'), id = randomBytes(6).toString('hex');
+    this.saved.push({ id, name: machineName(name), psk, added: Date.now(), reserve: DEFAULT_RESERVE });
+    this.save(); this.changed();
+    return { id, psk };
+  }
+  /** Revokes a helper at once: its link is cut and its key no longer opens one */
   remove(id: string) {
     const i = this.saved.findIndex(h => h.id === id);
     if (i < 0) return;
@@ -371,7 +374,6 @@ export class HelperHub {
   }
 }
 
-const MAX_UNKNOWN = 4;
 const reserveOf = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n <= 90 ? n : DEFAULT_RESERVE; };
 
 /** The DATOS folder's place for the helpers' list (server/state.ts: DATA) */

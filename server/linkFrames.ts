@@ -163,7 +163,8 @@ export class Redial {
     try { s = this.o.connect(); } catch { return this.retry(); }
     this.socket = s;
     s.on('error', () => {});
-    s.once('connect', () => this.o.onSocket(s));
+    // a TLS socket (server/seatLink.ts) is ready once its handshake is done, a plain one once connected
+    s.once('encrypted' in s ? 'secureConnect' : 'connect', () => this.o.onSocket(s));
     s.once('close', () => { if (this.socket === s) this.socket = undefined; this.retry(); });
   }
   private retry() {

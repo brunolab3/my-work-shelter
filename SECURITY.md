@@ -48,21 +48,30 @@ It is designed as a local application for a single person on their Mac:
 - **The game server** listens on `127.0.0.1:3778`, rejects other `Host` headers (against DNS rebinding) and, on the
   WebSocket, requires the game's `Origin` and a random secret generated at every start. The secret is not passed to
   Claude Code sessions, terminals or processes the game launches (git, `gh`, Chrome).
-- **Helper machines** (`server/helpers.ts`, `server/helperMode.ts`, `server/linkFrames.ts`): nothing listens beyond
-  `127.0.0.1`. The master opens a second local listener, `127.0.0.1:3780`, **only while Esc › Helpers lists a helper**
-  (none by default). A helper reaches it, and the master's game on 3778, through `ssh -N -L` to the master's Tailscale
-  address: its SSH key in the master's `authorized_keys` restricted to those two forwards
-  (`restrict,port-forwarding,permitopen=…`, the line the panel shows), so the key can't open a shell. SSH encrypts and
-  authenticates; on top, the first frame must carry a per-helper token from the allow-list (256 bits, shown once; only
-  its SHA-256 is kept in `DATOS/helpers/helpers.json`, 0600 where the system honours it), else the connection is
-  dropped, and «Remove» cuts the link and revokes the token at once. Frames are newline JSON of at most 64 KB,
-  rate-limited per type, unknown types dropped. **No account crosses**: each helper runs Claude Code with its own
-  login; what crosses is the conversations' text, state and questions, the Overseer's answers and messages, and the
-  room tools' calls (run on the master with the same checks as a local conversation's). Attachments, files and the
-  master's transcripts don't. A helper runs in helper mode with every gate of a local conversation (push gate, folder
-  trust, permissions asked of the Overseer in the master's UI) and serves no UI of its own; its work comes back
-  through GitHub with its own `git`/`gh` credentials. The helper's token is read from `SHELTER_HELPER_TOKEN` or
-  `DATOS/helper.json` and removed from the environment before anything is launched.
+- **Helper machines** (`server/helpers.ts`, `server/helperMode.ts`, `server/seatLink.ts`, `server/seatPairing.ts`,
+  `server/linkFrames.ts`; plan `plans/2026-12-26-shared-shelter-seats.md`): **each seat is the same person's (or each
+  person's own) Claude login; the game never copies, sends or shares Claude credentials between seats.** Whether a
+  personal laptop may hold an employer's repos is the Overseer's decision, not the game's. The master opens a second
+  listener on port 3780 **only while Esc › Helpers lists a helper** (none by default). It is the only thing the game
+  exposes beyond `127.0.0.1`, and only TLS 1.3 with each seat's 256-bit pre-shared key gets through it: a socket that
+  can't finish the handshake (no key, a wrong one, an unknown seat) never has a byte read as a frame, handshakes are
+  dropped after 10 s, and «Remove» deletes the key at once. The key proves both ends to each other (a helper never
+  talks to a «master» that doesn't hold it), and ECDHE on top of it gives forward secrecy. The master keeps each key in
+  `DATOS/helpers/helpers.json` (0600; a PSK can't be kept as a hash), the helper in `DATOS/helper.json` or
+  `SHELTER_SEAT_PSK`, removed from the environment before anything is launched. Pairing by takeover
+  (`server/seatPairing.ts`): the master asks the worker's pairing listener (open only while «Let another shelter
+  connect» is on); both run X25519 and show a 6-digit code derived from both public keys and nonces, so a relay in the
+  middle shows a different code on each screen; nothing is kept until the worker's Overseer accepts, and the key itself
+  never crosses the network. Over SSH instead of the local network: the helper's key in the master's
+  `authorized_keys` as `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen=…`
+  (the line the panel shows): no command runs, local forwards only to the game's ports, no remote forward (OpenSSH
+  rejects a key with `permitlisten="none"`, so the only listen allowed is privileged port 1, which the user can't bind);
+  checked against a real sshd by `scripts/qa-ssh-key-line.mjs`. Frames are newline JSON of at most 64 KB,
+  rate-limited per type (never the numbered ones, which must not be lost), unknown types dropped. **What crosses**:
+  the conversations' text, state and questions, the Overseer's answers and messages, and the room tools' calls (run
+  on the master with the same checks as a local conversation's). Attachments, files and transcripts don't. A helper
+  runs every gate of a local conversation (push gate, folder trust, permissions asked of the Overseer) and its work
+  comes back through GitHub with its own `git`/`gh` credentials.
 - **Files**: the explorer, the git client and attachments work inside the rooms' folders.
 - **The Mac's pages and images in the game** (`/pagina/<key>/…`, `server/localPages.ts`): a linked HTML or
   Markdown page is served behind a random key for its folder, an image (linked, or embedded as a thumbnail in a reply)

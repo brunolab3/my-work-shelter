@@ -10,7 +10,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { HelperHub } from './helpers.ts';
 import { HelperLink, fit, taskWorktreeHere, helperConfig, tunnelArgs } from './helperMode.ts';
-import { dialLocal, MAX_FRAME } from './linkFrames.ts';
+import { MAX_FRAME } from './linkFrames.ts';
+import { dialSeat } from './seatLink.ts';
+import tls from 'node:tls';
+import { statSync } from 'node:fs';
 import { Sessions } from './sessions.ts';
 import { taskKey, worktreeTask } from '../shared/tasks.ts';
 import { authorizedKeysLine, helperLight, helpersWithRepo } from '../shared/helpers.ts';
@@ -62,13 +65,13 @@ class Tunnel {
   async cut() { for (const x of this.pipes) x.destroy(); this.pipes.clear(); await new Promise(r => this.srv?.close(r)); }
 }
 let tunnel: Tunnel;
-let dir: string, port: number, master: Sessions, hub: HelperHub, fake: FakeSessions, helper: HelperLink, helperId: string, token: string;
+let dir: string, port: number, master: Sessions, hub: HelperHub, fake: FakeSessions, helper: HelperLink, helperId: string, psk: string;
 const sent: unknown[] = [];
 const notices: string[] = [];
 
 function makeHub() {
   return new HelperHub({
-    dir, port, sessions: master, name: () => 'MS-01',
+    dir, port, host: '127.0.0.1', sessions: master, name: () => 'MS-01',
     mcp: kind => (kind === 'rooms' ? createSdkMcpServer({ name: 'rooms', version: '1.0.0', tools: [tool('send_to_room', 'Send a message to a room', { room: z.string(), message: z.string() }, async a => { sent.push(a); return { content: [{ type: 'text', text: `sent to ${a.room}` }] }; })] }) : undefined),
     taskOf: w => taskKey(worktreeTask({ path: w })), repoOf: () => 'acme/app',
     notice: (_l, text) => notices.push(text), awayNoticeMs: 100, pingMs: 50, deadMs: 400,
@@ -82,11 +85,11 @@ beforeEach(async () => {
   hub = makeHub();
   master.useRemote(hub);
   await hub.start();
-  ({ id: helperId, token } = hub.add('Ideapad'));
+  ({ id: helperId, psk } = hub.add('Ideapad'));
   fake = new FakeSessions();
   tunnel = new Tunnel(await freePort(), port);
   await tunnel.open();
-  helper = new HelperLink({ token, name: 'ideapad-host', sessions: fake as any, repos: () => [{ repo: 'Acme/App', path: '/h/app' }], usage: () => ({ five_hour: { status: 'allowed', utilization: 40, resetsAt: null, updated: 1 } }), connect: dialLocal(tunnel.port), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
+  helper = new HelperLink({ name: 'ideapad-host', sessions: fake as any, repos: () => [{ repo: 'Acme/App', path: '/h/app' }], usage: () => ({ five_hour: { status: 'allowed', utilization: 40, resetsAt: null, updated: 1 } }), connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
   helper.start();
   await until(() => helper.connected && hub.connected(helperId));
 });
@@ -94,19 +97,22 @@ afterEach(async () => { helper.stop(); hub.stop(); await tunnel.cut(); sent.leng
 
 // two servers in-process: slower under a full parallel run
 describe('the helper link', { timeout: 30_000 }, () => {
-  it('only a token on the allow-list opens it; the master keeps only its hash', async () => {
+  it('only a seat that holds its key gets in: plain sockets, wrong keys and unknown seats never reach a frame', async () => {
+    const closes = (s: net.Socket) => new Promise<void>(ok => { s.on('error', () => {}); s.on('close', () => ok()); });
+    // plain JSON, as the old token hello: no TLS, dropped
     const raw = net.connect(port, '127.0.0.1');
     await new Promise(r => raw.once('connect', r));
-    let closed = false; raw.on('close', () => { closed = true; }); raw.on('error', () => {});
     raw.write(JSON.stringify({ t: 'hello', token: 'a'.repeat(64) }) + '\n');
-    await until(() => closed);
-    // not a hello first: dropped too
-    const raw2 = net.connect(port, '127.0.0.1'); let closed2 = false; raw2.on('close', () => { closed2 = true; }); raw2.on('error', () => {});
-    await new Promise(r => raw2.once('connect', r));
-    raw2.write(JSON.stringify({ t: 'session', s: {} }) + '\n');
-    await until(() => closed2);
-    const saved = (await import('node:fs')).readFileSync(path.join(dir, 'helpers.json'), 'utf8');
-    expect(saved).not.toContain(token);
+    await closes(raw);
+    // the right seat with a wrong key, and an unknown seat: the handshake fails, nothing is read
+    for (const o of [{ seat: helperId, psk: 'b'.repeat(64) }, { seat: 'abcdefabcdef', psk }]) {
+      const s = tls.connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.3', pskCallback: () => ({ psk: Buffer.from(o.psk, 'hex'), identity: o.seat }), checkServerIdentity: () => undefined });
+      let secure = false; s.on('secureConnect', () => { secure = true; });
+      await closes(s);
+      expect(secure).toBe(false);
+    }
+    // the key is kept (a PSK can't be a hash) in a file only this account reads
+    expect(statSync(path.join(dir, 'helpers.json')).mode & 0o077).toBe(0);
     const st = hub.helpersStatus();
     expect(st.helpers[0]).toMatchObject({ name: 'Ideapad', connected: true, repos: ['Acme/App'], reserve: 20 });
     expect(st.helpers[0].usage?.five_hour?.utilization).toBe(40);
@@ -118,20 +124,10 @@ describe('the helper link', { timeout: 30_000 }, () => {
     helper.stop();
     await until(() => !hub.connected(helperId));
     for (let i = 0; i < 40; i++) fake.s.set(`long-${i}`, { id: `long-${i}`, roomId: 'app', cwd: '/h/app', state: 'idle', title: 't', lastText: 'z'.repeat(3000), updated: i } as any);
-    const again = new HelperLink({ token, name: 'ideapad-host', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialLocal(tunnel.port), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
+    const again = new HelperLink({ name: 'ideapad-host', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
     again.start();
     await until(() => hub.connected(helperId) && master.list().filter(s => s.id.startsWith('long-')).length === 40);
     again.stop();
-  });
-
-  it('connections with no hello yet are capped', async () => {
-    const socks = await Promise.all(Array.from({ length: 6 }, () => new Promise<{ closed: boolean }>(ok => {
-      const s = net.connect(port, '127.0.0.1'), st = { closed: false };
-      s.on('error', () => {}); s.on('close', () => { st.closed = true; }); s.once('connect', () => ok(st));
-      setTimeout(() => s.destroy(), 1500);
-    })));
-    await wait(200);
-    expect(socks.filter(s => s.closed).length).toBe(2);
   });
 
   it('a conversation started on the helper is mirrored with its machine; what the Overseer does goes there', async () => {
@@ -230,15 +226,15 @@ describe('the helper link', { timeout: 30_000 }, () => {
     rmSync(clone, { recursive: true, force: true });
   });
 
-  it('removing a helper cuts it at once and its token no longer opens the link', async () => {
+  it('removing a helper cuts it at once and its key no longer opens the link', async () => {
     let bye = false;
     helper.stop();
-    helper = new HelperLink({ token, name: 'x', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialLocal(port), retryMs: 20, maxRetryMs: 40, onBye: () => { bye = true; } });
+    helper = new HelperLink({ name: 'x', sessions: fake as any, repos: () => [], usage: () => undefined, connect: dialSeat({ host: '127.0.0.1', port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 40, onBye: () => { bye = true; } });
     helper.start();
     await until(() => helper.connected);
     hub.remove(helperId);
     await until(() => bye);
-    const again = new HelperLink({ token, name: 'x', sessions: new FakeSessions() as any, repos: () => [], usage: () => undefined, connect: dialLocal(port), retryMs: 20, maxRetryMs: 40 });
+    const again = new HelperLink({ name: 'x', sessions: new FakeSessions() as any, repos: () => [], usage: () => undefined, connect: dialSeat({ host: '127.0.0.1', port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 40 });
     again.start();
     await wait(300);
     expect(again.connected).toBe(false);
@@ -256,13 +252,14 @@ describe('helper pieces', () => {
   });
 
   it('config from the environment, the ssh line and the authorized_keys restriction', () => {
-    const c = helperConfig('/nowhere', { SHELTER_MASTER: 'vicen@100.64.0.1', SHELTER_HELPER_TOKEN: 'f'.repeat(64), SHELTER_HELPER_NAME: 'Ideapad', SHELTER_HELPER_KEY: 'C:/Users/me/.ssh/id_ed25519', SHELTER_HELPER_REPOS: '~/code' } as any);
-    expect(c).toMatchObject({ master: 'vicen@100.64.0.1', name: 'Ideapad', linkPort: 3780, gamePort: 3778 });
+    const c = helperConfig('/nowhere', { SHELTER_MASTER: 'vicen@100.64.0.1', SHELTER_SEAT_ID: 'abcdefabcdef', SHELTER_SEAT_PSK: 'f'.repeat(64), SHELTER_HELPER_NAME: 'Ideapad', SHELTER_HELPER_KEY: 'C:/Users/me/.ssh/id_ed25519', SHELTER_HELPER_REPOS: '~/code' } as any);
+    expect(c).toMatchObject({ master: 'vicen@100.64.0.1', seat: 'abcdefabcdef', host: '127.0.0.1', name: 'Ideapad', linkPort: 3780, gamePort: 3778 });
+    expect(helperConfig('/nowhere', { SHELTER_MASTER_HOST: '192.168.1.20' } as any).host).toBe('192.168.1.20');
     expect(c.reposRoot).toBe(path.join(os.homedir(), 'code'));
     const a = tunnelArgs(c);
     expect(a).toContain('3780:127.0.0.1:3780');
     expect(a).toContain('3778:127.0.0.1:3778');
     expect(a.slice(-3)).toEqual(['-i', 'C:/Users/me/.ssh/id_ed25519', 'vicen@100.64.0.1']);
-    expect(authorizedKeysLine('ssh-ed25519 AAAA me@ideapad\n')).toBe('restrict,port-forwarding,permitopen="127.0.0.1:3780",permitopen="127.0.0.1:3778" ssh-ed25519 AAAA me@ideapad');
+    expect(authorizedKeysLine('ssh-ed25519 AAAA me@ideapad\n')).toBe('restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:3780",permitopen="127.0.0.1:3778" ssh-ed25519 AAAA me@ideapad');
   });
 });

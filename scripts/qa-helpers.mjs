@@ -2,7 +2,7 @@
 // (SHELTER_MODE=helper), each with its own DATOS folder and ports. The helper reaches the master's helper link through a
 // forward: `ssh -N -L` to localhost with --ssh (needs this account's key in the SSH server's authorized keys, restricted
 // as the Helpers panel shows), else a plain TCP forward made here that stands for it (the same bytes, no SSH).
-// Checks: a token not on the allow-list is dropped; the helper connects and advertises its clone of the room's repo; a
+// Checks: a socket without the seat's key is dropped (TLS 1.3 with a pre-shared key); the helper connects and advertises its clone of the room's repo; a
 // conversation started on the helper from the master, marked with its name; its permissions answered in the master; a
 // cut of the forward mid-turn without losing the turn; starting while the helper is away refused; the task's branch
 // pushed from the helper to a throwaway remote (the clone's origin is a GitHub URL for matching, its push URL a local
@@ -12,7 +12,7 @@
 import WebSocket from 'ws';
 import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os'; import path from 'node:path';
 
 const ROOT = process.cwd();
@@ -83,11 +83,11 @@ function master() {
   return s;
 }
 
-function helper(token) {
+function helper(seat) {
   const DATA = mkdtempSync(path.join(TMP, 'ws-helpers-helper-'));
   const h = { DATA, out: '' };
   h.boot = () => {
-    h.server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_MODE: 'helper', SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORTS.helperGame), SHELTER_HELPER_TOKEN: token, SHELTER_HELPER_NAME: 'QA helper', SHELTER_HELPER_REPOS: helperRoot, SHELTER_HELPER_LINK_PORT: String(PORTS.forward), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    h.server = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { cwd: ROOT, env: { ...process.env, SHELTER_MODE: 'helper', SHELTER_DATOS: DATA, SHELTER_PUERTO: String(PORTS.helperGame), SHELTER_SEAT_ID: seat.id, SHELTER_SEAT_PSK: seat.psk, SHELTER_HELPER_NAME: 'QA helper', SHELTER_HELPER_REPOS: helperRoot, SHELTER_HELPER_LINK_PORT: String(PORTS.forward), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const x of [h.server.stdout, h.server.stderr]) x.on('data', d => { h.out = (h.out + d).slice(-4000); });
   };
   h.stop = () => { try { h.server?.kill(); } catch {} };
@@ -101,17 +101,17 @@ try {
   await until(() => M.helpers, 5000);
   check(M.helpers && !M.helpers.listening && !M.helpers.helpers.length, `no helpers, no listener by default: ${JSON.stringify(M.helpers)}`);
   const added = (await M.ask({ t: 'helperAdd', name: 'QA helper' })).data;
-  check(/^[0-9a-f]{64}$/.test(added?.token ?? ''), 'a helper added: its token shown once');
-  check(await until(() => M.helpers?.listening, 5000), `listening on 127.0.0.1:${PORTS.link} once there is a helper`);
-  check(!readFileSync(path.join(M.DATA, 'helpers', 'helpers.json'), 'utf8').includes(added.token), 'only its hash is saved');
+  check(/^[0-9a-f]{64}$/.test(added?.psk ?? '') && /^[0-9a-f]{12}$/.test(added?.id ?? ''), 'a helper added: its seat and key shown once');
+  check(await until(() => M.helpers?.listening, 5000), `listening on port ${PORTS.link} once there is a helper`);
+  check((statSync(path.join(M.DATA, 'helpers', 'helpers.json')).mode & 0o077) === 0, 'its key kept in a file only this account reads');
 
-  // a wrong token: dropped
+  // plain JSON, no TLS: dropped
   const raw = net.connect(PORTS.link, '127.0.0.1'); let dropped = false; raw.on('close', () => { dropped = true; }); raw.on('error', () => {});
   await new Promise(r => raw.once('connect', r)); raw.write(JSON.stringify({ t: 'hello', token: 'b'.repeat(64) }) + '\n');
-  check(await until(() => dropped, 5000), 'a token not on the allow-list is dropped');
+  check(await until(() => dropped, 15000), 'a socket without the seat\'s key is dropped');
 
   await F.open();
-  H = helper(added.token); H.boot();
+  H = helper(added); H.boot();
   check(await until(() => M.helpers?.helpers?.[0]?.connected, 60000), `the helper connected through the forward${SSH ? ' (ssh localhost)' : ' (plain stand-in)'}`);
   check(await until(() => M.helpers?.helpers?.[0]?.repos?.includes('acme/qa-helpers'), 30000), `it advertises its clone: ${M.helpers?.helpers?.[0]?.repos}`);
 
