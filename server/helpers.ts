@@ -19,7 +19,8 @@ import { FrameLink, Inbox, Outbox, type Frame } from './linkFrames.ts';
 import { seatServer } from './seatLink.ts';
 import { Pieces, RelayWs } from './seatRelay.ts';
 import type { Paired } from './seatPairing.ts';
-import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
+import { movedList, reasonOf, type Moved } from './seatSplit.ts';
+import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type DownReason, type ElsewhereSession, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
 import type { Command, LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
 import { t } from '../shared/language.ts';
@@ -57,6 +58,10 @@ export interface HubOptions {
   onRelayClient?(ws: RelayWs): void;
   notice?(level: 'info' | 'warning', text: string): void;
   log?(text: string): void;
+  // split mode (server/seatSplit.ts): this master's own conversations, sent to its workers while joined; and one of
+  // them a worker continued while split, told on rejoin: its room and task here (undefined: unknown, not taken)
+  roster?(): ElsewhereSession[];
+  movedHere?(helper: string, m: Moved): { roomId: string; repo?: string; key?: string } | undefined;
   // test hooks
   helloMs?: number; awayNoticeMs?: number; requestMs?: number; pingMs?: number; deadMs?: number;
 }
@@ -65,6 +70,8 @@ interface Saved { id: string; name: string; psk: string; added: number; reserve:
 interface Live {
   link?: FrameLink; since?: number;
   repos: HelperRepo[]; usage?: PlanLimits; memory?: { free: number; total: number };
+  // why it went away, if it said (a `down` frame before the cut)
+  reason?: DownReason;
   pages?: Map<string, RelayWs>; pieces?: Pieces;
   inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
 }
@@ -81,6 +88,9 @@ export class HelperHub {
   // a start whose answer was lost (a cut mid-request): the same request again reuses its id, so the helper, which
   // takes each id once, never starts it twice
   private pendingStarts = new Map<string, { id: string; at: number }>();
+  // what this master continued of each helper's conversations while it was away: told in its next welcome
+  private taken: Record<string, Moved[]> = {};
+  private rosterTimer?: NodeJS.Timeout;
   private live = new Map<string, Live>();
   private server?: tls.Server;
   private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout; helper: string }>();
@@ -94,13 +104,14 @@ export class HelperHub {
       this.saved = (Array.isArray(j.helpers) ? j.helpers : []).filter((h: any) => h && typeof h.id === 'string' && /^[0-9a-f]{12}$/.test(h.id) && /^[0-9a-f]{64}$/.test(h.psk)).map((h: any) => ({ id: h.id, name: machineName(h.name), psk: h.psk, added: Number(h.added) || 0, reserve: reserveOf(h.reserve) }));
       this.masterReserve = reserveOf(j.masterReserve);
       if (j.placements && typeof j.placements === 'object') this.placements = Object.fromEntries(Object.entries(j.placements).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+      if (j.taken && typeof j.taken === 'object') this.taken = Object.fromEntries(Object.entries(j.taken).map(([k, v]) => [k, movedList(v)]));
       if (j.records && typeof j.records === 'object') this.records = Object.fromEntries(Object.entries(j.records).filter(([, v]: [string, any]) => v && typeof v.helper === 'string' && typeof v.roomId === 'string')) as typeof this.records;
     } catch { /* none yet */ }
   }
 
   private save() {
     mkdirSync(this.o.dir, { recursive: true, mode: 0o700 });
-    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved, masterReserve: this.masterReserve, placements: this.placements, records: this.records }, null, 2), { mode: 0o600 });
+    writeFileSync(this.file + '.tmp', JSON.stringify({ helpers: this.saved, masterReserve: this.masterReserve, placements: this.placements, records: this.records, taken: this.taken }, null, 2), { mode: 0o600 });
     renameSync(this.file + '.tmp', this.file);
   }
   private changed() { this.o.onChange?.(); }
@@ -123,6 +134,7 @@ export class HelperHub {
   }
   stop() {
     this.server?.close(); this.server = undefined;
+    clearTimeout(this.rosterTimer);
     for (const l of this.live.values()) { l.link?.close(); clearTimeout(l.ackTimer); clearTimeout(l.awayTimer); }
     for (const r of this.requests.values()) { clearTimeout(r.timer); r.ko(new Error('stopped')); }
     this.requests.clear();
@@ -161,12 +173,18 @@ export class HelperHub {
     const old = l.link; l.link = link;
     if (old && old !== link) old.close();
     const back = !l.since;
-    l.since = Date.now();
+    l.since = Date.now(); l.reason = undefined;
     clearTimeout(l.awayTimer);
     if (l.awayNoticed) { l.awayNoticed = false; this.o.notice?.('info', t('helpers.back', { name: who.name })); }
     this.status(who.id, f);
     const seen = l.inbox.meet(f.epoch);
-    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name() });
+    // what it continued of ours while split: its to drive from now on (recorded, its task placed there)
+    for (const m of movedList(f.moved)) this.adopt(who.id, m);
+    const taken = this.taken[who.id] ?? [];
+    link.write({ t: 'welcome', epoch: l.outbox.epoch, seen, master: this.o.name(), taken });
+    if (taken.length) { delete this.taken[who.id]; this.save(); }
+    const roster = this.o.roster?.();
+    if (roster) link.write({ t: 'roster', list: roster });
     // what it hasn't seen of ours: all of it if it is another process of ours it saw before (we restarted)
     const theirs = f.seen && typeof f.seen === 'object' ? f.seen as { epoch?: unknown; n?: unknown } : {};
     for (const x of l.outbox.since(theirs.epoch === l.outbox.epoch ? Number(theirs.n) || 0 : 0)) link.write(x);
@@ -190,7 +208,7 @@ export class HelperHub {
   private down(id: string, link: FrameLink) {
     const l = this.live.get(id);
     if (!l || l.link !== link) return;
-    l.link = undefined; l.since = undefined;
+    l.link = undefined; l.since = undefined; l.reason ??= 'unreachable';
     // its relayed pages go with the link (the worker reopens them on its own shelter)
     this.closePages(id);
     for (const [k, r] of this.requests) if (r.helper === id) { clearTimeout(r.timer); this.requests.delete(k); r.ko(new Error(this.awayText(id))); }
@@ -222,6 +240,8 @@ export class HelperHub {
       case 'commands': if (mine(f.id)) this.o.sessions.mirrorCommands(f.id as string, f.commands as Command[]); break;
       case 'removed': if (mine(f.id)) { this.o.sessions.mirrorRemoved(f.id as string); this.dropClients(f.id as string); delete this.records[f.id as string]; this.save(); } break;
       case 'status': this.status(id, f); this.changed(); break;
+      // it is closing or restarting: shown so once the link drops, not as unreachable
+      case 'down': l.reason = reasonOf(f.reason); break;
       // the helper's own notices (its reaper, its memory), shown here with its name
       case 'notice': if (typeof f.text === 'string') this.o.notice?.(f.level === 'warning' ? 'warning' : 'info', `💻 ${this.nameOf(id)}: ${f.text.slice(0, 2000)}`); break;
       case 'res': {
@@ -363,6 +383,42 @@ export class HelperHub {
   pathOf(id: string, repo: string) { const r = repo.toLowerCase(); return this.live.get(id)?.repos.find(x => x.repo.toLowerCase() === r)?.path; }
   private awayText(id: string) { return t('helpers.away', { name: this.nameOf(id) }); }
 
+  // ---------------------------------------------------------------- split mode and rejoin (server/seatSplit.ts)
+  /** This master's conversations changed: its workers' rosters follow, at most every 2 s */
+  rosterSoon() {
+    if (this.rosterTimer || !this.o.roster) return;
+    this.rosterTimer = setTimeout(() => {
+      this.rosterTimer = undefined;
+      const links = [...this.live.values()].flatMap(l => (l.link ? [l.link] : []));
+      if (!links.length) return;
+      const list = this.o.roster!();
+      for (const link of links) link.write({ t: 'roster', list });
+    }, 2000);
+    this.rosterTimer.unref();
+  }
+  /** This shelter is closing or restarting: its workers show it so */
+  closing(reason: 'closed' | 'restarting') { for (const l of this.live.values()) l.link?.write({ t: 'down', reason }); }
+  /** One of a helper's conversations, continued here while it was away: no longer mirrored, its task placed here, and the
+   *  helper closes it on its return (unless it went on there too) */
+  tookOver(helper: string, from: SessionSummary, to: string, repo?: string, key?: string) {
+    if (from.machine?.id !== helper) return;
+    (this.taken[helper] ??= []).push({ from: from.id, to, at: Date.now(), seen: from.updated });
+    delete this.records[from.id];
+    this.o.sessions.mirrorRemoved(from.id); this.dropClients(from.id);
+    if (repo && key) this.placements[placementKey(repo, key)] = '';
+    this.save(); this.changed();
+  }
+  /** A helper's word that it continued one of this master's while split: it is that helper's from now on */
+  private adopt(helper: string, m: Moved) {
+    const here = this.o.movedHere?.(helper, m);
+    if (!here || this.records[m.to]) return;
+    this.records[m.to] = { helper, roomId: here.roomId };
+    if (here.repo && here.key) this.placements[placementKey(here.repo, here.key)] = helper;
+    this.save();
+  }
+  /** Before a conversation continues here: its task is placed here, so the start isn't sent back to the helper */
+  placeHere(repo: string, key: string) { this.placements[placementKey(repo, key)] = ''; this.save(); }
+
   /** Where a task was started ('' the master, a helper's id), if anywhere */
   placement(repo: string, key: string): string | undefined { return this.placements[placementKey(repo, key)]; }
   place(repo: string, key: string, machine: string) {
@@ -425,7 +481,7 @@ export class HelperHub {
       listening: !!this.server?.listening, port: this.port(), master: this.o.name(), masterReserve: this.masterReserve,
       helpers: this.saved.map((h): HelperInfo => {
         const l = this.live.get(h.id);
-        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
+        return { id: h.id, name: h.name, added: h.added, connected: !!l?.link, since: l?.since, repos: (l?.repos ?? []).map(r => r.repo), usage: l?.usage, reserve: h.reserve, memory: l?.memory, reason: l?.link ? undefined : l?.reason, conversations: this.o.sessions.onMachine(h.id).filter(s => s.state !== 'closed').length };
       }),
     };
   }

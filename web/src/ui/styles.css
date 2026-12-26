@@ -1653,4 +1653,8 @@ html.in-background *, html.in-background *::before, html.in-background *::after 
 .helpers-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 0; }
 .helpers-list .helper-actions { margin-left: auto; }
 .helpers-list .helper-repos { flex-basis: 100%; font-size: 10px; padding-left: 18px; }
+.helpers-waiting { list-style: none; padding: 0 0 0 18px; margin: 2px 0 6px; flex-basis: 100%; }
+.helpers-waiting li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.helpers-waiting .helper-actions { margin-left: auto; }
+.helper-seat { border-left: 2px solid currentColor; padding-left: 8px; margin-bottom: 8px; }
 .helper-token pre { white-space: pre-wrap; word-break: break-all; border: 1px dashed currentColor; padding: 6px 8px; margin: 4px 0 8px; user-select: text; }

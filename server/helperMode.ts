@@ -19,7 +19,9 @@ import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-
 import { FrameLink, Inbox, Outbox, Redial, MAX_FRAME, type Frame } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
 import { PageRelay, type PageSocket } from './seatRelay.ts';
-import { FROM_MASTER, HELPER_PORT, MASTER_RATES, SESSION_OPS, machineName, sshLine, type HelperRepo, type SessionOp } from '../shared/helpers.ts';
+import { SeatCache, movedList, reasonOf, taskWorktreeHere, wentOn, type Moved } from './seatSplit.ts';
+export { taskWorktreeHere };
+import { FROM_MASTER, HELPER_PORT, MASTER_RATES, SESSION_OPS, machineName, sshLine, type DownReason, type HelperRepo, type SessionOp, type WorkerStatus } from '../shared/helpers.ts';
 import type { Attachment, LogInput, MessageOrigin, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
 import type { Annotations } from '../shared/questions.ts';
@@ -58,7 +60,13 @@ export interface HelperLinkOptions {
   // the master removed this helper (its key no longer opens the link)
   onBye?(): void;
   onUp?(master: string): void;
-  onDown?(): void;
+  // the master went away: it said why (closed, restarting), or it just stopped answering
+  onDown?(reason: DownReason): void;
+  // split mode (server/seatSplit.ts): the master's conversations as it sends them; what this shelter continued of them
+  // while split (told in the hello); what the master continued of this one's meanwhile (in its welcome)
+  onRoster?(list: unknown): void;
+  moved?(): Moved[];
+  onWelcome?(taken: Moved[]): void;
   statusMs?: number; retryMs?: number; maxRetryMs?: number; pingMs?: number; deadMs?: number;
 }
 
@@ -94,9 +102,13 @@ export class HelperLink {
   private ackTimer?: NodeJS.Timeout;
   private statusTimer?: NodeJS.Timeout;
   private stopped = true;
+  // why the master is going away, if it said so before the link dropped
+  private downReason?: DownReason;
   // this shelter's pages, showing the master's while joined (server/seatRelay.ts)
   private pages = new PageRelay(frames => { if (this.up) for (const f of frames) this.link?.write(f); });
   master?: string;
+  // split mode: the master's conversations as last seen, and what was continued here (startWorker)
+  seat?: SeatCache;
   // set after construction by runHelper (the tunnel it stops is made later); else the options' onBye
   onBye?: () => void;
 
@@ -142,14 +154,14 @@ export class HelperLink {
       onFrame: f => this.frame(link, f),
       onClose: () => {
         if (this.link !== link) return;
-        const was = this.up;
-        this.link = undefined; this.up = false;
+        const was = this.up, reason = this.downReason ?? 'unreachable';
+        this.link = undefined; this.up = false; this.downReason = undefined;
         this.pages.closeAll();
-        if (was) { this.o.log?.('helper: the master is away'); this.o.onDown?.(); }
+        if (was) { this.o.log?.(`helper: the master is away (${reason})`); this.o.onDown?.(reason); }
       },
     });
     this.link = link; this.up = false;
-    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.o.sessions.list().slice(-HELLO_IDS).map(s => s.id) });
+    link.write({ t: 'hello', name: this.o.name, epoch: this.outbox.epoch, seen: { epoch: this.inbox.epoch, n: this.inbox.seen }, ...this.status(), ids: this.o.sessions.list().slice(-HELLO_IDS).map(s => s.id), moved: this.o.moved?.() ?? [] });
   }
 
   private frame(link: FrameLink, f: Frame) {
@@ -160,6 +172,11 @@ export class HelperLink {
       // what the master hasn't seen of ours
       for (const x of this.outbox.since(Number(f.seen) || 0)) link.write(x);
       // its conversations as they are now, one frame each (the hello only names them, so it never outgrows a frame)
+      // what each side continued of the other's while split: ours are the master's to drive now, its are closed here
+      for (const m of this.o.moved?.() ?? []) this.owned.add(m.to);
+      const taken = movedList(f.taken);
+      for (const m of taken) this.owned.delete(m.from);
+      this.o.onWelcome?.(taken);
       for (const s of this.o.sessions.list().slice(-HELLO_IDS)) link.write({ t: 'session', s: fit(s) });
       this.up = true; this.dial.up();
       for (const w of this.waiters.splice(0)) w();
@@ -171,6 +188,8 @@ export class HelperLink {
     if (f.t === 'bye') { this.o.log?.('helper: removed by the master'); this.stop(); (this.onBye ?? this.o.onBye)?.(); return; }
     if (f.t === 'ack') return void this.outbox.ack(Number(f.seen) || 0);
     if (f.t === 'cli') return void this.pages.frame(f);
+    if (f.t === 'down') { this.downReason = reasonOf(f.reason); return; }
+    if (f.t === 'roster') return void this.o.onRoster?.(f.list);
     if (!this.inbox.accept(f)) return;
     if (typeof f.seq === 'number') this.ackSoon();
     if (f.t === 'op') return void this.op(f).catch(e => this.o.log?.(`helper op ${String(f.op)}: ${(e as Error).message}`));
@@ -190,6 +209,10 @@ export class HelperLink {
   }
 
   private reliable(f: Frame) { const x = this.outbox.push(f); if (this.up) this.link?.write(x); }
+  /** This shelter as a worker, for its own screen: joined, or split with the master's conversations waiting there */
+  workerStatus(): WorkerStatus | undefined { return this.seat?.status(this.up, this.master); }
+  /** This shelter is closing or restarting: the master shows it so, not as unreachable */
+  down(reason: 'closed' | 'restarting') { if (this.up) this.link?.write({ t: 'down', reason }); }
   /** A notice for the master's Overseer (this machine's reaper, its memory): kept until it is back */
   notice(level: 'info' | 'warning', text: string) { this.reliable({ t: 'notice', level, text: text.slice(0, 2000) }); }
 
@@ -300,15 +323,6 @@ export class HelperLink {
   }
 }
 
-/** A task's worktree in a clone (.claude/worktrees/<name> carrying its key), if any */
-export function taskWorktreeHere(clone: string, key: string): string | undefined {
-  const dir = path.join(clone, '.claude', 'worktrees');
-  let names: string[] = [];
-  try { names = readdirSync(dir); } catch { return undefined; }
-  const n = names.find(x => worktreeTask({ path: x }) === key);
-  return n ? slashPath(path.join(dir, n)) : undefined;
-}
-
 const originOf = (v: any): MessageOrigin | undefined => (v && typeof v === 'object' && typeof v.kind === 'string' ? v as MessageOrigin : undefined);
 
 // ---------------------------------------------------------------- the clones on this machine
@@ -416,7 +430,7 @@ export function tunnelArgs(c: HelperConfig): string[] {
 /** A shelter that is a worker (server/main.ts, with DATOS/helper.json or SHELTER_SEAT_ID): the link to its master over
  *  this shelter's own sessions, its clones scanned for the master's rooms, and the SSH tunnel if it goes through one.
  *  Undefined without a seat. The rest (its reaper, its memory threshold, its trusted folders, its page) is the shelter's */
-export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void }): HelperLink | undefined {
+export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void; notice?(level: 'info' | 'warning', text: string): void; onChange?(): void }): HelperLink | undefined {
   const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
   if (!c.seat && !c.psk) return undefined;
@@ -430,7 +444,17 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
   // the first scan before dialing, so the hello already names its clones
   const scanned = rescan().catch(() => {});
   setInterval(() => { rescan().catch(() => {}); }, 120_000).unref();
-  const link = new HelperLink({ name: c.name, sessions: o.sessions, repos: () => repos, usage: o.usage, connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log: o.log });
+  const seat = new SeatCache(path.join(o.data, 'seat-cache.json'));
+  const link: HelperLink = new HelperLink({
+    name: c.name, sessions: o.sessions, repos: () => repos, usage: o.usage, connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log: o.log,
+    onRoster: list => { seat.roster(list); o.onChange?.(); },
+    onUp: master => { seat.joined(master); o.onChange?.(); },
+    // split: this shelter carries on alone; its pages reopen on it, so the notice waits for them a moment
+    onDown: reason => { seat.split(reason); o.onChange?.(); setTimeout(() => o.notice?.('warning', t('seats.split', { name: link.master ?? '?', why: t(`seats.why.${reason}`) })), 3000).unref(); },
+    moved: () => seat.pending,
+    onWelcome: taken => { seat.told(); void closeTaken(o.sessions, taken, link, o.notice); },
+  });
+  link.seat = seat;
   // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;
   link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); };
@@ -440,4 +464,17 @@ export function startWorker(o: { data: string; sessions: HelperSessions; reposRo
   } else void scanned.then(() => link.start());   // the master on the network, or a forward made by hand
   o.log(`worker: ${c.name}, repos under ${root()}, ${c.master ? `master ${c.master} through ssh` : `link on ${c.host}:${c.linkPort}`}`);
   return link;
+}
+
+/** What the master continued of this worker's conversations while split: closed here, unless one also went on here
+ *  after the move (then both stay, and both Overseers are told) */
+export async function closeTaken(sessions: HelperSessions, taken: Moved[], link: { notice(level: 'info' | 'warning', text: string): void; master?: string }, notice?: (level: 'info' | 'warning', text: string) => void) {
+  for (const m of taken) {
+    const s = sessions.list().find(x => x.id === m.from);
+    if (!s || s.state === 'closed') continue;
+    if (wentOn(s.updated, m.seen)) {
+      const text = t('seats.conflict', { title: s.title, other: link.master ?? '?' });
+      notice?.('warning', text); link.notice('warning', text);
+    } else await Promise.resolve(sessions.closeAndStop(m.from)).catch(() => {});
+  }
 }

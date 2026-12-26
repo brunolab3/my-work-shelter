@@ -13,11 +13,13 @@ import { HelperLink, fit, taskWorktreeHere, helperConfig, tunnelArgs } from './h
 import { MAX_FRAME } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
 import { RelayWs, type PageSocket } from './seatRelay.ts';
+import { closeTaken } from './helperMode.ts';
+import { SeatCache, type Moved } from './seatSplit.ts';
 import tls from 'node:tls';
 import { statSync } from 'node:fs';
 import { Sessions } from './sessions.ts';
 import { taskKey, worktreeTask } from '../shared/tasks.ts';
-import { authorizedKeysLine, helperLight, helpersWithRepo } from '../shared/helpers.ts';
+import { authorizedKeysLine, helperLight, helpersWithRepo, type DownReason, type ElsewhereSession } from '../shared/helpers.ts';
 import type { LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -71,6 +73,9 @@ const sent: unknown[] = [];
 const toolRooms: string[] = [];
 const relayed: RelayWs[] = [];
 const notices: string[] = [];
+// split mode: the master's roster, and what a worker says it continued of the master's (server/seatSplit.ts)
+let roster: ElsewhereSession[] = [];
+const movedHere: Moved[] = [];
 
 function makeHub() {
   return new HelperHub({
@@ -79,7 +84,18 @@ function makeHub() {
     taskOf: w => taskKey(worktreeTask({ path: w })), repoOf: () => 'acme/app',
     notice: (_l, text) => notices.push(text), awayNoticeMs: 100, pingMs: 50, deadMs: 400,
     onRelayClient: ws => relayed.push(ws),
+    roster: () => roster,
+    movedHere: (_h, m) => (movedHere.push(m), m.from === 'master-1' ? { roomId: 'r-orig', repo: 'acme/app', key: 'ABC-7' } : undefined),
   });
+}
+const helperOptions = (): ConstructorParameters<typeof HelperLink>[0] => ({ name: 'ideapad-host', sessions: fake as any, repos: () => [{ repo: 'Acme/App', path: '/h/app' }], usage: () => ({ five_hour: { status: 'allowed', utilization: 40, resetsAt: null, updated: 1 } }), connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
+/** The helper again, with more options (the split-mode hooks) */
+async function helperWith(extra: Partial<ConstructorParameters<typeof HelperLink>[0]>) {
+  helper.stop();
+  await until(() => !hub.connected(helperId));
+  helper = new HelperLink({ ...helperOptions(), ...extra });
+  helper.start();
+  await until(() => helper.connected && hub.connected(helperId));
 }
 
 beforeEach(async () => {
@@ -93,11 +109,11 @@ beforeEach(async () => {
   fake = new FakeSessions();
   tunnel = new Tunnel(await freePort(), port);
   await tunnel.open();
-  helper = new HelperLink({ name: 'ideapad-host', sessions: fake as any, repos: () => [{ repo: 'Acme/App', path: '/h/app' }], usage: () => ({ five_hour: { status: 'allowed', utilization: 40, resetsAt: null, updated: 1 } }), connect: dialSeat({ host: '127.0.0.1', port: tunnel.port, seat: helperId, psk }), retryMs: 20, maxRetryMs: 60, pingMs: 50, deadMs: 400 });
+  helper = new HelperLink(helperOptions());
   helper.start();
   await until(() => helper.connected && hub.connected(helperId));
 });
-afterEach(async () => { helper.stop(); hub.stop(); await tunnel.cut(); sent.length = 0; notices.length = 0; relayed.length = 0; rmSync(dir, { recursive: true, force: true }); });
+afterEach(async () => { helper.stop(); hub.stop(); await tunnel.cut(); sent.length = 0; notices.length = 0; relayed.length = 0; roster = []; movedHere.length = 0; rmSync(dir, { recursive: true, force: true }); });
 
 // two servers in-process: slower under a full parallel run
 describe('the helper link', { timeout: 30_000 }, () => {
@@ -333,6 +349,73 @@ describe('the helper link', { timeout: 30_000 }, () => {
     await wait(300);
     expect(again.connected).toBe(false);
     again.stop();
+  });
+});
+
+describe('split mode and rejoin', { timeout: 30_000 }, () => {
+  it('a closing shelter says why: the other shows it closed or restarting, and a plain cut unreachable', async () => {
+    const downs: DownReason[] = [];
+    await helperWith({ onDown: r => downs.push(r) });
+    hub.closing('restarting'); await wait(50); await tunnel.cut();
+    await until(() => downs.length === 1);
+    expect(downs[0]).toBe('restarting');
+    await tunnel.open(); await until(() => helper.connected && hub.connected(helperId));
+    helper.down('closed'); await wait(50); await tunnel.cut();
+    await until(() => !hub.connected(helperId) && downs.length === 2);
+    expect(hub.helpersStatus().helpers[0].reason).toBe('closed');
+    await tunnel.open(); await until(() => helper.connected && hub.connected(helperId));
+    expect(hub.helpersStatus().helpers[0].reason).toBeUndefined();
+    await tunnel.cut(); await until(() => !hub.connected(helperId) && downs.length === 3);
+    expect(downs[2]).toBe('unreachable');
+    expect(hub.helpersStatus().helpers[0].reason).toBe('unreachable');
+    await tunnel.open();
+  });
+
+  it('the master\'s roster reaches the worker while joined, and the worker keeps it on disk to show while split', async () => {
+    roster = [{ id: 'master-1', title: 'Fix login', state: 'waiting', updated: 5, repo: 'acme/app', worktree: 'ABC-7-fix', key: 'ABC-7', last: 'half done' }];
+    const file = path.join(dir, 'seat-cache.json'), cache = new SeatCache(file);
+    await helperWith({ onRoster: l => cache.roster(l), onUp: m => cache.joined(m), onDown: r => cache.split(r) });
+    // the welcome carries it, then each change (at most every 2 s)
+    await until(() => !!cache.waiting('master-1'));
+    expect(cache.status(true).waiting).toEqual([]);
+    roster = [...roster, { id: 'master-2', title: 'Docs', state: 'idle', updated: 6 }];
+    hub.rosterSoon();
+    await until(() => !!cache.waiting('master-2'), 5000);
+    await tunnel.cut(); await until(() => !helper.connected);
+    expect(new SeatCache(file).status(false)).toMatchObject({ master: 'MS-01', connected: false, reason: 'unreachable', waiting: [{ id: 'master-1', title: 'Fix login', last: 'half done', key: 'ABC-7' }, { id: 'master-2' }] });
+    await tunnel.open();
+  });
+
+  it('rejoin: what the worker continued becomes the worker\'s; what the master continued is closed there unless it went on', async () => {
+    for (const id of ['h-a', 'h-b']) await hub.startOn(helperId, { id, roomId: 'r1', repo: 'acme/app', prompt: id, options: {} });
+    await until(() => master.onMachine(helperId).length === 2);
+    await tunnel.cut(); await until(() => !hub.connected(helperId) && !helper.connected);
+    // the master continues both here while the worker is away: no longer mirrored, its task placed here
+    for (const id of ['h-a', 'h-b']) hub.tookOver(helperId, master.onMachine(helperId).find(s => s.id === id)!, `m-${id}`, 'acme/app', id === 'h-a' ? 'ABC-8' : undefined);
+    expect(master.onMachine(helperId)).toHaveLength(0);
+    expect(hub.placement('acme/app', 'ABC-8')).toBe('');
+    // meanwhile the worker: h-b went on there, and it continued the master's master-1 as w-1
+    fake.update('h-b', { updated: Date.now() });
+    await fake.start('worker-room', '/h/app', 'continued', {}, [], 'w-1');
+    const moved: Moved[] = [{ from: 'master-1', to: 'w-1', at: Date.now(), seen: 5 }];
+    const workerNotices: string[] = [];
+    helper.stop();
+    helper = new HelperLink({ ...helperOptions(), moved: () => moved, onWelcome: taken => { void closeTaken(fake as any, taken, helper, (_l, text) => workerNotices.push(text)); } });
+    await tunnel.open(); helper.start();
+    await until(() => helper.connected && hub.connected(helperId));
+    // w-1 is the worker's now, driven from the master in the original's room, its task placed there
+    expect(movedHere.map(m => m.from)).toEqual(['master-1']);
+    expect(helper.owns('w-1')).toBe(true);
+    await until(() => master.onMachine(helperId).some(s => s.id === 'w-1'));
+    expect(master.onMachine(helperId).find(s => s.id === 'w-1')!.roomId).toBe('r-orig');
+    expect(hub.placement('acme/app', 'ABC-7')).toBe(helperId);
+    // h-a stopped there; h-b went on in both, so both stay and both Overseers hear it
+    await until(() => fake.ops('closeAndStop').length === 1 && workerNotices.length === 1);
+    expect(fake.ops('closeAndStop')[0][1]).toBe('h-a');
+    expect(helper.owns('h-a')).toBe(false);
+    expect(workerNotices[0]).toContain('h-b');
+    await until(() => notices.some(n => n.includes('Ideapad') && n.includes('h-b')));
+    expect(master.onMachine(helperId).map(s => s.id)).not.toContain('h-a');
   });
 });
 

@@ -20,6 +20,27 @@ export interface HelperInfo {
   reserve: number;
   memory?: { free: number; total: number };
   conversations: number;
+  // why it is away, if it said (closed, restarting)
+  reason?: DownReason;
+}
+
+/** A conversation of the other shelter as last seen, for «not in this shelter» (plans/2026-12-26-shared-shelter-seats.md,
+ *  «Severed»): a worker's cache of its master's, sent while joined (`roster`) */
+export interface ElsewhereSession {
+  id: string; title?: string; state: string; updated: number;
+  // its room's GitHub repo and name there, its task's worktree folder, branch and key, its last words
+  repo?: string; room?: string; worktree?: string; branch?: string; key?: string; last?: string;
+}
+/** Why the other shelter is gone: it said it closed or is restarting (`down`), or it just stopped answering */
+export type DownReason = 'closed' | 'restarting' | 'unreachable';
+
+/** This shelter as a worker of another */
+export interface WorkerStatus {
+  master: string; connected: boolean;
+  // since when it is split, and why
+  since?: number; reason?: DownReason;
+  // the master's conversations as last seen, waiting there
+  waiting: ElsewhereSession[];
 }
 
 export interface HelpersStatus {
@@ -30,6 +51,8 @@ export interface HelpersStatus {
   master: string;
   masterReserve: number;
   helpers: HelperInfo[];
+  // this shelter is a worker of another one
+  worker?: WorkerStatus;
 }
 
 /** Where a conversation runs, on the master's list: a helper's id and name (no mark: the master itself) */
@@ -39,8 +62,8 @@ export const HELPER_PORT = 3780;
 export const DEFAULT_RESERVE = 20;
 
 /** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */
-export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli'] as const;
-export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli'] as const;
+export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli', 'down'] as const;
+export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli', 'down', 'roster'] as const;
 // high-volume types: a busy helper with several conversations
 // `cli`: the worker's page relayed to the master (server/seatRelay.ts), a whole client's traffic
 export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600, cli: 20_000 };

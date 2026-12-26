@@ -178,6 +178,9 @@ export type ClientMessage =
   | { t: 'helperAdd'; name: string; request: string }
   | { t: 'helperRemove'; id: string }
   | { t: 'helperReserve'; id: string; reserve: number }
+  // split mode: one of the other shelter's conversations, continued here (a worker: its master's; the master: a helper's)
+  | { t: 'seatContinue'; id: string; request: string }
+  | { t: 'helperContinue'; id: string; request: string }
   | { t: 'closeSession'; sessionId: string }
   | { t: 'read'; sessionId: string }
   | { t: 'inUse'; sessions: string[] }   // las que el Supervisor está viendo o tienen algo suyo escrito: no se cierran solas
