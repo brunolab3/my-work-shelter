@@ -16,7 +16,8 @@ type Listener = (m: ServerMessage) => void;
 interface Term { shell: string; cwd: string; listeners: Set<Listener>; buffer: string; suffix: string; last?: string; outside: number; inPrompt?: boolean; program?: string }
 
 // en la carpeta temporal del usuario (privada en macOS) y corta: los sockets Unix no admiten rutas largas
-export const SOCKET_TERMINALS = path.join(os.tmpdir(), `work-shelter-${createHash('sha1').update(path.resolve(DATA)).digest('hex').slice(0, 10)}.sock`);
+const SOCKET_NAME = `work-shelter-${createHash('sha1').update(path.resolve(DATA)).digest('hex').slice(0, 10)}.sock`;
+export const SOCKET_TERMINALS = process.platform === 'win32' ? `\\\\.\\pipe\\${SOCKET_NAME}` : path.join(os.tmpdir(), SOCKET_NAME);
 const HOST = path.join(import.meta.dirname, 'terminalHost.ts');
 // lo que identifica a la terminal desde la que se lanzó el juego (iTerm, Terminal…) no vale dentro de la del juego
 const FOREIGN = /^(CLAUDE_CODE|CLAUDECODE$|SHELTER_|ITERM_|LC_TERMINAL|TERM_PROGRAM|TERM_SESSION_ID$|KITTY_|WEZTERM_|GHOSTTY_|VSCODE_|COLORFGBG$)/;
@@ -68,7 +69,7 @@ export class Terminals {
     });
   }
   private launch() {
-    const p = spawn(process.execPath, [...process.execArgv.filter(a => !a.startsWith('--inspect')), HOST, SOCKET_TERMINALS], { detached: true, stdio: 'ignore', cwd: path.dirname(HOST), env: process.env });
+    const p = spawn(process.execPath, [...process.execArgv.filter(a => !a.startsWith('--inspect')), HOST, SOCKET_TERMINALS], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(HOST), env: process.env });
     p.unref();
   }
   private op(m: Record<string, unknown>) { const l = JSON.stringify(m) + '\n'; if (this.s) this.s.write(l); else this.queue.push(l); }
@@ -110,7 +111,7 @@ export class Terminals {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !FOREIGN.test(k)) env[k] = v;
     env.TERM = 'xterm-256color'; env.COLORTERM = 'truecolor'; env.LANG = env.LANG || 'es_ES.UTF-8';
-    const shell = process.env.SHELL || '/bin/zsh';
+    const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/zsh';
     this.t.set(id, { shell: path.basename(shell), cwd: dir, listeners: new Set([send]), buffer: '', suffix: '', outside: 0 });
     this.op({ op: 'abrir', id, cwd: dir, cols: Math.max(20, cols), filas: Math.max(5, rows), shell, env });
     setTimeout(() => this.state(id, true), 300);

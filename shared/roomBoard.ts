@@ -47,7 +47,7 @@ export function prRollup(prs: Pick<PRBoard, 'state' | 'checks' | 'review' | 'con
   return prs.some(p => p.state === 'merged') ? 'merged' : 'closed';
 }
 
-const inside = (cwd: string | undefined, path: string) => !!cwd && (cwd === path || cwd.startsWith(path + '/'));
+const inside = (cwd: string | undefined, path: string) => !!cwd && (cwd === path || cwd.startsWith(path + '/') || cwd.startsWith(path + '\\'));
 // a worktree a session has just created, before git lists it (as the holograms do: web/src/ui/copies.ts)
 const freshWorktree = (cwd: string) => /^(.*\/\.claude\/worktrees\/[^/]+)/.exec(cwd)?.[1];
 

@@ -6,8 +6,7 @@
 // volume), `git worktree prune` drops its record, and the moved folder is deleted in the background with no timeout
 // (`rm -rf`, retried; what a restart interrupts goes on the repo's next removal). A failure before the record is gone puts
 // the folder back: the worktree intact, or nothing. Plan: plans/2026-12-24-worktree-remove-half-deleted.md
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rm } from 'node:fs';
 import path from 'node:path';
 import type { PRBoard } from '../shared/board.ts';
 import { t } from '../shared/language.ts';
@@ -25,7 +24,7 @@ const deleting = new Map<string, Promise<void>>();
 export function deleteLater(dir: string, tries = 3, wait = 30_000): Promise<void> {
   const running = deleting.get(dir);
   if (running) return running;
-  const p = new Promise<void>(done => execFile('rm', ['-rf', dir], err => {
+  const p = new Promise<void>(done => rm(dir, { recursive: true, force: true }, err => {
     deleting.delete(dir);
     if (!err || !existsSync(dir)) return done();
     if (tries > 1) return void setTimeout(() => deleteLater(dir, tries - 1, wait).then(done), wait).unref();

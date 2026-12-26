@@ -4,7 +4,8 @@ import { readFileSync, mkdirSync, existsSync, statSync, writeFileSync, renameSyn
 import { dirname, join, basename } from 'node:path';
 
 const target = process.argv[2] || 'assets';
-const root = new URL('..', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'scripts/assets_manifest.json'), 'utf8'));
 const queue = [];
 const k = manifest.kaykit;

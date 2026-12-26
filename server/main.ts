@@ -3,7 +3,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
-import { createReadStream, existsSync, statSync, mkdirSync, writeFileSync, readdirSync, rmSync, readFileSync, mkdtempSync } from 'node:fs';
+import { createReadStream, existsSync, statSync, mkdirSync, writeFileSync, readdirSync, rmSync, readFileSync, mkdtempSync, mkdir } from 'node:fs';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -1853,7 +1853,7 @@ function checkServer() {
 }
 
 function createFolder(filePath: string, withGit: boolean) {
-  return new Promise<void>((res, rej) => execFile('/bin/mkdir', ['-p', filePath], err => err ? rej(err) : withGit ? execFile('git', ['init', filePath], e2 => e2 ? rej(e2) : res()) : res()));
+  return new Promise<void>((res, rej) => mkdir(filePath, { recursive: true }, err => err ? rej(err) : withGit ? execFile('git', ['init', filePath], e2 => e2 ? rej(e2) : res()) : res()));
 }
 
 function openIn(app: string, filePath: string) {

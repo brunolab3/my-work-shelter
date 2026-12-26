@@ -43,7 +43,7 @@ export function taskCaption(key: string, title?: string, max = 28): string {
 
 /** The task in a worktree's folder name (stable even if another branch is checked out in it), or undefined */
 const folderTask = (path: string) => {
-  const name = path.replace(/\/+$/, '').split('/').pop() ?? '';
+  const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
   return slugKeyOf(name) ?? textKey(name.replace(/^shelter-/, ''));
 };
 
@@ -72,7 +72,7 @@ export function sessionPlace(s: { worktree?: string; cwd: string }): { kind: 'ma
  *  the main copy, `Room · KEY` for a task (its worktree's name when it has no key). Never a dweller's name */
 export function placeLabel(room: string, s?: { worktree?: string; cwd: string }): string {
   const w = s && sessionWorktree(s);
-  return w ? `${room} · ${worktreeTask({ path: w }) ?? w.replace(/\/+$/, '').split('/').pop()}` : room;
+  return w ? `${room} · ${worktreeTask({ path: w }) ?? w.replace(/[\\/]+$/, '').split(/[\\/]/).pop()}` : room;
 }
 
 /** Whether a worktree's folder name carries a task: its key, or the Jira key a slug starts with (shelter-abc-12-x--a1b2
@@ -120,7 +120,7 @@ export function worktreePRs<P extends { branch: string; title: string; number: n
   const task = worktreeTask(w);
   const ofBranch = prs.filter(p => p.branch === w.branch);
   const repos = new Set(ofBranch.map(p => p.repo.toLowerCase()));
-  const folder = roomFolder.replace(/\/+$/, '').split('/').pop()?.toLowerCase();
+  const folder = roomFolder.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase();
   const byName = folder ? [...new Set(prs.map(p => p.repo.toLowerCase()))].find(r => r.split('/').pop() === folder) : undefined;
   const repo = repos.size === 1 ? [...repos][0] : byName;
   const list = !repo ? ofBranch

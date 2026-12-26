@@ -16,7 +16,7 @@ function git(cwd: string, args: string[], timeout = 15000): Promise<string> {
 interface Ctx { sessions: Sessions; repos: Record<string, InfoRepo>; pathRoom: (r: string) => string | undefined; store: Store; terminals?: { openSessions(): { id: string; cwd: string }[] } }
 
 export function busy(path: string, ctx: Ctx) {
-  return ctx.sessions.list().some(s => s.state !== 'closed' && (s.cwd === path || s.cwd.startsWith(path + '/')));
+  return ctx.sessions.list().some(s => s.state !== 'closed' && (s.cwd === path || s.cwd.startsWith(path + '/') || s.cwd.startsWith(path + '\\')));
 }
 
 export async function actionWorktree(name: string, d: Record<string, any>, ctx: Ctx) {
@@ -37,7 +37,7 @@ export async function actionWorktree(name: string, d: Record<string, any>, ctx: 
     }
     case 'discard': {
       if (busy(wt.path, ctx)) throw new Error(t('server.someoneIsWorkingInThere'));
-      if (ctx.terminals?.openSessions().some(t => t.cwd === wt.path || t.cwd.startsWith(wt.path + '/'))) throw new Error(t('server.thereIsATerminalOpen'));
+      if (ctx.terminals?.openSessions().some(t => t.cwd === wt.path || t.cwd.startsWith(wt.path + '/') || t.cwd.startsWith(wt.path + '\\'))) throw new Error(t('server.thereIsATerminalOpen'));
       // Claude Code leaves the worktrees it creates locked: unlocked first; out of place in one step (worktreeRemove.ts)
       await git(room.path, ['worktree', 'unlock', wt.path]).catch(() => '');
       // what dwellers left working there (dev servers, test runs) goes with it

@@ -38,7 +38,7 @@ function exit() { try { unlinkSync(SOCK); } catch {} process.exit(0); }
 function open(m: any) {
   if (t.has(m.id)) return;
   let p: IPty;
-  try { p = pty.spawn(m.shell, ['-l'], { name: 'xterm-256color', cols: m.cols, rows: m.filas, cwd: m.cwd, env: m.env }); }
+  try { p = pty.spawn(m.shell, process.platform === 'win32' ? ['-NoLogo'] : ['-l'], { name: 'xterm-256color', cols: m.cols, rows: m.filas, cwd: m.cwd, env: m.env }); }
   catch (e) { send({ ev: 'error', id: m.id, texto: (e as Error).message }); return; }
   const term: Term = { p, shell: path.basename(m.shell), cwd: m.cwd, buffer: '', modes: new Map(), kitty: [], queue: '', suffix: '', outside: new Set(), resize: [m.cols, m.filas] };
   t.set(m.id, term);

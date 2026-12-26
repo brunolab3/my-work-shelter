@@ -2,7 +2,8 @@
 import { readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const root = new URL('../assets/', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../assets/', import.meta.url));
 if (!existsSync(root)) { console.error('No existe ./assets: ejecuta node scripts/download-assets.mjs (o ./shelter)'); process.exit(1); }
 const all = [];
 (function traverses(d) {

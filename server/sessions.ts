@@ -139,8 +139,8 @@ export interface RoomsResolver {
 // Claude Code's binary: CLAUDE_BIN, else the login shell's PATH (as in a terminal), else where its installers leave it.
 // Looked up once at start: under load a login shell can take seconds, and a timeout there would say Claude Code is
 // missing until the next restart (the conversation's start page hidden), so the usual places back it up
-export const claudePlaces = () => [path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
-const shellClaude = () => { try { return execFileSync('/bin/zsh', ['-lc', 'command -v claude'], { encoding: 'utf8', timeout: 15000 }).trim() || undefined; } catch { return undefined; } };
+export const claudePlaces = () => [...(process.platform === 'win32' ? [path.join(os.homedir(), '.local/bin/claude.exe')] : []), path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+const shellClaude = () => { if (process.platform === 'win32') return undefined; try { return execFileSync('/bin/zsh', ['-lc', 'command -v claude'], { encoding: 'utf8', timeout: 15000 }).trim() || undefined; } catch { return undefined; } };
 export function pathClaude(shell = shellClaude, places = claudePlaces()): string | undefined {
   if (process.env.CLAUDE_BIN && existsSync(process.env.CLAUDE_BIN)) return process.env.CLAUDE_BIN;
   return shell() ?? places.find(p => existsSync(p));
@@ -248,7 +248,7 @@ export function cwdMove(home: string, ownWorktree: boolean, at: { cwd: string; w
   if (ownWorktree || worktreeRoot(home) || !at.worktree) return undefined;
   const h = real(home), to = real(newCwd);
   if ([h + '/.claude', h + '/.claude/worktrees'].includes(to)) return undefined;
-  return to === h || to.startsWith(h + '/') ? { cwd: home.replace(/(.)\/+$/, '$1') } : undefined;
+  return to === h || to.startsWith(h + '/') || to.startsWith(h + path.sep) ? { cwd: home.replace(/(.)\/+$/, '$1') } : undefined;
 }
 const real = (p: string) => { try { return realpathSync.native(p); } catch { return path.resolve(p); } };
 
