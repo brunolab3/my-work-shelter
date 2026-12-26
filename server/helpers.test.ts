@@ -12,6 +12,7 @@ import { HelperHub } from './helpers.ts';
 import { HelperLink, fit, taskWorktreeHere, helperConfig, tunnelArgs } from './helperMode.ts';
 import { MAX_FRAME } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
+import { RelayWs, type PageSocket } from './seatRelay.ts';
 import tls from 'node:tls';
 import { statSync } from 'node:fs';
 import { Sessions } from './sessions.ts';
@@ -68,6 +69,7 @@ let tunnel: Tunnel;
 let dir: string, port: number, master: Sessions, hub: HelperHub, fake: FakeSessions, helper: HelperLink, helperId: string, psk: string;
 const sent: unknown[] = [];
 const toolRooms: string[] = [];
+const relayed: RelayWs[] = [];
 const notices: string[] = [];
 
 function makeHub() {
@@ -76,6 +78,7 @@ function makeHub() {
     mcp: (kind, roomId) => (kind === 'rooms' ? (toolRooms.push(roomId), createSdkMcpServer({ name: 'rooms', version: '1.0.0', tools: [tool('send_to_room', 'Send a message to a room', { room: z.string(), message: z.string() }, async a => { sent.push(a); return { content: [{ type: 'text', text: `sent to ${a.room}` }] }; })] })) : undefined),
     taskOf: w => taskKey(worktreeTask({ path: w })), repoOf: () => 'acme/app',
     notice: (_l, text) => notices.push(text), awayNoticeMs: 100, pingMs: 50, deadMs: 400,
+    onRelayClient: ws => relayed.push(ws),
   });
 }
 
@@ -94,7 +97,7 @@ beforeEach(async () => {
   helper.start();
   await until(() => helper.connected && hub.connected(helperId));
 });
-afterEach(async () => { helper.stop(); hub.stop(); await tunnel.cut(); sent.length = 0; notices.length = 0; rmSync(dir, { recursive: true, force: true }); });
+afterEach(async () => { helper.stop(); hub.stop(); await tunnel.cut(); sent.length = 0; notices.length = 0; relayed.length = 0; rmSync(dir, { recursive: true, force: true }); });
 
 // two servers in-process: slower under a full parallel run
 describe('the helper link', { timeout: 30_000 }, () => {
@@ -216,6 +219,37 @@ describe('the helper link', { timeout: 30_000 }, () => {
     expect((await c2.listTools()).tools).toEqual([]);
   });
 
+  it('a worker\'s page shows the master\'s shelter: relayed both ways, big messages in pieces, closed by a cut', async () => {
+    // the worker's page socket, as the ws library gives it
+    class Page extends EventEmitter { got: string[] = []; closed?: number; send(d: string) { this.got.push(d); } close(code?: number) { this.closed = code; this.emit('close'); } }
+    const page = new Page();
+    expect(helper.relay(page as unknown as PageSocket)).toBe(true);
+    await until(() => relayed.length === 1);
+    const ws = relayed[0];
+    expect(ws.seat).toBe(helperId);
+    const fromPage: string[] = [];
+    ws.on('message', (raw: Buffer) => fromPage.push(String(raw)));
+    const big = JSON.stringify({ t: 'hello', x: 'ñ'.repeat(100_000) });
+    page.emit('message', Buffer.from(big));
+    await until(() => fromPage.length === 1);
+    expect(fromPage[0]).toBe(big);
+    const welcome = JSON.stringify({ t: 'welcome', state: { rooms: [{ id: 'app' }], pad: 'é'.repeat(200_000) } });
+    ws.send(welcome);
+    await until(() => page.got.length === 1);
+    expect(page.got[0]).toBe(welcome);
+    // the page closing closes it on the master; a cut closes the page (it reopens on the worker's own shelter)
+    const page2 = new Page();
+    helper.relay(page2 as unknown as PageSocket);
+    await until(() => relayed.length === 2);
+    let closedHere = false; relayed[1].on('close', () => { closedHere = true; });
+    page2.emit('close');
+    await until(() => closedHere);
+    await tunnel.cut();
+    await until(() => page.closed === 4002);
+    expect(ws.readyState).toBe(3);
+    expect(helper.relay(new Page() as unknown as PageSocket)).toBe(false);
+  });
+
   it('the helper\'s own notices (its reaper, its memory) reach the master\'s Overseer with its name, even after a cut', async () => {
     await tunnel.cut();
     await until(() => !hub.connected(helperId));
@@ -313,13 +347,13 @@ describe('helper pieces', () => {
 
   it('config from the environment, the ssh line and the authorized_keys restriction', () => {
     const c = helperConfig('/nowhere', { SHELTER_MASTER: 'vicen@100.64.0.1', SHELTER_SEAT_ID: 'abcdefabcdef', SHELTER_SEAT_PSK: 'f'.repeat(64), SHELTER_HELPER_NAME: 'Ideapad', SHELTER_HELPER_KEY: 'C:/Users/me/.ssh/id_ed25519', SHELTER_HELPER_REPOS: '~/code' } as any);
-    expect(c).toMatchObject({ master: 'vicen@100.64.0.1', seat: 'abcdefabcdef', host: '127.0.0.1', name: 'Ideapad', linkPort: 3780, gamePort: 3778 });
+    expect(c).toMatchObject({ master: 'vicen@100.64.0.1', seat: 'abcdefabcdef', host: '127.0.0.1', name: 'Ideapad', linkPort: 3780 });
     expect(helperConfig('/nowhere', { SHELTER_MASTER_HOST: '192.168.1.20' } as any).host).toBe('192.168.1.20');
     expect(c.reposRoot).toBe(path.join(os.homedir(), 'code'));
     const a = tunnelArgs(c);
-    expect(a).toContain('3780:127.0.0.1:3780');
-    expect(a).toContain('3778:127.0.0.1:3778');
+    expect(a).toContain('127.0.0.1:3780:127.0.0.1:3780');
+    expect(a.join(' ')).not.toContain('3778');   // the game's port is never forwarded
     expect(a.slice(-3)).toEqual(['-i', 'C:/Users/me/.ssh/id_ed25519', 'vicen@100.64.0.1']);
-    expect(authorizedKeysLine('ssh-ed25519 AAAA me@ideapad\n')).toBe('restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:3780",permitopen="127.0.0.1:3778" ssh-ed25519 AAAA me@ideapad');
+    expect(authorizedKeysLine('ssh-ed25519 AAAA me@ideapad\n')).toBe('restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:3780" ssh-ed25519 AAAA me@ideapad');
   });
 });

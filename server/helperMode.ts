@@ -1,15 +1,16 @@
-// A helper machine (plans/2026-12-25-shelter-link.md, phase 2): the same game server started with SHELTER_MODE=helper.
-// It serves no UI and has no rooms of its own: its window is the master's (the SSH forward of 3778), and it runs the
-// conversations the master starts on it, with this machine's own Claude Code login, through the same server/sessions.ts
-// (every gate on: the push gate, folder trust, permissions asked of the Overseer in the master's UI). It dials the
-// master's helper link (server/helpers.ts) through `ssh -N -L…` (kept alive, redialed after sleep or a cut), advertises
-// the GitHub repos it has a clone of (rooms are matched by repo), its plan usage and free memory, and sends back each
-// conversation's state, log and questions. Frames that must not be lost wait for the master's ack and are resent after
-// a cut. The game's room tools of its conversations (send_to_room, schedule_message...) run on the master (tool proxies).
+// A worker shelter (plans/2026-12-26-shared-shelter-seats.md): the normal game, with a seat in DATOS/helper.json (or
+// SHELTER_SEAT_ID/SHELTER_SEAT_PSK). Its own server and window as any shelter; while joined, its pages show the master's
+// shelter through the seat link (server/seatRelay.ts), and it runs the conversations the master starts on it, with this
+// machine's own Claude Code login, in its own sessions (every gate on: the push gate, folder trust, permissions asked
+// of the Overseer). It dials the master's link (server/helpers.ts, TLS with the seat's key: server/seatLink.ts) on the
+// network or through `ssh -N -L…` (kept alive, redialed after sleep or a cut), advertises the GitHub repos it has a
+// clone of (rooms are matched by repo), its plan usage and free memory, and sends back each conversation's state, log
+// and questions. Frames that must not be lost wait for the master's ack and are resent after a cut. The game's room
+// tools of the master's conversations (send_to_room, schedule_message...) run on the master (tool proxies).
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { Duplex } from 'node:stream';
 import type { EventEmitter } from 'node:events';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -17,6 +18,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { FrameLink, Inbox, Outbox, Redial, MAX_FRAME, type Frame } from './linkFrames.ts';
 import { dialSeat } from './seatLink.ts';
+import { PageRelay, type PageSocket } from './seatRelay.ts';
 import { FROM_MASTER, HELPER_PORT, MASTER_RATES, SESSION_OPS, machineName, sshLine, type HelperRepo, type SessionOp } from '../shared/helpers.ts';
 import type { Attachment, LogInput, MessageOrigin, SessionSummary, WorkOptions } from '../shared/protocol.ts';
 import type { PlanLimits } from '../shared/planLimits.ts';
@@ -86,10 +88,14 @@ export class HelperLink {
   private requests = new Map<string, { ok: (v: any) => void; ko: (e: Error) => void; timer: NodeJS.Timeout }>();
   private waiters: (() => void)[] = [];
   private texts = new Map<string, string>();
+  // the conversations the master started here: their room tools are the master's (toolProxy)
+  private owned = new Set<string>();
   private textTimer?: NodeJS.Timeout;
   private ackTimer?: NodeJS.Timeout;
   private statusTimer?: NodeJS.Timeout;
   private stopped = true;
+  // this shelter's pages, showing the master's while joined (server/seatRelay.ts)
+  private pages = new PageRelay(frames => { if (this.up) for (const f of frames) this.link?.write(f); });
   master?: string;
   // set after construction by runHelper (the tunnel it stops is made later); else the options' onBye
   onBye?: () => void;
@@ -117,10 +123,16 @@ export class HelperLink {
     this.dial.stop();
     clearInterval(this.statusTimer); clearTimeout(this.textTimer); clearTimeout(this.ackTimer);
     this.link?.close();
+    this.pages.closeAll();
     for (const r of this.requests.values()) { clearTimeout(r.timer); r.ko(new Error('stopped')); }
     this.requests.clear();
   }
   get connected() { return this.up; }
+  owns(sessionId: string) { return this.owned.has(sessionId); }
+  /** This shelter's pages showing the master's now */
+  get pageCount() { return this.pages.size; }
+  /** One of this shelter's pages, shown the master's shelter: false while not joined (it stays on this one) */
+  relay(ws: PageSocket): boolean { if (!this.up) return false; this.pages.add(ws); return true; }
 
   private status() { return { repos: this.o.repos(), usage: this.o.usage(), memory: { free: os.freemem(), total: os.totalmem() } }; }
 
@@ -132,6 +144,7 @@ export class HelperLink {
         if (this.link !== link) return;
         const was = this.up;
         this.link = undefined; this.up = false;
+        this.pages.closeAll();
         if (was) { this.o.log?.('helper: the master is away'); this.o.onDown?.(); }
       },
     });
@@ -157,6 +170,7 @@ export class HelperLink {
     if (!this.up) return;
     if (f.t === 'bye') { this.o.log?.('helper: removed by the master'); this.stop(); (this.onBye ?? this.o.onBye)?.(); return; }
     if (f.t === 'ack') return void this.outbox.ack(Number(f.seen) || 0);
+    if (f.t === 'cli') return void this.pages.frame(f);
     if (!this.inbox.accept(f)) return;
     if (typeof f.seq === 'number') this.ackSoon();
     if (f.t === 'op') return void this.op(f).catch(e => this.o.log?.(`helper op ${String(f.op)}: ${(e as Error).message}`));
@@ -253,6 +267,7 @@ export class HelperLink {
     const key = typeof options.worktree === 'string' ? taskKey(worktreeTask({ path: options.worktree })) : undefined;
     const there = key ? taskWorktreeHere(clone.path, key) : undefined;
     if (there) { options.cwd = there; delete options.worktree; }
+    this.owned.add(String(a.id));
     return this.o.sessions.start(String(a.roomId), clone.path, String(a.prompt ?? ''), options, [], String(a.id));
   }
 
@@ -369,9 +384,8 @@ export interface HelperConfig {
   reposRoot: string;
   // the memory threshold for its reaper's notice, in MB (shared/runningThings.ts)
   memoryThreshold?: number;
-  // the local ends of the forwards: the helper link and the master's game (its window, http://127.0.0.1:<gamePort>)
+  // the master's seat link port (through SSH, the forward's local end)
   linkPort: number;
-  gamePort: number;
 }
 
 /** From DATOS/helper.json and the environment (SHELTER_MASTER, SHELTER_SEAT_PSK...): the environment wins */
@@ -389,65 +403,41 @@ export function helperConfig(data: string, env = process.env): HelperConfig {
     name: machineName(env.SHELTER_HELPER_NAME ?? f.name ?? os.hostname()),
     reposRoot: path.resolve(String(env.SHELTER_HELPER_REPOS ?? f.reposRoot ?? path.join(os.homedir(), 'repos')).replace(/^~(?=$|[\\/])/, os.homedir())),
     memoryThreshold: Number.isFinite(Number(f.memoryThreshold)) ? Number(f.memoryThreshold) : undefined,
-    linkPort: num(env.SHELTER_HELPER_LINK_PORT ?? f.linkPort, HELPER_PORT), gamePort: num(env.SHELTER_HELPER_GAME_PORT ?? f.gamePort, 3778),
+    linkPort: num(env.SHELTER_HELPER_LINK_PORT ?? f.linkPort, HELPER_PORT),
   };
 }
 
 /** The ssh arguments for this helper's forwards */
 export function tunnelArgs(c: HelperConfig): string[] {
-  const args = sshLine(c.master!, { key: c.key, linkPort: c.linkPort, gamePort: c.gamePort });
+  const args = sshLine(c.master!, { key: c.key, linkPort: c.linkPort });
   return c.sshPort ? ['-p', String(c.sshPort), ...args] : args;
 }
 
-/** SHELTER_MODE=helper (server/main.ts): runs until the process ends */
-export async function runHelper(data: string): Promise<void> {
-  const { Sessions } = await import('./sessions.ts');
-  const { planLimits } = await import('./planLimits.ts');
-  const { MCP } = await import('./mcpServers.ts');
-  const c = helperConfig(data);
+/** A shelter that is a worker (server/main.ts, with DATOS/helper.json or SHELTER_SEAT_ID): the link to its master over
+ *  this shelter's own sessions, its clones scanned for the master's rooms, and the SSH tunnel if it goes through one.
+ *  Undefined without a seat. The rest (its reaper, its memory threshold, its trusted folders, its page) is the shelter's */
+export function startWorker(o: { data: string; sessions: HelperSessions; reposRoot(): string; usage(): PlanLimits | undefined; log(text: string): void }): HelperLink | undefined {
+  const c = helperConfig(o.data);
   delete process.env.SHELTER_SEAT_PSK;   // nothing it launches inherits it
-  if (!/^[0-9a-f]{12}$/.test(c.seat) || !/^[0-9a-f]{64}$/.test(c.psk)) throw new Error(t('helpers.noToken'));
-  const log = (s: string) => console.log(s);
-  // folders the Overseer trusted from the master's UI (a conversation's «trust this folder»), kept here
-  const trustFile = path.join(data, 'helper-trusted.json');
-  let trusted: string[] = [];
-  try { trusted = JSON.parse(readFileSync(trustFile, 'utf8')); } catch { /* none */ }
+  if (!c.seat && !c.psk) return undefined;
+  if (!/^[0-9a-f]{12}$/.test(c.seat) || !/^[0-9a-f]{64}$/.test(c.psk)) { o.log(t('helpers.noToken')); return undefined; }
+  // its clones: under the root DATOS/helper.json or SHELTER_HELPER_REPOS name, else under this shelter's own repos root
+  let named = !!process.env.SHELTER_HELPER_REPOS;
+  try { named ||= !!JSON.parse(readFileSync(path.join(o.data, 'helper.json'), 'utf8')).reposRoot; } catch { /* none */ }
+  const root = () => (named ? c.reposRoot : o.reposRoot());
   let repos: HelperRepo[] = [];
-  const rescan = async () => { repos = await scanRepos(c.reposRoot).catch(() => repos); };
-  await rescan();
+  const rescan = async () => { repos = await scanRepos(root()).catch(() => repos); };
+  // the first scan before dialing, so the hello already names its clones
+  const scanned = rescan().catch(() => {});
   setInterval(() => { rescan().catch(() => {}); }, 120_000).unref();
-  let link!: HelperLink;
-  const sessions = new Sessions({
-    pathRoom: () => undefined,
-    mcpRooms: (_roomId, sid, inWorktree) => link.toolProxy('rooms', MCP.rooms, sid, inWorktree),
-    trustedFolders: () => trusted,
-    trust: p => { trusted = [...new Set([...trusted, slashPath(path.resolve(p))])]; mkdirSync(data, { recursive: true }); writeFileSync(trustFile + '.tmp', JSON.stringify(trusted)); renameSync(trustFile + '.tmp', trustFile); },
-  });
-  sessions.on('limit', (i: any) => planLimits.fromEvent(i));
-  // what its dwellers leave behind is stopped here as on any shelter (server/processReaper.ts), and over the memory
-  // threshold (DATOS/helper.json memoryThreshold, else the default) the master's Overseer hears which are the biggest
-  const { Reaper } = await import('./processReaper.ts');
-  const { runningThings } = await import('./runningThings.ts');
-  const { formatMb, memoryThresholdOf } = await import('../shared/runningThings.ts');
-  const sessionOfClaude = (claudeId: string) => sessions.list().find(s => s.claudeId === claudeId)?.id;
-  const reaper = new Reaper({
-    read: () => runningThings(sessionOfClaude),
-    threshold: () => memoryThresholdOf(c.memoryThreshold),
-    stopped: l => link.notice('info', t('server.reaper.stopped', { n: l.reduce((s, x) => s + 1 + x.children.length, 0), mb: formatMb(l.reduce((s, x) => s + x.mb + x.children.reduce((u, y) => u + y.mb, 0), 0)), list: l.slice(0, 4).map(x => x.command.slice(0, 80)).join('; ') })),
-    over: (total, limit, big) => link.notice('warning', t('server.reaper.over', { total: formatMb(total), threshold: formatMb(limit), list: big.map(b => `${b.command.slice(0, 70)} · ${formatMb(b.mb)}`).join('; ') })),
-  });
-  setTimeout(() => reaper.sweep().catch(() => {}), 20_000).unref();
-  setInterval(() => reaper.sweep().catch(() => {}), 60_000).unref();
-  link = new HelperLink({ name: c.name, sessions, repos: () => repos, usage: () => planLimits.get(), connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log });
+  const link = new HelperLink({ name: c.name, sessions: o.sessions, repos: () => repos, usage: o.usage, connect: dialSeat({ host: c.host, port: c.linkPort, seat: c.seat, psk: c.psk }), log: o.log });
   // removed by the master: the link stops, and so does the tunnel (it would only redial a revoked key)
   let tunnel: SshTunnel | undefined;
-  link.onBye = () => { tunnel?.stop(); log(t('helpers.removedHere')); };
+  link.onBye = () => { tunnel?.stop(); o.log(t('helpers.removedHere')); };
   if (c.master) {
-    tunnel = new SshTunnel(tunnelArgs(c), { log, onStart: () => setTimeout(() => link.start(), 1500) });
+    tunnel = new SshTunnel(tunnelArgs(c), { log: o.log, onStart: () => setTimeout(() => { void scanned.then(() => link.start()); }, 1500) });
     tunnel.start();
-  } else link.start();   // a forward made by hand (QA, or another tunnel): just dial the local port
-  log(`helper: ${c.name}, ${repos.length} repos under ${c.reposRoot}, ${c.master ? `master ${c.master} through ssh` : `link on ${c.host}:${c.linkPort}`}`);
-  // keep the process alive while the link redials
-  setInterval(() => {}, 60_000);
-  if (!existsSync(c.reposRoot)) log(`helper: ${c.reposRoot} does not exist (SHELTER_HELPER_REPOS)`);
+  } else void scanned.then(() => link.start());   // the master on the network, or a forward made by hand
+  o.log(`worker: ${c.name}, repos under ${root()}, ${c.master ? `master ${c.master} through ssh` : `link on ${c.host}:${c.linkPort}`}`);
+  return link;
 }

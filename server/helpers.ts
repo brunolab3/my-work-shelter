@@ -17,6 +17,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { FrameLink, Inbox, Outbox, type Frame } from './linkFrames.ts';
 import { seatServer } from './seatLink.ts';
+import { Pieces, RelayWs } from './seatRelay.ts';
 import type { Paired } from './seatPairing.ts';
 import { DEFAULT_RESERVE, FROM_HELPER, HELPER_PORT, HELPER_RATES, machineName, placementKey, type HelperInfo, type HelperRepo, type HelpersStatus, type Machine, type SessionOp } from '../shared/helpers.ts';
 import type { Command, LogInput, SessionSummary, WorkOptions } from '../shared/protocol.ts';
@@ -52,6 +53,8 @@ export interface HubOptions {
   // a room's GitHub repo (owner/name)
   repoOf(roomId: string): string | undefined;
   onChange?(): void;
+  // a worker's page relayed here (server/seatRelay.ts): handled as one of this server's own clients
+  onRelayClient?(ws: RelayWs): void;
   notice?(level: 'info' | 'warning', text: string): void;
   log?(text: string): void;
   // test hooks
@@ -62,6 +65,7 @@ interface Saved { id: string; name: string; psk: string; added: number; reserve:
 interface Live {
   link?: FrameLink; since?: number;
   repos: HelperRepo[]; usage?: PlanLimits; memory?: { free: number; total: number };
+  pages?: Map<string, RelayWs>; pieces?: Pieces;
   inbox: Inbox; outbox: Outbox; ackTimer?: NodeJS.Timeout; awayTimer?: NodeJS.Timeout; awayNoticed?: boolean;
 }
 
@@ -187,6 +191,8 @@ export class HelperHub {
     const l = this.live.get(id);
     if (!l || l.link !== link) return;
     l.link = undefined; l.since = undefined;
+    // its relayed pages go with the link (the worker reopens them on its own shelter)
+    this.closePages(id);
     for (const [k, r] of this.requests) if (r.helper === id) { clearTimeout(r.timer); this.requests.delete(k); r.ko(new Error(this.awayText(id))); }
     this.o.sessions.machineAway(id, true);
     // away for long with live conversations: the Overseer hears it once, and when it is back
@@ -226,8 +232,30 @@ export class HelperHub {
         break;
       }
       case 'req': this.helperAsks(id, link, f).catch(() => {}); break;
+      case 'cli': this.relayed(id, link, f); break;
     }
   }
+
+  // a worker's page, relayed: opened, a message (maybe in pieces), closed
+  private relayed(id: string, link: FrameLink, f: Frame) {
+    const l = this.state(id), cid = String(f.cid ?? '');
+    if (!/^[0-9a-f]{12}$/.test(cid) || !this.o.onRelayClient) return;
+    const pages = (l.pages ??= new Map()), pieces = (l.pieces ??= new Pieces());
+    if (f.op === 'open') {
+      if (pages.has(cid) || pages.size >= 8) return;
+      const ws = new RelayWs(id, cid, frames => { for (const x of frames) l.link?.write(x); });
+      ws.on('close', () => { pages.delete(cid); pieces.drop(cid); });
+      pages.set(cid, ws);
+      this.o.onRelayClient(ws);
+      return;
+    }
+    const ws = pages.get(cid);
+    if (!ws) return;
+    if (f.op === 'close') return ws.gone();
+    const text = pieces.take(f);
+    if (text !== undefined) ws.received(text);
+  }
+  private closePages(id: string) { const l = this.live.get(id); for (const ws of [...l?.pages?.values() ?? []]) ws.gone(); }
 
   private ackSoon(id: string) {
     const l = this.state(id);
@@ -308,6 +336,7 @@ export class HelperHub {
     const i = this.saved.findIndex(h => h.id === id);
     if (i < 0) return;
     this.saved.splice(i, 1);
+    this.closePages(id);
     const l = this.live.get(id);
     if (l?.link) { l.link.write({ t: 'bye' }); const link = l.link; l.link = undefined; setTimeout(() => link.close(), 200).unref(); }
     if (l) { clearTimeout(l.awayTimer); clearTimeout(l.ackTimer); }

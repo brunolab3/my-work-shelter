@@ -87,17 +87,14 @@ import { stopInFolder } from './sessionProcesses.ts';
 import { formatMb, memoryThresholdOf } from '../shared/runningThings.ts';
 import { usageSpend } from './usageSpend.ts';
 import { HelperHub, helpersDir } from './helpers.ts';
+import { startWorker } from './helperMode.ts';
+import { RelayWs } from './seatRelay.ts';
+import { MCP } from './mcpServers.ts';
 import { HELPER_PORT } from '../shared/helpers.ts';
 
 // reinicio desde el juego: antes de apagar el servidor viejo se carga el nuevo con esta variable para ver que arranca
 // (un error de sintaxis o una importación rota se detectan aquí y el juego sigue en marcha)
 if (process.env.SHELTER_COMPROBAR) process.exit(0);
-// a helper machine (server/helperMode.ts): no UI, no rooms; it runs the master's conversations and nothing below
-if (process.env.SHELTER_MODE === 'helper') {
-  try { await (await import('./helperMode.ts')).runHelper(DATA); }
-  catch (e) { console.error((e as Error).message); process.exit(1); }
-  await new Promise(() => {});
-}
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.SHELTER_PUERTO || 3778);
@@ -334,7 +331,8 @@ const sessions = new Sessions({
     return taskAnnex(taskFolders(worktree, key, store.state.rooms.find(s => s.id === roomId)?.plansFolder));
   }, mcpRoom: id => (ctxDecor.room(id) ? mcpDecor(id, ctxDecor) : undefined),
   mcpAssignment: (id, ask, sid) => { const s = store.state.rooms.find(x => x.id === id && x.type === 'coordination' && x.path); return s ? mcpAssignment(ctxAssignment(s.path!), { coordination: roomNameIs(s), roomId: s.id, sessionId: sid, ask }) : undefined; },
-  mcpRooms: (id, sid, inWorktree) => mcpRooms(ctxRooms, id, sid, inWorktree),
+  // a conversation the master started here (this shelter as its worker): its room tools are the master's
+  mcpRooms: (id, sid, inWorktree) => (worker?.owns(sid) ? worker.toolProxy('rooms', MCP.rooms, sid, inWorktree) : mcpRooms(ctxRooms, id, sid, inWorktree)),
   mcpReviewer: (file, sid) => (prAiReviews.owns(file) ? prAiReviews.mcp(file, sid) : compareReviewer.mcp(file, sid)),
   mcpReviewDraft: (cwd, ask) => prAiReviews.draftServer(cwd, ask),
   mcpReviewerDraft: (file, cwd) => (prAiReviews.owns(file) ? prAiReviews.draftServer(cwd) : undefined),
@@ -363,12 +361,17 @@ const helperHub = new HelperHub({
   taskOf: w => taskKey(worktreeTask({ path: w })),
   repoOf: id => repos[id]?.github,
   onChange: () => broadcast({ t: 'helpers', helpers: helperHub.helpersStatus() }),
+  // a worker's page, relayed: one more client of this shelter, tagged with its seat
+  onRelayClient: ws => serveClient(ws as unknown as WebSocket, true),
   notice: (level, text) => broadcast({ t: 'notice', level, text }),
   log: text => console.log(text),
 });
 sessions.useRemote(helperHub);
 const helperListener = () => { if (helperHub.helpersStatus().helpers.length) helperHub.start().catch(e => broadcast({ t: 'notice', level: 'error', text: t('helpers.listenFailed', { port: HELPERS_AT, error: (e as Error).message }) })); };
 helperListener();
+// this shelter as a worker of another (server/helperMode.ts: DATOS/helper.json or SHELTER_SEAT_ID): the master's
+// conversations run in these sessions, and this shelter's pages show the master's shelter while joined
+const worker = startWorker({ data: DATA, sessions, reposRoot: () => reposRoot(store.state), usage: () => planLimits.get(), log: text => console.log(text) });
 // trusted and cloned folders that no longer exist (removed worktrees, deleted clones) are dropped at startup, so the lists don't keep growing
 for (const k of ['trustedFolders', 'clonedFolders']) { const a = store.state.settings as any; if (Array.isArray(a[k])) { const live = a[k].filter((r: unknown) => typeof r === 'string' && existsSync(r)); if (live.length !== a[k].length) { a[k] = live; store.save(); } } }
 // clones from GitHub at the Main Gate: once done, the folder is a trust boundary (sessions.ts, confianza())
@@ -403,7 +406,11 @@ const slackRemote = new SlackRemote({ data: DATA, ...remoteDeps });
 const outputs = new WeakMap<WebSocket, (m: any) => void>();
 function outputOf(ws: WebSocket) { let f = outputs.get(ws); if (!f) { f = x => send(ws, x); outputs.set(ws, f); } return f; }
 function send(ws: WebSocket, m: ServerMessage) { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); }
-function broadcast(m: ServerMessage) { const s = JSON.stringify(m); for (const c of clients) if (c.readyState === c.OPEN) c.send(s); }
+function broadcast(m: ServerMessage) {
+  const s = JSON.stringify(m); for (const c of clients) if (c.readyState === c.OPEN) c.send(s);
+  // a worker whose pages show the master's shelter: its own notices (reaper, memory, errors) go there
+  if (m.t === 'notice' && !clients.size && worker?.connected) worker.notice(m.level === 'warning' || m.level === 'error' ? 'warning' : 'info', m.text);
+}
 
 // conversaciones nacidas en el refugio (para no confundirlas con visitantes, aunque se cierren o se reinicie el servidor)
 const ownIds = new Set<string>(((store.state.settings as any).ownSessions ?? []) as string[]);
@@ -708,9 +715,11 @@ setInterval(() => broadcast({ t: 'visitors', visitors: visitors() }), 15_000).un
 const inUse = new Map<WebSocket, Set<string>>();
 setInterval(() => {
   const used = new Set([...inUse.values()].flatMap(x => [...x]));
-  for (const id of orphanedConversations(sessions.list().filter(s => !s.machine), used, existsSync, reviewsRoot())) sessions.close(id);
-  for (const s of sessions.list()) if ((s.state === 'finished' || s.state === 'idle') && !s.unread && !used.has(s.id) && Date.now() - s.updated > 30 * 60_000) sessions.close(s.id);
-  const still = sessions.list().filter(s => (s.state === 'finished' || s.state === 'idle' || s.state === 'error') && !used.has(s.id)).sort((a, b) => a.updated - b.updated);
+  // a worker leaves the master's conversations to the master
+  const ours = sessions.list().filter(s => !worker?.owns(s.id));
+  for (const id of orphanedConversations(ours.filter(s => !s.machine), used, existsSync, reviewsRoot())) sessions.close(id);
+  for (const s of ours) if ((s.state === 'finished' || s.state === 'idle') && !s.unread && !used.has(s.id) && Date.now() - s.updated > 30 * 60_000) sessions.close(s.id);
+  const still = ours.filter(s => (s.state === 'finished' || s.state === 'idle' || s.state === 'error') && !used.has(s.id)).sort((a, b) => a.updated - b.updated);
   const live = sessions.list().filter(s => s.state !== 'closed').length;
   for (const s of still.slice(0, Math.max(0, live - 12))) sessions.close(s.id);
 }, 60_000).unref();
@@ -1966,6 +1975,8 @@ async function startOnHelper(m: Extract<ClientMessage, { t: 'start' }>, room: { 
 }
 
 // ---------------------------------------------------------------- mensajes de un cliente
+// actions that open something on this computer's screen: refused to a worker's relayed page (it would open here)
+const THIS_COMPUTER = new Set(['openIn', 'link.local', 'link.reveal']);
 async function handle(ws: WebSocket, m: ClientMessage) {
   const e = store.state;
   switch (m.t) {
@@ -2045,12 +2056,14 @@ async function handle(ws: WebSocket, m: ClientMessage) {
     case 'logFind': try { send(ws, { t: 'response', request: m.request, data: await sessions.find(m.sessionId, String(m.query ?? '')) }); } catch (err) { send(ws, { t: 'response', request: m.request, error: (err as Error).message }); } break;
     case 'logPage': try { send(ws, { t: 'response', request: m.request, data: await sessions.page(m.sessionId, Math.min(1000, Number(m.limit) || DEFAULT_LOG_PAGE), m.before) }); } catch (err) { send(ws, { t: 'response', request: m.request, error: (err as Error).message }); } break;
     case 'commands': send(ws, { t: 'response', request: m.request, data: m.sessionId ? sessions.commands(m.sessionId) : [] }); break;
-    case 'terminalOpen': terminals.open(m.id, m.cwd, m.cols, m.rows, outputOf(ws)); break;
+    case 'terminalOpen': if (ws instanceof RelayWs) throw new Error(t('helpers.onMaster', { name: os.hostname() })); terminals.open(m.id, m.cwd, m.cols, m.rows, outputOf(ws)); break;
     case 'terminalInput': terminals.input(m.id, m.data); break;
     case 'terminalResize': terminals.resize(m.id, m.cols, m.rows); break;
     case 'terminalClose': terminals.close(m.id); break;
     case 'quit': shutDown(t('server.overseerClosedTheShelter')); break;
     case 'action': {
+      // from a worker's screen, what would act on this computer (open a file here, reveal it, an app) is refused
+      if (ws instanceof RelayWs && THIS_COMPUTER.has(m.name)) { send(ws, { t: 'response', request: m.request ?? '', error: t('helpers.onMaster', { name: os.hostname() }) }); break; }
       try { send(ws, { t: 'response', request: m.request ?? '', data: await action(m.name, m.data) }); }
       catch (err) { send(ws, { t: 'response', request: m.request ?? '', error: (err as Error).message }); }
       break;
@@ -2117,9 +2130,21 @@ server.on('upgrade', (req, socket, head) => {
   if (!ORIGINS.has(origin) || !HOSTS.test(req.headers.host || '') || !(req.url || '').startsWith('/ws') || !tokenValid(t)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
+// the windows that keep this shelter's dwellers going: its own pages, not a worker's relayed to it (each shelter
+// stops with its own last window); on a worker, its pages showing the master's count too
+const ownWindows = () => [...clients].some(c => !(c instanceof RelayWs)) || !!worker?.pageCount;
 wss.on('connection', ws => {
+  // a worker joined to its master: this page shows the master's shelter (server/seatRelay.ts)
+  if (worker?.relay(ws)) {
+    if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+    ws.on('close', () => { if (!ownWindows()) noWindowsSoon(); });
+    return;
+  }
+  serveClient(ws, false);
+});
+function serveClient(ws: WebSocket, relayed: boolean) {
   clients.add(ws);
-  if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+  if (!relayed && graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
   ws.on('message', async raw => {
     let m: ClientMessage;
     try { m = JSON.parse(String(raw)); } catch { return; }
@@ -2133,25 +2158,29 @@ wss.on('connection', ws => {
   });
   ws.on('close', () => {
     clients.delete(ws); inUse.delete(ws); terminals.drop(outputOf(ws)); dictations.drop(ws);
-    if (!clients.size) graceTimer = setTimeout(async () => {
-      graceTimer = null;
-      // el juego se ha caído (nadie ha pulsado Salir: eso apaga al momento): lo que estaba abierto sale a tu escritorio
-      // en vez de perderse. Solo con la ventana del juego (./shelter o la app) y con los datos de verdad (o en la QA)
-      if (process.env.SHELTER_SALIR_SIN_CLIENTES && (!process.env.SHELTER_DATOS || process.env.SHELTER_ESCRITORIO_PRUEBA) && (sessions.list().some(s => s.state !== 'closed') || terminals.openSessions().length)) {
-        console.log('El juego se ha caído: saco a tu escritorio lo que estaba abierto.');
-        const ids = terminals.openSessions().map(t => t.id);
-        try { await exitASurface({ all: true, windowNew: true }); await waitHooks(ids); } catch (e) { console.error('No pude salir a la superficie:', (e as Error).message); }
-        if (clients.size) return;   // ha vuelto alguien mientras tanto
-      }
-      // nadie ha vuelto: se paran las sesiones y las terminales (recargar dentro del margen no mata nada); las que
-      // están abiertas en tu escritorio siguen
-      if (process.env.SHELTER_SALIR_SIN_CLIENTES) await cutTurns();
-      const n = sessions.live().length; sessions.closeAll(); const t = terminals.closeAll(true);
-      if (n || t) console.log(`Sin clientes durante ${GRACE_MS / 1000} s: ${n} sesiones y ${t} terminales paradas.`);
-      if (process.env.SHELTER_SALIR_SIN_CLIENTES) shutDown('Sin clientes');
-    }, GRACE_MS);
+    if (!ownWindows()) noWindowsSoon();
   });
-});
+}
+function noWindowsSoon() {
+  if (graceTimer) return;
+  graceTimer = setTimeout(async () => {
+    graceTimer = null;
+    // el juego se ha caído (nadie ha pulsado Salir: eso apaga al momento): lo que estaba abierto sale a tu escritorio
+    // en vez de perderse. Solo con la ventana del juego (./shelter o la app) y con los datos de verdad (o en la QA)
+    if (process.env.SHELTER_SALIR_SIN_CLIENTES && (!process.env.SHELTER_DATOS || process.env.SHELTER_ESCRITORIO_PRUEBA) && (sessions.list().some(s => s.state !== 'closed') || terminals.openSessions().length)) {
+      console.log('El juego se ha caído: saco a tu escritorio lo que estaba abierto.');
+      const ids = terminals.openSessions().map(t => t.id);
+      try { await exitASurface({ all: true, windowNew: true }); await waitHooks(ids); } catch (e) { console.error('No pude salir a la superficie:', (e as Error).message); }
+      if (ownWindows()) return;   // ha vuelto alguien mientras tanto
+    }
+    // nadie ha vuelto: se paran las sesiones y las terminales (recargar dentro del margen no mata nada); las que
+    // están abiertas en tu escritorio siguen
+    if (process.env.SHELTER_SALIR_SIN_CLIENTES) await cutTurns();
+    const n = sessions.live().length; sessions.closeAll(); const t = terminals.closeAll(true);
+    if (n || t) console.log(`Sin clientes durante ${GRACE_MS / 1000} s: ${n} sesiones y ${t} terminales paradas.`);
+    if (process.env.SHELTER_SALIR_SIN_CLIENTES) shutDown('Sin clientes');
+  }, GRACE_MS);
+}
 
 let switchingOff = false;
 async function shutDown(reason: string) {

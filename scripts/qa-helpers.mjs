@@ -122,6 +122,17 @@ try {
   await until(() => M.repos[roomId]?.github, 30000);
   const helperId = M.helpers.helpers[0].id;
 
+  // the worker's own page (its own token, its own port) shows the master's shelter, relayed over the seat link
+  const wTok = readFileSync(path.join(H.DATA, 'token'), 'utf8').trim();
+  const page = new WebSocket(`ws://127.0.0.1:${PORTS.helperGame}/ws?t=${wTok}`, { headers: { Origin: `http://127.0.0.1:${PORTS.helperGame}` } });
+  let pageWelcome = null, pageRefused = null;
+  page.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === 'welcome') pageWelcome = m; if (m.t === 'response' && m.request === 'qa-open') pageRefused = m; });
+  await new Promise(ok => page.on('open', ok)); page.send(JSON.stringify({ t: 'hello', version: 'qa' }));
+  check(await until(() => pageWelcome, 15000) && pageWelcome.state?.rooms?.some(r => r.id === roomId), `the worker's page gets the master's shelter (its room ${roomId})`);
+  page.send(JSON.stringify({ t: 'action', name: 'link.reveal', data: { path: masterRepo }, request: 'qa-open' }));
+  check(await until(() => pageRefused, 5000) && /master/i.test(pageRefused.error ?? ''), `from the worker's screen, revealing a file on the master is refused: ${pageRefused?.error}`);
+  page.close();
+
   if (!NO_CLAUDE) {
     const branch = 'worktree-shelter-qah-1--q1a2';
     const st = await M.ask({ t: 'start', roomId, prompt: 'Create a file named qa.txt containing the word hello, commit it with the message "qa", then run `git push -u origin HEAD`. Reply only DONE when finished.', options: { machine: helperId, worktree: 'shelter-qah-1--q1a2', model: 'haiku', permissions: 'default' } });

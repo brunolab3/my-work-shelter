@@ -14,6 +14,7 @@ export const HELPERS: Record<string, LocalizedText> = {
   'helpers.noClone': { es: '💻 {name} no tiene una copia de {repo}: clónalo allí (en su carpeta de repos) y vuelve a probar.', en: '💻 {name} has no clone of {repo}: clone it there (in its repos folder) and try again.' },
   'helpers.noAnswer': { es: '💻 {name} no ha contestado a tiempo.', en: '💻 {name} did not answer in time.' },
   'helpers.masterAway': { es: '💻 El refugio principal no está al alcance ahora: vuelve a probar en un rato.', en: '💻 The master shelter is not reachable now: try again in a while.' },
+  'helpers.onMaster': { es: 'Eso se abriría en {name}, el ordenador principal, no en esta pantalla: hazlo desde allí.', en: 'That would open on {name}, the master computer, not on this screen: do it from there.' },
   'helpers.noToken': { es: 'Modo ayudante sin su plaza: añade este ordenador en el refugio principal (Esc › Ayudantes) y pon su plaza y su clave en DATOS/helper.json (seat, psk).', en: 'Helper mode without its seat: add this computer in the master shelter (Esc › Helpers) and put its seat and key in DATOS/helper.json (seat, psk).' },
   'helpers.removedHere': { es: 'El refugio principal ha quitado este ayudante: su clave ya no vale.', en: 'The master shelter removed this helper: its key no longer works.' },
   'helpers.listenFailed': { es: '💻 No se pudo abrir el puerto {port} para los ayudantes: {error}', en: '💻 Could not open port {port} for the helpers: {error}' },

@@ -1,7 +1,7 @@
 // QA of the master's authorized_keys line for a helper (authorizedKeysLine in shared/helpers.ts) against a real sshd:
 // a throwaway one on 127.0.0.1 with its own host key, user key and authorized_keys, run as this account (no root, no
 // change to this Mac's SSH). Checks: a command runs nothing (forced /usr/bin/false); a local forward to a permitted port
-// works; one to any other port is refused; a remote forward is refused (or, on privileged port 1, can't bind); and that
+// works; one to any other port (the game's included) is refused; a remote forward is refused (or, on privileged port 1, can't bind); and that
 // OpenSSH rejects the whole key with permitlisten="none" (why the line doesn't use it).
 // Run from the repo root: node --import tsx scripts/qa-ssh-key-line.mjs   (macOS or Linux with OpenSSH's sshd)
 import net from 'node:net';
@@ -15,12 +15,12 @@ let failures = 0; const check = (ok, s) => { console.log((ok ? 'OK   ' : 'FAIL '
 const SSHD = ['/usr/sbin/sshd', '/usr/bin/sshd'].find(p => { try { execFileSync(p, ['-V'], { stdio: 'ignore' }); return true; } catch (e) { return e.status !== undefined && e.code !== 'ENOENT'; } });
 if (!SSHD) { console.log('No sshd here: skipped'); process.exit(0); }
 const D = mkdtempSync(path.join(os.tmpdir(), 'ws-sshd-'));
-const PORT = 22000 + Math.floor(Math.random() * 1000), LINK = 23780, GAME = 23778, OTHER = 23790;
+const PORT = 22000 + Math.floor(Math.random() * 1000), LINK = 23780, OTHER = 23790;
 execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path.join(D, 'host')]);
 execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path.join(D, 'user')]);
 writeFileSync(path.join(D, 'sshd_config'), [`Port ${PORT}`, 'ListenAddress 127.0.0.1', `HostKey ${D}/host`, `AuthorizedKeysFile ${D}/authorized_keys`, 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'UsePAM no', 'StrictModes no', `PidFile ${D}/pid`].join('\n') + '\n');
 const pub = readFileSync(path.join(D, 'user.pub'), 'utf8').trim();
-const keyLine = authorizedKeysLine(pub).replace('127.0.0.1:3780', `127.0.0.1:${LINK}`).replace('127.0.0.1:3778', `127.0.0.1:${GAME}`);
+const keyLine = authorizedKeysLine(pub).replace('127.0.0.1:3780', `127.0.0.1:${LINK}`);
 const sshd = spawn(SSHD, ['-D', '-e', '-f', path.join(D, 'sshd_config')], { stdio: 'ignore' });
 const SSH = ['-F', '/dev/null', '-p', String(PORT), '-i', path.join(D, 'user'), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR', `${os.userInfo().username}@127.0.0.1`];
 const servers = [LINK, OTHER].map(p => net.createServer(s => s.end(`hi${p}\n`)).listen(p, '127.0.0.1'));

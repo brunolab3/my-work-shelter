@@ -39,11 +39,12 @@ export const HELPER_PORT = 3780;
 export const DEFAULT_RESERVE = 20;
 
 /** The frames a helper may send, and those the master may send (anything else is dropped: server/linkFrames.ts) */
-export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice'] as const;
-export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye'] as const;
+export const FROM_HELPER = ['hello', 'ack', 'session', 'entries', 'text', 'removed', 'commands', 'status', 'res', 'req', 'notice', 'cli'] as const;
+export const FROM_MASTER = ['welcome', 'ack', 'op', 'req', 'res', 'bye', 'cli'] as const;
 // high-volume types: a busy helper with several conversations
-export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600 };
-export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600 };
+// `cli`: the worker's page relayed to the master (server/seatRelay.ts), a whole client's traffic
+export const HELPER_RATES: Record<string, number> = { session: 2000, entries: 2000, text: 1000, res: 600, req: 600, cli: 20_000 };
+export const MASTER_RATES: Record<string, number> = { op: 600, req: 600, res: 600, cli: 20_000 };
 
 /** What the master asks a helper to do to one of its conversations (all but start, which is a request) */
 export const SESSION_OPS = ['send', 'deliver', 'respond', 'interrupt', 'close', 'read', 'mode', 'model', 'effort'] as const;
@@ -90,15 +91,18 @@ export function autoPlace(s: HelpersStatus | undefined, repo: string | undefined
 /** A clean machine name: no control characters, at most 40 */
 export const machineName = (v: unknown, fallback = 'Helper') => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || fallback;
 
-/** The line the helper runs to reach the master: two local forwards, the helper link and the master's game */
-export function sshLine(target: string, o: { key?: string; linkPort?: number; gamePort?: number } = {}): string[] {
-  const link = o.linkPort ?? HELPER_PORT, game = o.gamePort ?? 3778;
+/** The line the helper runs to reach the master: one local forward, to the seat link, bound to 127.0.0.1 only. The
+ *  master's game port is never forwarded: the worker's own page shows the master's shelter through the link
+ *  (server/seatRelay.ts) */
+export function sshLine(target: string, o: { key?: string; linkPort?: number } = {}): string[] {
+  const link = o.linkPort ?? HELPER_PORT;
   return ['-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'BatchMode=yes',
-    '-L', `${link}:127.0.0.1:${HELPER_PORT}`, '-L', `${game}:127.0.0.1:3778`, ...o.key ? ['-i', o.key] : [], target];
+    '-L', `127.0.0.1:${link}:127.0.0.1:${HELPER_PORT}`, ...o.key ? ['-i', o.key] : [], target];
 }
 
 /** The `authorized_keys` line on the master (macOS) for a helper's key: local forwards to the game's ports only. `restrict`
- *  alone still runs commands, so a forced command that does nothing; `port-forwarding` would also allow remote forwards,
+ *  alone still runs commands, so a forced command that does nothing; only the seat link may be forwarded (never the
+ *  game's port); `port-forwarding` would also allow remote forwards,
  *  and OpenSSH has no `permitlisten="none"` (it rejects the whole key), so the only listen allowed is privileged port 1,
  *  which the user's sshd child can't bind. Checked against a real sshd (scripts/qa-ssh-key-line.mjs) */
-export const authorizedKeysLine = (publicKey: string) => `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:${HELPER_PORT}",permitopen="127.0.0.1:3778" ${publicKey.trim()}`;
+export const authorizedKeysLine = (publicKey: string) => `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen="127.0.0.1:${HELPER_PORT}" ${publicKey.trim()}`;

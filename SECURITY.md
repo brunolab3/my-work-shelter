@@ -64,13 +64,16 @@ It is designed as a local application for a single person on their Mac:
   middle shows a different code on each screen; nothing is kept until the worker's Overseer accepts, and the key itself
   never crosses the network. Over SSH instead of the local network: the helper's key in the master's
   `authorized_keys` as `restrict,port-forwarding,command="/usr/bin/false",permitlisten="127.0.0.1:1",permitopen=…`
-  (the line the panel shows): no command runs, local forwards only to the game's ports, no remote forward (OpenSSH
+  (the line the panel shows): no command runs, a local forward only to the seat link, no remote forward (OpenSSH
   rejects a key with `permitlisten="none"`, so the only listen allowed is privileged port 1, which the user can't bind);
-  checked against a real sshd by `scripts/qa-ssh-key-line.mjs`. Frames are newline JSON of at most 64 KB,
+  checked against a real sshd by `scripts/qa-ssh-key-line.mjs`. **The master's game port is never forwarded**: a
+  worker's screen is its own page (its own boot token), relayed to the master over the seat link (`server/seatRelay.ts`),
+  so nothing local on the worker reaches the master's page; the master tags each relayed client with its seat and
+  refuses it what would open something on the master's screen (a file, Reveal, an app, a terminal). Frames are newline JSON of at most 64 KB,
   rate-limited per type (never the numbered ones, which must not be lost), unknown types dropped. **What crosses**:
   the conversations' text, state and questions, the Overseer's answers and messages, and the room tools' calls (run
-  on the master with the same checks as a local conversation's). Attachments, files and transcripts don't. A helper
-  runs every gate of a local conversation (push gate, folder trust, permissions asked of the Overseer) and its work
+  on the master with the same checks as a local conversation's). Attachments, files and transcripts don't. A worker
+  is a full shelter and runs every gate of a local conversation (push gate, folder trust, permissions asked of the Overseer) and its work
   comes back through GitHub with its own `git`/`gh` credentials.
 - **Files**: the explorer, the git client and attachments work inside the rooms' folders.
 - **The Mac's pages and images in the game** (`/pagina/<key>/…`, `server/localPages.ts`): a linked HTML or
