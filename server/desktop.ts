@@ -6,7 +6,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync, appendFileSync, readdirSync, readFileSync } from 'node:fs';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { t } from '../shared/language.ts';
 
 export interface ItemDesktop { title: string; command: string }
@@ -135,6 +135,8 @@ export const linkAppClaude = (claudeId: string) => {
 export function openInAppClaude(claudeId: string): Promise<void> {
   const url = linkAppClaude(claudeId);
   if (process.env.SHELTER_ESCRITORIO_PRUEBA) { appendFileSync(process.env.SHELTER_ESCRITORIO_PRUEBA, JSON.stringify({ app: 'Claude', url }) + '\n'); return Promise.resolve(); }
+  // Windows: File Explorer hands the link to the app registered for claude:// (its exit code says nothing, so no wait)
+  if (process.platform === 'win32') { spawn(path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'explorer.exe'), [url], { detached: true, stdio: 'ignore' }).unref(); return Promise.resolve(); }
   return new Promise((ok, ko) => execFile('open', [url], { timeout: 15_000 }, err => err
     ? ko(new Error(t('server.desktop.couldNotOpenClaudeApp', { claudeId })))
     : ok()));

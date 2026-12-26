@@ -1,7 +1,8 @@
 // Adjuntos del intercomunicador: archivos que el Supervisor pega, arrastra o elige (capturas, imágenes de referencia,
 // PDF, lo que sea). Se guardan en DATOS/uploads/<día> (se limpian a la semana) y van al habitante así:
 // - las imágenes, dentro del mensaje (bloques de imagen: Claude las ve directamente), reducidas con `sips` si son
-//   demasiado grandes para la API o están en un formato que no admite (HEIC, TIFF…);
+//   demasiado grandes para la API o están en un formato que no admite (HEIC, TIFF…); on Windows the same `sips` calls
+//   are done with System.Drawing (no HEIC there: such an image goes only as its path);
 // - todos, con su ruta en una lista al final del texto, para que pueda abrirlos o usarlos (copiar una imagen a un repo).
 // La lista se reconoce al leer la conversación del archivo: el cuaderno los vuelve a enseñar como adjuntos.
 import path from 'node:path';
@@ -12,6 +13,7 @@ import type { Attachment } from '../shared/protocol.ts';
 import { t } from '../shared/language.ts';
 import { TEXTS } from '../shared/texts.ts';
 import { isLongPaste, snippetName, answerWithFiles } from '../shared/pastedText.ts';
+import { powershell } from './windowsPowerShell.ts';
 
 const MAX_FILE = 20 * 1024 * 1024;
 const MAX_SIDE = 2000;                    // lado mayor de una imagen que va a Claude
@@ -101,8 +103,44 @@ export function separateAttachments(t: string): { text: string; attachments: Att
 }
 
 function sips(args: string[]) {
+  if (process.platform === 'win32') return sipsWindows(args);
   return new Promise<string>((ok, ko) => execFile('/usr/bin/sips', args, { timeout: 30_000 }, (e, o) => (e ? ko(e) : ok(String(o)))));
 }
+
+export type SipsRequest = { op: 'size'; file: string } | { op: 'convert'; file: string; out: string; maxSide?: number; format: 'png' | 'jpeg'; quality?: number };
+/** The `sips` calls of this file → what System.Drawing does for them: `-g pixelWidth -g pixelHeight <file>`, or
+ *  `[-Z <side>] -s format <png|jpeg> [-s formatOptions <quality>] <file> --out <out>` */
+export function sipsRequest(args: string[]): SipsRequest {
+  const file = args.find((a, i) => i > 0 && !a.startsWith('-') && !['-g', '-Z', '-s', '--out'].includes(args[i - 1]) && args[i - 2] !== '-s')!;
+  if (args[0] === '-g') return { op: 'size', file };
+  const opt = (name: string) => args[args.findIndex((a, i) => a === '-s' && args[i + 1] === name) + 2];
+  const z = args.indexOf('-Z');
+  return { op: 'convert', file, out: args[args.indexOf('--out') + 1], format: opt('format') === 'png' ? 'png' : 'jpeg', ...(z >= 0 ? { maxSide: Number(args[z + 1]) } : {}), ...(args.includes('formatOptions') ? { quality: Number(opt('formatOptions')) } : {}) };
+}
+// like `sips -Z`, the larger side becomes maxSide; a JPEG over white (it has no transparency)
+const DRAWING = `Add-Type -AssemblyName System.Drawing
+$q = $In | ConvertFrom-Json
+$img = [Drawing.Image]::FromFile($q.file)
+try {
+  if ($q.op -eq 'size') { Out-Result ('pixelWidth: ' + $img.Width + [char]10 + 'pixelHeight: ' + $img.Height); return }
+  $w = $img.Width; $h = $img.Height
+  if ($q.maxSide) { $k = $q.maxSide / [Math]::Max($w, $h); $w = [Math]::Max(1, [int][Math]::Round($w * $k)); $h = [Math]::Max(1, [int][Math]::Round($h * $k)) }
+  $bmp = [Drawing.Bitmap]::new($w, $h)
+  $g = [Drawing.Graphics]::FromImage($bmp)
+  if ($q.format -ne 'png') { $g.Clear([Drawing.Color]::White) }
+  $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $g.DrawImage($img, 0, 0, $w, $h); $g.Dispose()
+  if ($q.format -eq 'png') { $bmp.Save($q.out, [Drawing.Imaging.ImageFormat]::Png) }
+  else {
+    $codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+    $p = [Drawing.Imaging.EncoderParameters]::new(1)
+    $p.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]$(if ($q.quality) { $q.quality } else { 85 }))
+    $bmp.Save($q.out, $codec, $p)
+  }
+  $bmp.Dispose()
+  Out-Result ''
+} finally { $img.Dispose() }`;
+const sipsWindows = (args: string[]) => powershell(DRAWING, JSON.stringify(sipsRequest(args)), 30_000);
 
 async function imageForClaude(filePath: string): Promise<{ media_type: string; data: string } | null> {
   const ext = path.extname(filePath).toLowerCase();

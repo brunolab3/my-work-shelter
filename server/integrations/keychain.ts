@@ -4,8 +4,16 @@
 // El valor va en base64 para evitar comillas en el modo interactivo y que `-w` lo devuelva en hexadecimal si no es ASCII.
 // Contrapartida (documentada): la app de confianza del elemento es el propio `security`, así que otro proceso del
 // mismo usuario podría leerlo sin aviso. Para un Mac personal se acepta; nunca se escribe en .data/, git ni logs.
+// On Windows, DPAPI (the user's own key, as Credential Manager uses, which caps a secret at 2.5 KB): each secret
+// encrypted for this Windows account, with the game's name as extra entropy, in DATOS/secrets/<account>.dpapi. Only this
+// account, logged in, can decrypt it; like the Mac's, another process of the same account could. Plain text crosses only
+// PowerShell's stdin and stdout (windowsPowerShell.ts).
 import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { t } from '../../shared/language.ts';
+import { powershell } from '../windowsPowerShell.ts';
+import { DATA } from '../state.ts';
 
 export const SERVICE = 'work-shelter-public';
 const SECURITY = '/usr/bin/security';
@@ -61,13 +69,48 @@ export const keychainMac: Keychain = {
   },
 };
 
+// $In: «protect» or «unprotect», a space, the data in base64; the answer in base64
+const DPAPI = `Add-Type -AssemblyName System.Security
+$op, $data = $In -split ' ', 2
+$entropy = [Text.Encoding]::UTF8.GetBytes('${SERVICE}')
+$scope = [Security.Cryptography.DataProtectionScope]::CurrentUser
+$bytes = [Convert]::FromBase64String($data)
+$r = if ($op -eq 'protect') { [Security.Cryptography.ProtectedData]::Protect($bytes, $entropy, $scope) } else { [Security.Cryptography.ProtectedData]::Unprotect($bytes, $entropy, $scope) }
+Out-Result ([Convert]::ToBase64String($r))`;
+const dpapi = async (op: 'protect' | 'unprotect', data: Buffer) => Buffer.from(await powershell(DPAPI, `${op} ${data.toString('base64')}`, 15_000), 'base64');
+const failWindows = (what: string, e: unknown) => new Error(t('server.windowsSecretsCouldNot', { what, error: (e as Error).message }));
+
+/** Windows: each secret DPAPI-encrypted for this account in `folder` (DATOS/secrets) */
+export function keychainWindows(folder: () => string = () => path.join(DATA, 'secrets')): Keychain {
+  const file = (count: string) => path.join(folder(), `${count}.dpapi`);
+  return {
+    async read(count) {
+      accountValid(count);
+      if (!existsSync(file(count))) return null;
+      try { return (await dpapi('unprotect', readFileSync(file(count)))).toString('utf8'); } catch (e) { throw failWindows(t('integrations.keychainRead'), e); }
+    },
+    async save(count, value) {
+      accountValid(count);
+      let sealed: Buffer;
+      try { sealed = await dpapi('protect', Buffer.from(value, 'utf8')); } catch (e) { throw failWindows(t('integrations.keychainSave'), e); }
+      mkdirSync(folder(), { recursive: true, mode: 0o700 });
+      const tmp = `${file(count)}.${process.pid}.tmp`;
+      writeFileSync(tmp, sealed, { mode: 0o600 }); renameSync(tmp, file(count));
+    },
+    async deleteMessage(count) {
+      accountValid(count);
+      rmSync(file(count), { force: true });
+    },
+  };
+}
+
 // Llavero en memoria para pruebas (nunca se usa en producción salvo que lo pidan las pruebas)
 export function keychainMemory(initial: Record<string, string> = {}): Keychain & { data: Map<string, string> } {
   const data = new Map(Object.entries(initial));
   return { data, async read(c) { return data.get(c) ?? null; }, async save(c, v) { data.set(c, v); }, async deleteMessage(c) { data.delete(c); } };
 }
 
-let current: Keychain = keychainMac;
+let current: Keychain = process.platform === 'win32' ? keychainWindows() : keychainMac;
 export function useKeychain(l: Keychain) { current = l; }
 export const readSecret = (count: string) => current.read(count);
 export const saveSecret = (count: string, value: string) => current.save(count, value);

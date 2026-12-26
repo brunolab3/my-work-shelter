@@ -11,6 +11,7 @@ import path from 'node:path';
 import { openInEditor as openEditorSafe, revealPath } from './open.ts';
 import { gitEnvironment } from './gitEnv.ts';
 import { t } from '../shared/language.ts';
+import { powershell } from './windowsPowerShell.ts';
 
 const MAX_TEXT = 8 * 1024 * 1024;        // más grande no se abre en el editor
 const MAX_IMAGE = 12 * 1024 * 1024;
@@ -192,13 +193,14 @@ export async function paste(root: string, d: { origins: unknown; folder: unknown
   return { rels: done };
 }
 
-/** A la papelera de macOS (se puede recuperar desde el Finder), como hacen los editores. */
+/** A la papelera de macOS (se puede recuperar desde el Finder), como hacen los editores; on Windows, its Recycle Bin. */
 export async function moveToTrash(root: string, rels: unknown) {
   const abs = await Promise.all((Array.isArray(rels) ? rels : []).slice(0, 500).map(r => { const s = relSafe(r); if (!s) throw new Error(t('server.theRootCannotBeThrown')); return inside(root, s); }));
   await toTrash(abs);
 }
 export async function toTrash(abs: string[]) {
   if (!abs.length) return;
+  if (process.platform === 'win32') return powershell(RECYCLE, abs.join('\n')).then(() => {}, err => { throw new Error(t('server.couldNotTrash', { error: err.message })); });
   await new Promise<void>((ok, fail) => {
     if (existsSync('/usr/bin/trash')) return execFile('/usr/bin/trash', abs, err => (err ? fail(new Error(t('server.couldNotTrash', { error: err.message }))) : ok()));
     // macOS anteriores a /usr/bin/trash: el Finder
@@ -206,6 +208,27 @@ export async function toTrash(abs: string[]) {
     execFile('osascript', ['-e', `tell application "Finder" to delete {${list}}`], err => (err ? fail(new Error(t('server.couldNotTrash', { error: err.message }))) : ok()));
   });
 }
+
+// Windows: SHFileOperation to the Recycle Bin with no dialog (no confirmation, no progress, no error UI: a server has
+// no one to answer them); $In: the full paths, one per line (a Windows path can't hold a line break)
+const RECYCLE = `Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ShelterTrash {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct OP { public IntPtr hwnd; public uint func; public string from; public string to; public ushort flags; public bool aborted; public IntPtr mappings; public string title; }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")] static extern int Run(ref OP op);
+  public static int Recycle(string paths) {
+    OP op = new OP(); op.func = 3; op.from = paths; op.flags = 0x0454;
+    int r = Run(ref op);
+    return r != 0 ? r : op.aborted ? -1 : 0;
+  }
+}
+'@
+$paths = @($In -split [char]10 | Where-Object { $_ })
+$r = [ShelterTrash]::Recycle(($paths -join [char]0) + [char]0)
+if ($r -ne 0) { throw "SHFileOperation: $r" }
+Out-Result ''`;
 
 // ---------------------------------------------------------------- todos los archivos (para abrir por nombre, ⌘P)
 export async function all(root: string): Promise<{ rels: string[]; truncated: boolean }> {

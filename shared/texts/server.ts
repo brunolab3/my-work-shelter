@@ -234,6 +234,7 @@ export const SERVER: Record<string, LocalizedText> = {
   'server.linearDidNotReturnYour': { es: 'Linear no devolvió tu usuario con esa clave.', en: 'Linear did not return your user with that key.' },
   'server.connectedAsOnTeams': { es: 'Conectado como {name} en {name2}. Equipos: {none}.', en: 'Connected as {name} on {name2}. Teams: {none}.' },
   'server.theMacosKeychainCouldNot': { es: 'El llavero de macOS no pudo {what} (código {code}{split}). ¿Está bloqueado o se denegó el acceso?', en: 'The macOS keychain could not {what} (code {code}{split}). Is it locked or was access denied?' },
+  'server.windowsSecretsCouldNot': { es: 'Windows no pudo {what} con DPAPI: {error}', en: 'Windows could not {what} with DPAPI: {error}' },
   'server.macMailOnlyWorksOn': { es: 'Mail del Mac solo funciona en macOS.', en: 'Mac Mail only works on macOS.' },
   'server.mailIsClosedOpenIt': { es: 'Mail está cerrada: ábrela (puede quedarse en segundo plano) y el tablón la leerá.', en: 'Mail is closed: open it (it can stay in the background) and the board will read it.' },
   'server.mailHasNoAccountsAdd': { es: 'Mail no tiene cuentas. Añade tu cuenta de Google en Ajustes del Sistema → Cuentas de internet con «Mail» activado y espera a que Mail la sincronice.', en: 'Mail has no accounts. Add your Google account in System Settings → Internet Accounts with “Mail” turned on and wait for Mail to sync it.' },

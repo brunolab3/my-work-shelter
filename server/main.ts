@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createReadStream, existsSync, statSync, mkdirSync, writeFileSync, readdirSync, rmSync, readFileSync, mkdtempSync, mkdir } from 'node:fs';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { GAME_NAME, LEGACY_WIRE, type ClientMessage, type ServerMessage, type InfoRepo, type Visitor, type SessionSummary, type MessageOrigin, type LogInput } from '../shared/protocol.ts';
@@ -14,7 +14,7 @@ import { linksPages } from '../shared/sessionPages.ts';
 import { ToolOutputs } from './toolOutputs.ts';
 import { Sessions, transcriptFile } from './sessions.ts';
 import { Attachments } from './attachments.ts';
-import { openAttachment, isPackage, revealLocal } from './open.ts';
+import { openAttachment, revealLocal, openFolderIn } from './open.ts';
 import { openLink, linkKind, imageThumbnail, servePage, existingPages, pagesUpdated, exportMarkdown } from './localPages.ts';
 import { taskAnnex } from './annex.ts';
 import { taskPagesCached, taskFolders, archiveTaskPages, cleanArchive, excludeTmp } from './taskPages.ts';
@@ -1946,8 +1946,7 @@ function openIn(app: string, filePath: string) {
   const r = path.resolve(filePath);
   if (!pathRoom(r)) throw new Error(t('server.thatFolderDoesNotBelong2'));
   if (!['finder', 'terminal', 'editor'].includes(app) || !existsSync(r) || !statSync(r).isDirectory()) throw new Error(t('server.onlyRoomFoldersOpenIn'));
-  const args = app === 'finder' ? (isPackage(r) ? ['-R', r] : [r]) : app === 'terminal' ? ['-a', 'Terminal', r] : (existsSync('/Applications/Cursor.app') ? ['-a', 'Cursor', r] : existsSync('/Applications/Visual Studio Code.app') ? ['-a', 'Visual Studio Code', r] : ['-a', 'TextEdit', r]);
-  spawn('open', args, { detached: true, stdio: 'ignore' }).unref();
+  openFolderIn(app as 'finder' | 'terminal' | 'editor', r);
   return true;
 }
 

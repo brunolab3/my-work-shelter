@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../shared/language.ts';
 import type { LocalKind } from '../shared/linkOptions.ts';
+import { windowsShell } from './terminals.ts';
 
 const WINDOWS = process.platform === 'win32';
 const EDITORS = [['/Applications/Cursor.app', 'Cursor'], ['/Applications/Visual Studio Code.app', 'Visual Studio Code']];
@@ -142,6 +143,20 @@ export async function openLocal(link: string, home: string) {
  *  comparación) desde allí */
 export async function revealLocal(link: string, home: string) {
   revealPath(await realOfLink(link, home));
+}
+
+/** A room's folder (`real`, already checked) in Finder, a terminal or the editor. On Windows: File Explorer, a
+ *  PowerShell window in it (Windows Terminal hosts it when it is the default terminal) or the editor, else File Explorer */
+export function openFolderIn(app: 'finder' | 'terminal' | 'editor', real: string, windows = WINDOWS) {
+  if (windows) {
+    const editor = app === 'editor' ? editorOfWindows() : null;
+    if (app === 'terminal') spawn(windowsShell(), ['-NoLogo', '-NoExit'], { cwd: real, detached: true, stdio: 'ignore' }).unref();
+    else if (editor) run(editor, [real]);
+    else explorer([`"${real}"`], true);
+    return;
+  }
+  const args = app === 'finder' ? (isPackage(real) ? ['-R', real] : [real]) : app === 'terminal' ? ['-a', 'Terminal', real] : (existsSync('/Applications/Cursor.app') ? ['-a', 'Cursor', real] : existsSync('/Applications/Visual Studio Code.app') ? ['-a', 'Visual Studio Code', real] : ['-a', 'TextEdit', real]);
+  launch(args);
 }
 
 /** Whether this computer is Windows (the link options name File Explorer instead of Finder) */
